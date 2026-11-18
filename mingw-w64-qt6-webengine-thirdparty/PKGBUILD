@@ -4,7 +4,7 @@ _realname=qt6-webengine
 pkgbase=mingw-w64-${_realname}-thirdparty
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}-thirdparty")
 pkgver=6.11.2
-pkgrel=2
+pkgrel=4
 pkgdesc='Private third-party static archives for Qt6 WebEngine (mingw-w64)'
 arch=(any)
 mingw_arch=('ucrt64' 'clang64')
@@ -35,6 +35,7 @@ depends=("${MINGW_PACKAGE_PREFIX}-ffmpeg"
          "${MINGW_PACKAGE_PREFIX}-opus"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
+         "${MINGW_PACKAGE_PREFIX}-v8-c140>=14.0.365.10"
          "${MINGW_PACKAGE_PREFIX}-zlib")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-cmake"
@@ -103,7 +104,8 @@ source=("https://download.qt.io/official_releases/qt/${pkgver%.*}/${pkgver}/subm
         0130-chromium-no-protected-memory-mingw.patch
         thirdparty-extra-targets.list
         QtWebEngineNinjaGraph.py
-        QtRepairWebEngineNinja.py)
+        QtRepairWebEngineNinja.py
+        0140-cmake-extra-gn-args.patch)
 sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             'c59e77c033c1f58f048b81e16a5f9a47f459e4e302b0da9125f73b20f9ff1dff'
             '16221ed5a9414f5c965cd8a5efa6d9ccd2aec88b3d5ef5f8e811546ae7a39927'
@@ -151,7 +153,8 @@ sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             '11c26bdfeeae82f75d3718ff4bcb4c7078021de8b2ffc0a77c77ca066439db48'
             '5aa1cb50799d5c960373c871cc54523d8a793116da11fd99b7adfb049de902a8'
             '7f299556a4a2c018221edf3dc5f7429746c0515d0cb09131ad4662a26442e2d0'
-            '83da9ac2e55eb17be5e83518cc1500ef6734569ba5207c307b6c4f42e43542f7')
+            '83da9ac2e55eb17be5e83518cc1500ef6734569ba5207c307b6c4f42e43542f7'
+            '92e5427a1104355c68c76517352e92e8a179d64783b266300007931788a3ff2c')
 
 
 apply_patch_with_msg() {
@@ -256,7 +259,11 @@ prepare() {
   # Targets only this package builds.
   apply_patch_with_msg \
     0127-chromium-shim-headers-subst-root.patch \
-    0128-chromium-xnnpack-long-targets.patch
+    0128-chromium-xnnpack-long-targets.patch \
+    0140-cmake-extra-gn-args.patch
+
+  # Chromium uses the shared V8 of its generation instead of compiling its own.
+  python "${MINGW_PREFIX}/share/v8-c140/integration/apply.py" --hide-bundled src/3rdparty/chromium
 }
 
 build() {
@@ -267,6 +274,7 @@ build() {
   export TMP="${_build_tmp}"
   export TEMP="${_build_tmp}"
   export NODEJS_EXECUTABLE="${MINGW_PREFIX}/bin/node.exe"
+  local _v8_manifest="$(cygpath -m "${MINGW_PREFIX}")/share/v8-c140/build-manifest.json"
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
   cmake -Wno-dev \
     -GNinja \
@@ -303,6 +311,7 @@ build() {
     -DQT_FEATURE_webengine_system_re2=ON \
     -DQT_FEATURE_webengine_system_snappy=ON \
     -DQT_FEATURE_webengine_system_zlib=ON \
+    "-DQT_WEBENGINE_EXTRA_GN_ARGS=use_system_v8=true;system_v8_runtime=\"ucrt64\";system_v8_manifest=\"${_v8_manifest}\"" \
     -DQT_SHOW_EXTRA_IDE_SOURCES=OFF \
     -S ${_pkgfn} \
     -B build-${MSYSTEM}
@@ -319,7 +328,8 @@ build() {
   local _ninja_dir_real="${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64"
   local _ninja_dir="${_subst_src}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64"
   local _ninja_dir_mixed="$(cygpath -m "${_ninja_dir_real}")"
-  export CHROMIUM_SOURCE_TREE_ROOT="$(cygpath -m "${srcdir}/${_pkgfn}/src/3rdparty/chromium")"
+  # Ninja runs from the subst drive, so shim headers resolve against it too.
+  export CHROMIUM_SOURCE_TREE_ROOT="${_subst_drive}/${_pkgfn}/src/3rdparty/chromium"
   [[ -f "${_ninja_dir}/QtWebEngineCore_archives.rsp" ]]
 
   # The generated graph does not order mojom actions behind the sibling
@@ -419,8 +429,8 @@ build() {
     "${_private_dir}/all-objects.list" \
     > "${_private_dir}/thirdparty-objects.rsp"
 
+  # The tracing client and muxer come from the shared V8's Perfetto DLL.
   local _perfetto_object_lists=(
-    "tracing:src/tracing/client_api_without_backends"
     "protozero:src/protozero/protozero"
     "dataframe:src/trace_processor/dataframe/dataframe"
   )
@@ -450,7 +460,6 @@ build() {
 
   local _private_archives=(
     "thirdparty-objects.rsp:libQt6WebEngineThirdPartyObjects.a"
-    "thirdparty-perfetto-tracing-objects.rsp:libQt6WebEngineThirdPartyPerfettoTracing.a"
     "thirdparty-perfetto-protozero-objects.rsp:libQt6WebEngineThirdPartyPerfettoProtozero.a"
     "thirdparty-perfetto-dataframe-objects.rsp:libQt6WebEngineThirdPartyPerfettoColumn.a"
   )
@@ -481,15 +490,11 @@ build() {
     character_data_generator.exe
     root_store_tool.exe
     top_domain_generator.exe
-    torque.exe
-    gen-regexp-special-case.exe
-    mksnapshot.exe
     transport_security_state_generator.exe
     convert_dict.exe
   )
   ninja -C "${_ninja_dir}" \
     gen/net/http/transport_security_state_static.h \
-    gen/v8/builtins-generated/bytecodes-builtins-list.h \
     gen/third_party/metrics_proto/chrome_user_metrics_extension.pb.h \
     "${_private_tools[@]}"
   for _tool in "${_private_tools[@]}"; do
@@ -548,10 +553,6 @@ package_qt6-webengine-thirdparty() {
     "${_private_chromium_dst}/gen/"
   install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/net/http/transport_security_state_static.h" \
     "${_private_chromium_dst}/net/http/transport_security_state_static.h"
-  install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/v8/builtins-generated/bytecodes-builtins-list.h" \
-    "${_private_chromium_dst}/v8/gen/v8/builtins-generated/bytecodes-builtins-list.h"
-  cp -a "${_private_chromium_src}/v8/include" \
-    "${_private_chromium_dst}/v8/"
   install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/third_party/blink/public/strings/grit/blink_strings.h" \
     "${_private_chromium_dst}/third_party/blink/public/strings/grit/blink_strings.h"
   rsync -a --prune-empty-dirs \

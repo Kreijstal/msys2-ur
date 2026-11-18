@@ -119,7 +119,7 @@ diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
 --- a/cmake/Functions.cmake
 +++ b/cmake/Functions.cmake
-@@ -68,12 +68,110 @@
+@@ -68,12 +68,113 @@
      else()
         set(rsp_output ${PROJECT_BINARY_DIR}/../${rsp_dst})
      endif()
@@ -214,6 +214,9 @@ diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
 +    rsp_contents "${rsp_contents}")
 +string(REGEX REPLACE "(^|[ \r\n\t])-lxpsprint([ \r\n\t]|$)" "\\1\\2"
 +    rsp_contents "${rsp_contents}")
++# GN emits quoted library paths without a separator.
++string(REGEX REPLACE "([^ ])\"([A-Za-z]:)" "\\1 \"\\2"
++    rsp_contents "${rsp_contents}")
 +file(WRITE "${OUTPUT}" "${rsp_contents}")
 +]=])
 +        add_custom_command(
@@ -236,7 +239,7 @@ diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
      set(${result} ${rsp_dst} PARENT_SCOPE)
      add_custom_target(${cmakeTarget}_${rsp}_copy_${config}
          DEPENDS ${rsp_output}
-@@ -151,10 +249,36 @@
+@@ -151,10 +252,36 @@
          target_link_options(${cmakeTarget} PRIVATE "$<$<CONFIG:${config}>:@${objects_rsp}>")
          if(NOT completeStatic)
              get_copy_of_response_file(archives_rsp ${target} archives)
@@ -275,7 +278,7 @@ diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
          # we need libs rsp also when linking process with sandbox lib
          set_property(TARGET ${cmakeTarget} PROPERTY LIBS_RSP ${libs_rsp})
          set_property(TARGET ${cmakeTarget} PROPERTY ARCHIVES_RSP ${archives_rsp})
-@@ -445,6 +569,398 @@
+@@ -445,6 +572,398 @@
      endif()
      list(TRANSFORM arg_OUTPUT PREPEND "${arg_BUILDDIR}/")
      list(TRANSFORM arg_BYPRODUCTS PREPEND "${arg_BUILDDIR}/")
