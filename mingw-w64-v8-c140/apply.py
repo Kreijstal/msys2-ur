@@ -17,6 +17,8 @@ declare_args() {
 
 
 def perfetto_branch(original):
+    if 'import("//v8/system_v8/args.gni")' in original:
+        return original  # a third_party tree shared by a split build is already done
     anchor = '  component("libperfetto") {'
     if original.count(anchor) != 1:
         raise ValueError("cannot locate the Chromium Perfetto runtime target")
@@ -44,6 +46,8 @@ def perfetto_branch(original):
 
 
 def blink_branch(original):
+    if 'import("//v8/system_v8/args.gni")' in original:
+        return original
     # Blink's public headers include cppgc unconditionally (nogncheck). Bundled
     # V8 is reachable from the source root; the installed SDK is not.
     anchor = '    "//v8:v8_headers",\n  ]\n}\n'

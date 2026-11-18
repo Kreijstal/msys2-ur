@@ -127,6 +127,13 @@ group("implementation_only") {
         self.assertIn("libv8-c140.dll", ninja)
         self.assertIn("libv8_libperfetto-c140.dll", ninja)
 
+    def test_shared_third_party_tree_is_not_rewritten_twice(self):
+        # A split build copies an already integrated third_party tree.
+        perfetto = (self.root / "third_party/perfetto/BUILD.gn").read_text()
+        self.assertEqual(self.installer.perfetto_branch(perfetto), perfetto)
+        blink = self.installer.blink_branch('    "//v8:v8_headers",\n  ]\n}\n')
+        self.assertEqual(self.installer.blink_branch(blink), blink)
+
     def test_hidden_bundled_engine_still_generates(self):
         for relative in ("include/v8.h", "include/js_protocol.pdl", "src/api/api.cc"):
             (self.root / "v8" / relative).parent.mkdir(parents=True, exist_ok=True)
