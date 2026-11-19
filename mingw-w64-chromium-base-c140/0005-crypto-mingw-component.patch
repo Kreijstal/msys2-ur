@@ -1,0 +1,43 @@
+--- a/crypto/BUILD.gn
++++ b/crypto/BUILD.gn
+@@ -127,7 +127,10 @@
+     ]
+     if (is_mingw) {
+       sources -= [ "user_verifying_key_win.cc" ]
+-      libs = [ "ncrypt" ]
++      libs = [
++        "crypt32",
++        "ncrypt",
++      ]
+     } else {
+       libs = [ "ncrypt.lib" ]
+     }
+--- a/crypto/user_verifying_key.cc
++++ b/crypto/user_verifying_key.cc
+@@ -37,7 +37,7 @@
+ RefCountedUserVerifyingSigningKey::~RefCountedUserVerifyingSigningKey() =
+     default;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !defined(__MINGW32__)
+ std::unique_ptr<UserVerifyingKeyProvider> GetUserVerifyingKeyProviderWin();
+ void IsKeyCredentialManagerAvailable(base::OnceCallback<void(bool)> callback);
+ #endif
+@@ -54,7 +54,7 @@
+   if (g_mock_provider) {
+     return g_mock_provider();
+   }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !defined(__MINGW32__)
+   return GetUserVerifyingKeyProviderWin();
+ #elif BUILDFLAG(IS_MAC)
+   return GetUserVerifyingKeyProviderMac(std::move(config));
+@@ -69,7 +69,7 @@
+     std::move(callback).Run(g_mock_provider() != nullptr);
+     return;
+   }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !defined(__MINGW32__)
+   IsKeyCredentialManagerAvailable(std::move(callback));
+ #elif BUILDFLAG(IS_MAC)
+   AreMacUnexportableKeysAvailable(std::move(config), std::move(callback));

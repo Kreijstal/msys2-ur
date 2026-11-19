@@ -1,0 +1,46 @@
+--- a/third_party/crashpad/crashpad/util/BUILD.gn
++++ b/third_party/crashpad/crashpad/util/BUILD.gn
+@@ -550,7 +550,9 @@
+         "misc/capture_context_win.asm",
+         "win/safe_terminate_process.asm",
+       ]
+-    } else if (!is_mingw) {
++    } else if (is_mingw) {
++      sources += [ "misc/capture_context_win_mingw.cc" ]
++    } else {
+       # When building with clang, clang-cl is used as the assembler. Since
+       # clang-cl recognizes a different assembly dialect than Microsoft’s
+       # armasm64 macro assembler, the same .asm file can’t be used for each. As
+@@ -623,13 +625,13 @@
+ 
+   if (crashpad_is_win) {
+     libs = [
+-      "user32.lib",
++      "user32",
+ 
+       # TODO(jperaza): version.lib is needed for Windows 7 compatibility.
+       # mincore.lib may be linked against instead when targeting Windows 8+.
+-      "version.lib",
++      "version",
+ 
+-      "winhttp.lib",
++      "winhttp",
+     ]
+ 
+ 
+--- a/third_party/crashpad/crashpad/util/misc/capture_context_win_mingw.cc
++++ b/third_party/crashpad/crashpad/util/misc/capture_context_win_mingw.cc
+@@ -0,0 +1,13 @@
++// Copyright 2026 The Crashpad Authors
++// Use of this source code is governed by the Apache License, Version 2.0.
++
++#include "util/misc/capture_context.h"
++
++namespace crashpad {
++
++// MinGW has no MASM; the context is captured one frame deeper.
++void CaptureContext(NativeCPUContext* context) {
++  RtlCaptureContext(context);
++}
++
++}  // namespace crashpad

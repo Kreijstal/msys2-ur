@@ -1,0 +1,30 @@
+--- a/third_party/perfetto/gn/BUILD.gn
++++ b/third_party/perfetto/gn/BUILD.gn
+@@ -17,6 +17,7 @@
+ import("perfetto_python.gni")
+ import("pkg_config.gni")
+ import("proto_library.gni")
++import("//v8/system_v8/args.gni")
+ 
+ if (perfetto_root_path == "//") {
+   import("//gn/standalone/sanitizers/vars.gni")
+@@ -40,7 +41,7 @@
+   gen_header_path = "$buildflag_gen_dir_/perfetto_build_flags.h"
+ 
+   perfetto_component_build = false
+-  if (defined(is_component_build) && is_component_build) {
++  if (defined(is_component_build) && is_component_build && !use_system_v8) {
+     perfetto_component_build = true
+   }
+   perfetto_force_dlog_on = perfetto_force_dlog == "on"
+--- a/third_party/perfetto/include/perfetto/tracing/internal/track_event_macros.h
++++ b/third_party/perfetto/include/perfetto/tracing/internal/track_event_macros.h
+@@ -88,7 +88,7 @@
+ #define PERFETTO_INTERNAL_CATEGORY_STORAGE(attrs)                      \
+   namespace internal {                                                 \
+   attrs std::atomic<uint8_t> g_category_state_storage[kCategoryCount]; \
+-  attrs const ::perfetto::internal::TrackEventCategoryRegistry         \
++  attrs extern const ::perfetto::internal::TrackEventCategoryRegistry  \
+       kCategoryRegistry(kCategoryCount,                                \
+                         &kCategories[0],                               \
+                         &g_category_state_storage[0]);                 \
