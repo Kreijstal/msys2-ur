@@ -1,0 +1,85 @@
+--- a/build/config/BUILDCONFIG.gn
++++ b/build/config/BUILDCONFIG.gn
+@@ -200,6 +200,20 @@
+   component_output_suffix = ""
+ }
+ 
++declare_args() {
++  # sdk.gni of a chromium-base SDK and the directory of its import libraries;
++  # the targets it lists link those instead of compiling their sources.
++  chromium_base_sdk_gni = ""
++  chromium_base_sdk_libdir = ""
++
++  # SDK targets to compile anyway, e.g. ones whose thread_locals other local
++  # targets read (TLS can't be imported from a DLL).
++  chromium_base_sdk_keep = []
++}
++if (chromium_base_sdk_gni != "") {
++  import(chromium_base_sdk_gni)
++}
++
+ assert(!(is_debug && is_official_build), "Can't do official debug builds")
+ assert(!(current_os == "ios" && is_component_build),
+        "Can't use component build on iOS")
+@@ -608,11 +622,48 @@
+           "static_library",
+         ]) {
+   template(_target_type) {
++    _sdk_hit = false
++    _sdk_implib = ""
++    if (chromium_base_sdk_gni != "" && current_toolchain == default_toolchain &&
++        filter_include(
++            [ get_label_info(":$target_name", "label_no_toolchain") ],
++            chromium_base_sdk_targets) != [] &&
++        filter_include(
++            [ get_label_info(":$target_name", "label_no_toolchain") ],
++            chromium_base_sdk_keep) == []) {
++      _sdk_hit = true
++      foreach(_lib, chromium_base_sdk_implibs) {
++        if (_lib.label ==
++            get_label_info(":$target_name", "label_no_toolchain")) {
++          _sdk_implib = "$chromium_base_sdk_libdir/${_lib.implib}"
++        }
++      }
++    }
+     target(_target_type, target_name) {
+       forward_variables_from(invoker,
+                              "*",
+                              TESTONLY_AND_VISIBILITY + [ "use_clang_modules" ])
+       forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
++      if (_sdk_hit && defined(sources)) {
++        # Compiled into the SDK; keep only headers.
++        _sources = sources
++        sources = []
++        sources = filter_exclude(_sources,
++                                 [
++                                   "*.c",
++                                   "*.cc",
++                                   "*.cpp",
++                                   "*.S",
++                                   "*.asm",
++                                   "*.rc",
++                                 ])
++      }
++      if (_sdk_implib != "") {
++        if (!defined(libs)) {
++          libs = []
++        }
++        libs += [ _sdk_implib ]
++      }
+       if (!defined(inputs)) {
+         inputs = []
+       }
+--- a/base/win/BUILD.gn
++++ b/base/win/BUILD.gn
+@@ -12,8 +12,8 @@
+ }
+ 
+ # Ensure that the handle verifier is always used in a single module mode for the
+-# component builds.
+-if (is_component_build) {
++# component builds and for consumers of a component-built SDK.
++if (is_component_build || chromium_base_sdk_gni != "") {
+   single_module_mode_handle_verifier = true
+ }
+ 

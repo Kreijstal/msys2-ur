@@ -6,7 +6,7 @@ _slot=c140
 pkgbase=mingw-w64-${_realname}-${_slot}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}-${_slot}"
 pkgver=140.0.7339.225
-pkgrel=1
+pkgrel=2
 pkgdesc="Chromium base, mojo and ipc as shared libraries for Chromium 140 consumers (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
@@ -74,9 +74,12 @@ source=("https://download.qt.io/official_releases/qt/${_qtver%.*}/${_qtver}/subm
         0005-crypto-mingw-component.patch
         0006-crashpad-mingw-component.patch
         0007-ffmpeg-mingw-component.patch
+        0008-link-shared-sdk.patch
+        0009-electron-shared-sources.patch
         BUILD.gn
         smoke.cc
         sdk.py
+        gate.py
         qt-args.gn)
 sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             'c59e77c033c1f58f048b81e16a5f9a47f459e4e302b0da9125f73b20f9ff1dff'
@@ -121,15 +124,18 @@ sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             '11c26bdfeeae82f75d3718ff4bcb4c7078021de8b2ffc0a77c77ca066439db48'
             '4beb56c1cc88d27df4950fa3ff08e580dd268f02c06a6e9fe23ce893eb011824'
             '19b428a36dbf83acce86c70a8c9d078b02ed8320c081a3f4032c94260fd224a2'
-            '5c84e3e0739b9f64f8a4e6a33cc9582f9ee2cece8975c50bdd4d0d37e3f774ae'
+            'fa331851de29b8326913da1fdfd4a3e9100e1ab44abceb09390eff9d6f1ae1b9'
             '154c4bde35ae2e7d5ce2f8b193ae481ce13d35bc25afb38a07cb0aeb324df777'
             '8b91f52d561a687461ca80249f3b3c14afcb327b1c76f54ff13466b2eb7d6b1a'
             'df72618edaf6832895b87d45702d1604b6965cfb888ccd40157cb0a6b6d6406f'
             '7b7bd6dd6382b9949beb9d16cec1bf19a434104fef8abae332ca1374b7439a59'
+            '1f54e03b654a3518bfb7b85a3d830f2d05ddc1d4a9aea80dcd5ca829624d4cfa'
+            'ea83a2dbadefce355fd24f0e102f022f12985a549feaeec1e29d5d55f9cbb9d5'
             '0fcc6fff301ab277ea6a81cb9f4546eb6528fe085d7e09c8199b93089b428cfa'
             '6784269a58d8ae8c92e21018392b38ad248eccba9edfe6dd9fbb9fdff410c981'
-            '10664a7c6e796e2be205a4a5e7c7424ab5641aa0680cc6dc77aff289f39836df'
-            'fcc08d657b3827e3980c7e40c062cefe533b75610b75986b0d16e93b58beb82f')
+            '0136d8523b8c3e0579a1cb01d78013a5c09d487449ea13a27d667327b1d11125'
+            'c0f1da605370632a0b48bb982c9fa97015c60b1d12fc9ebe379ab2ec3a38ffa2'
+            '9a4e45381ab1a4711e2367702b6458924bafffc077b19874a43694c5160de41e')
 
 prepare() {
   cd "${_qtarchive}"
@@ -185,7 +191,7 @@ package() {
     --target chromium_base_sdk:sdk \
     --chromium-version "${pkgver}" --vendor-sha256 "${sha256sums[0]}"
   local _share="${pkgdir}${MINGW_PREFIX}/share/${_realname}-${_slot}"
-  install -Dm644 "${srcdir}"/{0*.patch,BUILD.gn} -t "${_share}/integration"
+  install -Dm644 "${srcdir}"/{0*.patch,BUILD.gn,gate.py} -t "${_share}/integration"
   install -Dm644 "${srcdir}/${_qtarchive}/src/3rdparty/chromium/LICENSE" \
     -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}-${_slot}"
 }
