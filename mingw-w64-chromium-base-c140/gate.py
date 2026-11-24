@@ -18,6 +18,8 @@ def main():
     parser.add_argument("--manifest", type=pathlib.Path, required=True)
     parser.add_argument("--source", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
+    # Generated files that only carry the consumer's own version or date.
+    parser.add_argument("--allow", action="append", default=[])
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
 
@@ -32,7 +34,7 @@ def main():
     bad = [f"source {p}" for p, h in manifest["sources"].items()
            if digest(args.source / p) != h]
     bad += [f"generated {p}" for p, h in manifest["generated"].items()
-            if digest(args.out / "gen" / p) != h]
+            if p not in args.allow and digest(args.out / "gen" / p) != h]
     for line in bad:
         print(f"mismatch: {line}")
     print(f"{len(bad)} mismatches in {len(manifest['sources'])} sources and "

@@ -1,0 +1,42 @@
+--- a/base/types/strong_alias.h
++++ b/base/types/strong_alias.h
+@@ -119,6 +119,14 @@
+   constexpr bool operator>=(const StrongAlias& other) const {
+     return value_ >= other.value_;
+   }
++  // Three-way comparison for callers that default operator<=> on types
++  // holding a StrongAlias, as upstream base does.
++  friend constexpr auto operator<=>(const StrongAlias& lhs,
++                                    const StrongAlias& rhs)
++    requires std::three_way_comparable<UnderlyingType>
++  {
++    return lhs.value_ <=> rhs.value_;
++  }
+ 
+   // If UnderlyingType can be serialised into trace, its alias is also
+   // serialisable.
+--- a/base/time/time.h
++++ b/base/time/time.h
+@@ -344,6 +344,10 @@
+   constexpr bool operator>=(TimeDelta other) const {
+     return delta_ >= other.delta_;
+   }
++  friend constexpr std::strong_ordering operator<=>(TimeDelta a,
++                                                    TimeDelta b) {
++    return static_cast<int64_t>(a.delta_) <=> static_cast<int64_t>(b.delta_);
++  }
+ 
+   // Returns this delta, ceiled/floored/rounded-away-from-zero to the nearest
+   // multiple of |interval|.
+@@ -515,6 +519,11 @@
+   constexpr bool operator>=(const TimeBase<TimeClass>& other) const {
+     return us_ >= other.us_;
+   }
++  friend constexpr std::strong_ordering operator<=>(
++      const TimeBase<TimeClass>& a,
++      const TimeBase<TimeClass>& b) {
++    return static_cast<int64_t>(a.us_) <=> static_cast<int64_t>(b.us_);
++  }
+ 
+  protected:
+   constexpr explicit TimeBase(int64_t us) : us_(us) {}
