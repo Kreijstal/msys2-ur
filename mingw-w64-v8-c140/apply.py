@@ -145,7 +145,10 @@ def hide_bundled(chromium):
             continue
         keep = (path.suffix in (".gn", ".gni") or relative.startswith("system_v8/")
                 # Blink's DevTools protocol build reads V8's schema and baselines.
-                or (relative.startswith("include/js_protocol")))
+                or (relative.startswith("include/js_protocol"))
+                # Node.js's GN build runs these V8 helper scripts.
+                or relative == "tools/run.py"
+                or relative.startswith("third_party/inspector_protocol/"))
         if not keep:
             path.unlink()
 
