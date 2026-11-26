@@ -1,0 +1,54 @@
+diff --git a/build/gen.py b/build/gen.py
+index 237ae220..6e539f15 100755
+--- a/build/gen.py
++++ b/build/gen.py
+@@ -456,10 +456,18 @@ def WriteGNNinja(path, platform, host, options, args_list):
+     cxx = os.environ.get('CXX', 'g++')
+     ld = os.environ.get('LD', 'g++')
+     ar = os.environ.get('AR', 'ar -X64')
+-  elif platform.is_msys() or platform.is_mingw():
++  elif platform.is_msys():
+     cxx = os.environ.get('CXX', 'g++')
+     ld = os.environ.get('LD', 'g++')
+     ar = os.environ.get('AR', 'ar')
++  elif platform.is_mingw():
++    if 'Clang' in sys.version:
++      cxx = os.environ.get('CXX', 'clang++')
++      ld = os.environ.get('LD', 'clang++')
++    else:
++      cxx = os.environ.get('CXX', 'g++')
++      ld = os.environ.get('LD', 'g++')
++    ar = os.environ.get('AR', 'ar')
+   # Linux and mac are currently the only supported hosts for hermetic clang.
+   elif not (cxx := os.environ.get('CXX')) and any([platform.is_linux(), platform.is_darwin()]):
+     target = Target(platform, Arch.target())
+@@ -620,6 +628,7 @@ def WriteGNNinja(path, platform, host, options, args_list):
+       ldflags.append('-pthread')
+ 
+     if platform.is_mingw() or platform.is_msys():
++      cflags.remove('-pthread')
+       cflags.extend(['-DUNICODE',
+                      '-DNOMINMAX',
+                      '-DWIN32_LEAN_AND_MEAN',
+diff --git a/build/target.py b/build/target.py
+index d580c521..7771fd7e 100644
+--- a/build/target.py
++++ b/build/target.py
+@@ -68,7 +68,7 @@ class Platform(object):
+       if self._platform in ('darwin', 'mac'):
+         self._platform = 'darwin'
+       elif self._platform.startswith('win'):
+-        self._platform = 'msvc'
++        self._platform = 'msvc' if 'MSC' in sys.version else 'mingw'
+       return
+     self._platform = sys.platform
+     if self._platform.startswith('linux'):
+@@ -80,7 +80,7 @@ class Platform(object):
+     elif self._platform.startswith('msys'):
+       self._platform = 'msys'
+     elif self._platform.startswith('win'):
+-      self._platform = 'msvc'
++      self._platform = 'msvc' if 'MSC' in sys.version else 'mingw'
+     elif self._platform.startswith('aix'):
+       self._platform = 'aix'
+     elif self._platform.startswith('fuchsia'):
