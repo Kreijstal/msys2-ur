@@ -1,0 +1,569 @@
+--- a/third_party/skia/BUILD.gn
++++ b/third_party/skia/BUILD.gn
+@@ -165,7 +165,7 @@
+ opts("hsw") {
+   enabled = is_x86
+   sources = skia_opts.hsw_sources
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [ "/arch:AVX2" ]
+   } else {
+     cflags = [ "-march=haswell" ]
+@@ -175,7 +175,7 @@
+ opts("skx") {
+   enabled = is_x86
+   sources = skia_opts.skx_sources
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [ "/arch:AVX512" ]
+   } else {
+     cflags = [ "-march=skylake-avx512" ]
+@@ -484,7 +484,11 @@
+   public_defines = [ "SK_FONTMGR_GDI_AVAILABLE" ]
+   public = skia_ports_windows_fonts_public
+   sources = skia_ports_fonthost_win_sources
+-  libs = [ "Gdi32.lib" ]
++  if (is_mingw) {
++    libs = [ "gdi32" ]
++  } else {
++    libs = [ "Gdi32.lib" ]
++  }
+ }
+ 
+ if (skia_lex) {
+@@ -902,7 +906,7 @@
+       if (dawn_enable_d3d12) {
+         libs += [
+           "d3d12.lib",
+-          "dxgi.lib",
++          "dxgi",
+           "d3dcompiler.lib",
+         ]
+       } else if (dawn_enable_metal) {
+@@ -1011,7 +1015,11 @@
+         "src/gpu/ganesh/gl/win/GrGLMakeWinInterface.cpp",
+       ]
+       if (target_cpu != "arm64") {
+-        libs += [ "OpenGL32.lib" ]
++        if (is_mingw) {
++          libs += [ "opengl32" ]
++        } else {
++          libs += [ "OpenGL32.lib" ]
++        }
+       }
+     } else {
+       sources += [ "src/gpu/ganesh/gl/GrGLMakeNativeInterface_none.cpp" ]
+@@ -1036,11 +1044,19 @@
+     if (skia_enable_direct3d_debug_layer) {
+       public_defines += [ "SK_ENABLE_D3D_DEBUG_LAYER" ]
+     }
+-    libs += [
+-      "d3d12.lib",
+-      "dxgi.lib",
+-      "d3dcompiler.lib",
+-    ]
++    if (is_mingw) {
++      libs += [
++        "d3d12",
++        "dxgi",
++        "d3dcompiler",
++      ]
++    } else {
++      libs += [
++        "d3d12.lib",
++        "dxgi",
++        "d3dcompiler.lib",
++      ]
++    }
+   }
+ 
+   cflags_objcc = []
+@@ -1757,17 +1773,27 @@
+                  "src/ports/SkDebug_win.cpp",
+                  "src/ports/SkImageGeneratorWIC.cpp",
+                ]
+-    libs += [
+-      "Ole32.lib",
+-      "OleAut32.lib",
+-    ]
+-
+-    if (!skia_enable_winuwp) {
++    if (is_mingw) {
++      libs += [
++        "ole32",
++        "oleaut32",
++        "fontsub",
++        "user32",
++        "usp10",
++      ]
++    } else {
+       libs += [
+-        "FontSub.lib",
+-        "User32.lib",
+-        "Usp10.lib",
++        "Ole32.lib",
++        "OleAut32.lib",
+       ]
++
++      if (!skia_enable_winuwp) {
++        libs += [
++          "FontSub.lib",
++          "User32.lib",
++          "Usp10.lib",
++        ]
++      }
+     }
+   } else {
+     sources += [ "src/ports/SkOSFile_posix.cpp" ]
+@@ -1935,7 +1961,7 @@
+ }
+ 
+ config("cpp17") {
+-  if (is_win) {
++  if (is_msvc) {
+     cflags_cc = [ "/std:c++17" ]
+   } else {
+     cflags_cc = [ "-std=c++17" ]
+@@ -1976,7 +2002,7 @@
+       "tools/fiddle/examples.cpp",
+       "tools/fiddle/examples.h",
+     ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [
+         "/wd4756",  # Overflow in constant arithmetic
+         "/wd4305",  # truncation from 'double' to 'float'
+@@ -2200,9 +2226,16 @@
+           "tools/gpu/gl/win/SkWGL.h",
+           "tools/gpu/gl/win/SkWGL_win.cpp",
+         ]
+-        libs += [ "Gdi32.lib" ]
+-        if (target_cpu != "arm64") {
+-          libs += [ "OpenGL32.lib" ]
++        if (is_mingw) {
++          libs += [ "gdi32" ]
++          if (target_cpu != "arm64") {
++            libs += [ "opengl32" ]
++          }
++        } else {
++          libs += [ "Gdi32.lib" ]
++          if (target_cpu != "arm64") {
++            libs += [ "OpenGL32.lib" ]
++          }
+         }
+       }
+     }
+@@ -2422,7 +2455,9 @@
+     } else if (is_mac) {
+       sources += [ "tools/AutoreleasePool.mm" ]
+       frameworks += [ "Foundation.framework" ]
+-    } else if (is_win && !skia_enable_winuwp) {
++    } else if (is_mingw) {
++      libs += [ "dbghelp" ]
++    } else if (is_msvc && !skia_enable_winuwp) {
+       libs += [ "DbgHelp.lib" ]
+     }
+ 
+--- a/third_party/skia/gn/BUILDCONFIG.gn
++++ b/third_party/skia/gn/BUILDCONFIG.gn
+@@ -74,6 +74,10 @@
+ # Dawn has references to fuchsia, but Skia's GN rules do not
+ is_fuchsia = false
+ 
++# Helpers set from qt
++is_mingw = false
++is_msvc = false
++
+ # This is just to make the Dawn build files happy. Skia itself uses target_os = "linux"
+ # for ChromeOS, so this variable will not affect Skia proper.
+ is_chromeos = false
+@@ -128,7 +132,7 @@
+   }
+ }
+ 
+-if (target_os == "win") {
++if (is_msvc) {
+   # By default we look for 2017 (Enterprise, Pro, and Community), then 2015. If MSVC is installed in a
+   # non-default location, you can set win_vc to inform us where it is.
+ 
+@@ -139,7 +143,7 @@
+                         # directory.
+ }
+ 
+-if (target_os == "win") {
++if (is_msvc) {
+   if (win_toolchain_version == "") {
+     win_toolchain_version = exec_script("//gn/highest_version_dir.py",
+                                         [
+@@ -233,7 +237,7 @@
+       [ "//gn/skia:warnings_for_public_headers" ]
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   # Windows tool chain
+   set_default_toolchain("//gn/toolchain:msvc")
+   default_toolchain_name = "msvc"
+--- a/third_party/skia/gn/skia/BUILD.gn
++++ b/third_party/skia/gn/skia/BUILD.gn
+@@ -61,7 +61,7 @@
+   # Disable warnings about unknown attributes.
+   # (These unknown attribute warnings are on by default, so we don't make
+   # disabling them part of :warnings, as some targets remove :warnings.)
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     cflags += [
+       "/wd5030",
+       "/wd5051",
+@@ -76,7 +76,7 @@
+     cflags += [ "-ffp-contract=off" ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     if (is_clang && current_cpu == "arm64") {
+       cflags += [ "--target=arm64-windows" ]
+     }
+@@ -125,6 +125,16 @@
+       "$win_sdk/Lib/$win_sdk_version/um/$current_cpu",
+       "$win_vc/Tools/MSVC/$win_toolchain_version/lib/$current_cpu",
+     ]
++  } else if (is_mingw) {
++    cflags += [ "-Wa,-mbig-obj" ]
++    if (current_cpu == "x64") {
++      cflags += [ "-msse3" ]
++    }
++    defines += [
++      "_CRT_SECURE_NO_WARNINGS",
++      "WIN32_LEAN_AND_MEAN",
++      "NOMINMAX",
++    ]
+   } else {
+     cflags += [
+       "-fPIC",
+@@ -159,7 +169,7 @@
+     ]
+   }
+ 
+-  if (malloc != "" && !is_win) {
++  if (malloc != "" && !is_msvc) {
+     cflags += [
+       "-fno-builtin-malloc",
+       "-fno-builtin-calloc",
+@@ -176,7 +186,7 @@
+ 
+   if (show_includes) {
+     assert(is_clang, "show_includes requires clang to build.")
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [
+         "/clang:-H",
+         "/clang:-fshow-skipped-includes",
+@@ -356,7 +366,7 @@
+       cflags += [ "-fno-sanitize=function" ]
+     }
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [
+         # On Release builds, we get strange warnings about string literals.
+         "/GF-",
+@@ -408,14 +418,14 @@
+   cflags_objcc = []
+ 
+   if (werror) {
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [ "/WX" ]
+     } else {
+       cflags += [ "-Werror" ]
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [
+       "/W3",  # Turn on lots of warnings.
+ 
+@@ -633,7 +643,7 @@
+ }
+ 
+ config("warnings_for_public_headers") {
+-  if (is_clang) {
++  if (is_clang && !is_mingw) {
+     cflags = [
+       "-Wsign-conversion",
+       "-Wunused-parameter",
+@@ -661,7 +671,7 @@
+       "-gline-tables-only",
+       "-funwind-tables",  # Helps make in-process backtraces fuller.
+     ]
+-  } else if (is_win) {
++  } else if (is_msvc) {
+     cflags = [ "/Z7" ]
+     if (is_clang) {
+       cflags += [ "-gcodeview-ghash" ]
+@@ -679,7 +689,7 @@
+ 
+ config("no_rtti") {
+   if (sanitize != "ASAN") {  # -fsanitize=vptr requires RTTI
+-    if (is_win) {
++    if (is_msvc) {
+       cflags_cc = [ "/GR-" ]
+     } else {
+       cflags_cc = [ "-fno-rtti" ]
+@@ -690,7 +700,7 @@
+ 
+ config("optimize") {
+   ldflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [
+       "/O2",
+       "/Zc:inline",
+@@ -745,12 +755,12 @@
+ #
+ # As of 2024, only GCC is aggressive about strict aliasing. Clang isn't.
+ config("strict_aliasing") {
+-  if (!is_win) {
++  if (!is_msvc) {
+     cflags = [ "-fstrict-aliasing" ]
+   }
+ }
+ config("no_strict_aliasing") {
+-  if (!is_win) {
++  if (!is_msvc) {
+     cflags = [ "-fno-strict-aliasing" ]
+   }
+ }
+@@ -768,7 +778,9 @@
+       "-rdynamic",
+       "-Wl,-rpath,\$ORIGIN",
+     ]
+-  } else if (is_win) {
++  } else if (is_mingw) {
++    ldflags = [ "-mconsole" ]
++  } else if (is_msvc) {
+     ldflags = [
+       "/SUBSYSTEM:CONSOLE",  # Quiet "no subsystem specified; CONSOLE assumed".
+       "/INCREMENTAL:NO",  # Quiet warnings about failing to incrementally link
+--- a/third_party/skia/gn/toolchain/BUILD.gn
++++ b/third_party/skia/gn/toolchain/BUILD.gn
+@@ -46,7 +46,7 @@
+ }
+ 
+ # For 'shell' see https://ninja-build.org/manual.html#ref_rule_command
+-if (host_os == "win") {
++if (host_os == "win" && !is_mingw) {
+   shell = "cmd.exe /c "
+   stamp = "$shell echo >"
+ } else {
+@@ -324,6 +324,8 @@
+       rpath = "-Wl,-soname,$soname"
+       if (is_mac || is_ios) {
+         rpath = "-Wl,-install_name,@rpath/$soname"
++      } else if (is_mingw) {
++        rpath =""
+       }
+ 
+       rspfile = "{{output}}.rsp"
+@@ -347,6 +349,8 @@
+       output_prefix = "lib"
+       if (is_mac || is_ios) {
+         default_output_extension = ".dylib"
++      } else if (is_mingw) {
++        default_output_extension = ".dll"
+       } else {
+         default_output_extension = ".so"
+       }
+@@ -376,6 +380,10 @@
+       command = "$link {{ldflags}} $_start_group @$rspfile {{frameworks}} {{solibs}} $_end_group {{libs}} -o $exe_name"
+ 
+       outputs = [ "$exe_name" ]
++      output_extension = ""
++      if (is_mingw) {
++        output_extension = ".exe"
++      }
+       description = "link {{output}}"
+       if (0 <= link_pool_depth) {
+         pool = ":link_pool($default_toolchain)"
+--- a/third_party/skia/include/core/SkMatrix.h
++++ b/third_party/skia/include/core/SkMatrix.h
+@@ -1630,7 +1630,7 @@
+         @param b  SkMatrix to compare
+         @return   true if SkMatrix a and SkMatrix b are numerically not equal
+     */
+-    friend SK_API bool operator!=(const SkMatrix& a, const SkMatrix& b) {
++    friend bool operator!=(const SkMatrix& a, const SkMatrix& b) {
+         return !(a == b);
+     }
+ 
+--- a/third_party/skia/modules/skcms/src/Transform_inl.h
++++ b/third_party/skia/modules/skcms/src/Transform_inl.h
+@@ -156,9 +156,13 @@
+ #elif defined(USING_AVX512F)
+     return (F)_mm512_cvtph_ps((__m256i)half);
+ #elif defined(USING_AVX_F16C)
++#if defined(__clang__)
+     typedef int16_t __attribute__((vector_size(16))) I16;
+     return __builtin_ia32_vcvtph2ps256((I16)half);
+ #else
++    return (F)_mm256_cvtph_ps((__m128i)half);
++#endif
++#else
+     U32 wide = cast<U32>(half);
+     // A half is 1-5-10 sign-exponent-mantissa, with 15 exponent bias.
+     U32 s  = wide & 0x8000,
+--- a/third_party/skia/modules/skcms/src/skcms_internals.h
++++ b/third_party/skia/modules/skcms/src/skcms_internals.h
+@@ -57,7 +57,7 @@
+             #define SKCMS_HAS_MUSTTAIL 1
+         #endif
+     #elif !defined(__clang__) && !defined(SKCMS_HAS_MUSTTAIL)
+-        #if __has_cpp_attribute(clang::musttail)
++        #if __has_cpp_attribute(clang::musttail) && !defined(__MINGW32__)
+             #define SKCMS_HAS_MUSTTAIL 1
+         #else
+             #define SKCMS_HAS_MUSTTAIL 0
+--- a/third_party/skia/src/opts/SkRasterPipeline_opts.h
++++ b/third_party/skia/src/opts/SkRasterPipeline_opts.h
+@@ -1418,7 +1418,7 @@
+ #endif
+ 
+ SI F from_half(U16 h) {
+-#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64)
++#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64) && !defined(__GNUC__)
+     return vcvt_f32_f16((float16x4_t)h);
+ 
+ #elif defined(SKRP_CPU_SKX)
+@@ -1441,7 +1441,7 @@
+ }
+ 
+ SI U16 to_half(F f) {
+-#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64)
++#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64) && !defined(__GNUC__)
+     return (U16)vcvt_f16_f32(f);
+ 
+ #elif defined(SKRP_CPU_SKX)
+@@ -1597,8 +1597,12 @@
+ }
+ 
+ #if SK_HAS_MUSTTAIL
++#if defined(__clang__)
+     #define SKRP_MUSTTAIL [[clang::musttail]]
+ #else
++    #define SKRP_MUSTTAIL [[musttail]]
++#endif
++#else
+     #define SKRP_MUSTTAIL
+ #endif
+ 
+--- a/third_party/skia/src/ports/SkFontHost_FreeType.cpp
++++ b/third_party/skia/src/ports/SkFontHost_FreeType.cpp
+@@ -76,7 +76,9 @@
+ 
+ // SK_FREETYPE_MINIMUM_RUNTIME_VERSION 0x<major><minor><patch><flags>
+ // Flag SK_FREETYPE_DLOPEN: also try dlopen to get newer features.
++#ifndef _WIN32
+ #define SK_FREETYPE_DLOPEN (0x1)
++#endif
+ #ifndef SK_FREETYPE_MINIMUM_RUNTIME_VERSION
+ #  if defined(SK_BUILD_FOR_ANDROID_FRAMEWORK) || \
+       defined(SK_BUILD_FOR_GOOGLE3) ||           \
+--- a/third_party/skia/src/ports/SkScalerContext_win_dw.cpp
++++ b/third_party/skia/src/ports/SkScalerContext_win_dw.cpp
+@@ -51,6 +51,10 @@
+ #include <dwrite_1.h>
+ #include <dwrite_3.h>
+ 
++#ifndef _MSC_VER
++#define GetGlyphImageFormats GetGlyphImageFormats_
++#endif
++
+ namespace {
+ static inline const constexpr bool kSkShowTextBlitCoverage = false;
+ 
+@@ -624,11 +628,11 @@
+     auto drawChildren = [&](uint32_t childCount) -> bool {
+         if (childCount != 0) {
+             DWRITE_PAINT_ELEMENT childElement;
+-            HRB(reader.MoveToFirstChild(&childElement));
++            HRB(reader.MoveToFirstChild(&childElement, 0));
+             this->drawColorV1Paint(canvas, reader, childElement);
+ 
+             for (uint32_t i = 1; i < childCount; i++) {
+-                HRB(reader.MoveToNextSibling(&childElement));
++                HRB(reader.MoveToNextSibling(&childElement, 0));
+                 this->drawColorV1Paint(canvas, reader, childElement);
+             }
+ 
+@@ -1180,13 +1184,13 @@
+         DWRITE_PAINT_ELEMENT sourceElement;
+         DWRITE_PAINT_ELEMENT backdropElement;
+ 
+-        HRBM(reader.MoveToFirstChild(&sourceElement), "Could not move to child.");
+-        HRBM(reader.MoveToNextSibling(&backdropElement), "Could not move to sibiling.");
++        HRBM(reader.MoveToFirstChild(&sourceElement, 0), "Could not move to child.");
++        HRBM(reader.MoveToNextSibling(&backdropElement, 0), "Could not move to sibiling.");
+         canvas.saveLayer(nullptr, nullptr);
+         this->drawColorV1Paint(canvas, reader, backdropElement);
+ 
+         HRBM(reader.MoveToParent(), "Could not move to parent.");
+-        HRBM(reader.MoveToFirstChild(&sourceElement), "Could not move to child.");
++        HRBM(reader.MoveToFirstChild(&sourceElement, 0), "Could not move to child.");
+         canvas.saveLayer(nullptr, &blendModePaint);
+         this->drawColorV1Paint(canvas, reader, sourceElement);
+ 
+@@ -1217,7 +1221,7 @@
+     DWRITE_PAINT_ELEMENT paintElement;
+     D2D_RECT_F clipBox;
+     DWRITE_PAINT_ATTRIBUTES attributes;
+-    HRBM(paintReader->SetCurrentGlyph(glyphIndex, &paintElement, &clipBox, &attributes),
++    HRBM(paintReader->SetCurrentGlyph(glyphIndex, &paintElement, 0, &clipBox, &attributes),
+          "Could not set current glyph.");
+ 
+     if (paintElement.paintType == DWRITE_PAINT_TYPE_NONE) {
+@@ -1246,7 +1250,8 @@
+ 
+     // The DirectWrite interface returns resolved colors if these are provided.
+     // Indexes and alphas are reported but there is no reason to duplicate the color calculation.
+-    paintReader->SetTextColor(dw_color_from(SkColor4f::FromColor(fRec.fForegroundColor)));
++    auto dwColor = dw_color_from(SkColor4f::FromColor(fRec.fForegroundColor));
++    paintReader->SetTextColor(&dwColor);
+     paintReader->SetCustomColorPalette(typeface->fDWPalette.get(), typeface->fPaletteEntryCount);
+ 
+     return this->drawColorV1Paint(canvas, *paintReader, paintElement);
+@@ -1283,11 +1288,11 @@
+             return true;
+         }
+         DWRITE_PAINT_ELEMENT childElement;
+-        HRB(reader.MoveToFirstChild(&childElement));
++        HRB(reader.MoveToFirstChild(&childElement, 0));
+         this->generateColorV1PaintBounds(ctm, bounds, reader, childElement);
+ 
+         for (uint32_t i = 1; i < childCount; ++i) {
+-            HRB(reader.MoveToNextSibling(&childElement));
++            HRB(reader.MoveToNextSibling(&childElement, 0));
+             this->generateColorV1PaintBounds(ctm, bounds, reader, childElement);
+         }
+ 
+@@ -1433,7 +1438,7 @@
+     D2D_RECT_F clipBox;
+     DWRITE_PAINT_ATTRIBUTES attributes;
+     // If the glyph is not color this will succeed but return paintType NONE.
+-    HRBM(paintReader->SetCurrentGlyph(glyphIndex, &paintElement, &clipBox, &attributes),
++    HRBM(paintReader->SetCurrentGlyph(glyphIndex, &paintElement, 0, &clipBox, &attributes),
+          "Could not set the current glyph.");
+ 
+     if (paintElement.paintType == DWRITE_PAINT_TYPE_NONE) {
+--- a/third_party/skia/src/xps/SkXPSDevice.cpp
++++ b/third_party/skia/src/xps/SkXPSDevice.cpp
+@@ -323,7 +323,7 @@
+     return true;
+ }
+ 
+-static HRESULT subset_typeface(const SkXPSDevice::TypefaceUse& current) {
++HRESULT subset_typeface(const SkXPSDevice::TypefaceUse& current) {
+     //The CreateFontPackage API is only supported on desktop, not in UWP
+     #if defined(SK_WINUWP)
+     return E_NOTIMPL;

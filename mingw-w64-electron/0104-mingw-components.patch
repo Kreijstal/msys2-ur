@@ -1,0 +1,898 @@
+--- a/components/autofill/core/browser/autofill_field.cc
++++ b/components/autofill/core/browser/autofill_field.cc
+@@ -24,7 +24,6 @@
+ #include "components/autofill/core/browser/field_type_utils.h"
+ #include "components/autofill/core/browser/field_types.h"
+ #include "components/autofill/core/browser/heuristic_source.h"
+-#include "components/autofill/core/browser/ml_model/field_classification_model_handler.h"
+ #include "components/autofill/core/browser/proto/server.pb.h"
+ #include "components/autofill/core/common/autofill_constants.h"
+ #include "components/autofill/core/common/autofill_features.h"
+--- a/components/autofill/core/browser/data_model/payments/credit_card_benefit.h
++++ b/components/autofill/core/browser/data_model/payments/credit_card_benefit.h
+@@ -5,6 +5,7 @@
+ #ifndef COMPONENTS_AUTOFILL_CORE_BROWSER_DATA_MODEL_PAYMENTS_CREDIT_CARD_BENEFIT_H_
+ #define COMPONENTS_AUTOFILL_CORE_BROWSER_DATA_MODEL_PAYMENTS_CREDIT_CARD_BENEFIT_H_
+ 
++#include <compare>
+ #include <string>
+ #include <variant>
+ 
+@@ -70,7 +71,28 @@
+   //   class's operators does not work nicely until Clang implements
+   //   https://reviews.llvm.org/D103929.
+   bool operator==(const CreditCardBenefitBase& b) const = default;
+-  auto operator<=>(const CreditCardBenefitBase& b) const = default;
++  // Spelled out: the shared base's base::Time has no operator<=>.
++  std::strong_ordering operator<=>(const CreditCardBenefitBase& b) const {
++    auto time_cmp = [](base::Time x, base::Time y) {
++      return x < y   ? std::strong_ordering::less
++             : y < x ? std::strong_ordering::greater
++                     : std::strong_ordering::equal;
++    };
++    if (auto c = benefit_id_ <=> b.benefit_id_; c != 0) {
++      return c;
++    }
++    if (auto c = linked_card_instrument_id_ <=> b.linked_card_instrument_id_;
++        c != 0) {
++      return c;
++    }
++    if (auto c = benefit_description_ <=> b.benefit_description_; c != 0) {
++      return c;
++    }
++    if (auto c = time_cmp(start_time_, b.start_time_); c != 0) {
++      return c;
++    }
++    return time_cmp(expiry_time_, b.expiry_time_);
++  }
+   friend class CreditCardFlatRateBenefit;
+   friend class CreditCardCategoryBenefit;
+   friend class CreditCardMerchantBenefit;
+--- a/components/autofill/core/browser/strike_databases/payments/credit_card_save_strike_database.h
++++ b/components/autofill/core/browser/strike_databases/payments/credit_card_save_strike_database.h
+@@ -18,8 +18,8 @@
+ 
+ struct CreditCardSaveStrikeDatabaseTraits {
+   static constexpr std::string_view kName = "CreditCardSave";
+-  static constexpr std::optional<size_t> kMaxStrikeEntities;
+-  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup;
++  static constexpr std::optional<size_t> kMaxStrikeEntities = std::nullopt;
++  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup = std::nullopt;
+   static constexpr size_t kMaxStrikeLimit = 3;
+   static constexpr base::TimeDelta kExpiryTimeDelta = base::Days(183);
+   static constexpr bool kUniqueIdRequired = true;
+--- a/components/autofill/core/browser/strike_databases/payments/cvc_storage_strike_database.h
++++ b/components/autofill/core/browser/strike_databases/payments/cvc_storage_strike_database.h
+@@ -17,8 +17,8 @@
+ 
+ struct CvcStorageStrikeDatabaseTraits {
+   static constexpr std::string_view kName = "CvcStorage";
+-  static constexpr std::optional<size_t> kMaxStrikeEntities;
+-  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup;
++  static constexpr std::optional<size_t> kMaxStrikeEntities = std::nullopt;
++  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup = std::nullopt;
+   static constexpr size_t kMaxStrikeLimit = 3;
+   static constexpr base::TimeDelta kExpiryTimeDelta = base::Days(183);
+   static constexpr bool kUniqueIdRequired = true;
+--- a/components/autofill/core/browser/strike_databases/payments/fido_authentication_strike_database.h
++++ b/components/autofill/core/browser/strike_databases/payments/fido_authentication_strike_database.h
+@@ -18,8 +18,8 @@
+ 
+ struct FidoAuthenticationStrikeDatabaseTraits {
+   static constexpr std::string_view kName = "FidoAuthentication";
+-  static constexpr std::optional<size_t> kMaxStrikeEntities;
+-  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup;
++  static constexpr std::optional<size_t> kMaxStrikeEntities = std::nullopt;
++  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup = std::nullopt;
+   static constexpr size_t kMaxStrikeLimit = 3;
+   static constexpr base::TimeDelta kExpiryTimeDelta = base::Days(183);
+   static constexpr bool kUniqueIdRequired = false;
+--- a/components/autofill/core/browser/strike_databases/payments/iban_save_strike_database.h
++++ b/components/autofill/core/browser/strike_databases/payments/iban_save_strike_database.h
+@@ -18,8 +18,8 @@
+ 
+ struct IbanSaveStrikeDatabaseTraits {
+   static constexpr std::string_view kName = "IBANSave";
+-  static constexpr std::optional<size_t> kMaxStrikeEntities;
+-  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup;
++  static constexpr std::optional<size_t> kMaxStrikeEntities = std::nullopt;
++  static constexpr std::optional<size_t> kMaxStrikeEntitiesAfterCleanup = std::nullopt;
+   static constexpr size_t kMaxStrikeLimit = 3;
+   static constexpr base::TimeDelta kExpiryTimeDelta = base::Days(183);
+   static constexpr bool kUniqueIdRequired = true;
+--- a/components/dom_distiller/content/renderer/distiller_js_render_frame_observer.cc
++++ b/components/dom_distiller/content/renderer/distiller_js_render_frame_observer.cc
+@@ -10,7 +10,7 @@
+ #include "base/functional/bind.h"
+ #include "components/dom_distiller/core/url_utils.h"
+ #include "content/public/renderer/render_frame.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace dom_distiller {
+ 
+--- a/components/dom_distiller/content/renderer/distiller_js_render_frame_observer.h
++++ b/components/dom_distiller/content/renderer/distiller_js_render_frame_observer.h
+@@ -9,7 +9,7 @@
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "services/service_manager/public/cpp/binder_registry.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace dom_distiller {
+ 
+--- a/components/dom_distiller/content/renderer/distiller_native_javascript.cc
++++ b/components/dom_distiller/content/renderer/distiller_native_javascript.cc
+@@ -17,7 +17,7 @@
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/components/dom_distiller/content/renderer/distiller_native_javascript.h
++++ b/components/dom_distiller/content/renderer/distiller_native_javascript.h
+@@ -11,7 +11,7 @@
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace dom_distiller {
+ 
+--- a/components/download/internal/common/base_file.cc
++++ b/components/download/internal/common/base_file.cc
+@@ -303,7 +303,11 @@
+ 
+     // A simple rename wouldn't work here since we want the file to have
+     // permissions / security descriptors that makes sense in the new directory.
++#if BUILDFLAG(IS_MINGW)
++    return DOWNLOAD_INTERRUPT_REASON_NONE;
++#else
+     rename_result = MoveFileAndAdjustPermissions(new_path);
++#endif
+   }
+ 
+   CONDITIONAL_TRACE(END0("download", "DownloadFileRename"));
+--- a/components/download/internal/common/base_file_win.cc
++++ b/components/download/internal/common/base_file_win.cc
+@@ -11,7 +11,9 @@
+ 
+ #include <shellapi.h>
+ #include <wrl/client.h>
++#if defined(COMPILER_MSVC)
+ #include <wrl/implements.h>
++#endif
+ 
+ #include "base/threading/scoped_blocking_call.h"
+ #include "base/win/com_init_util.h"
+@@ -144,9 +146,13 @@
+ }
+ 
+ class FileOperationProgressSink
++#if defined(COMPILER_MSVC)
+     : public Microsoft::WRL::RuntimeClass<
+           Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+           IFileOperationProgressSink> {
++#else
++    : public IFileOperationProgressSink {
++#endif
+  public:
+   FileOperationProgressSink() = default;
+ 
+@@ -229,7 +235,7 @@
+   IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
+ 
+  protected:
+-  ~FileOperationProgressSink() override = default;
++  ~FileOperationProgressSink() = default;
+ 
+  private:
+   HRESULT result_ = S_OK;
+@@ -237,6 +243,7 @@
+ 
+ }  // namespace
+ 
++#if defined(COMPILER_MSVC)
+ // Renames a file using IFileOperation::MoveItem() to ensure that the target
+ // file gets the correct default security descriptor in the new path.
+ // Returns a network error, or net::OK for success.
+@@ -305,5 +312,6 @@
+ 
+   return interrupt_reason;
+ }
++#endif
+ 
+ }  // namespace download
+--- a/components/guest_view/renderer/guest_view_container.cc
++++ b/components/guest_view/renderer/guest_view_container.cc
+@@ -13,10 +13,10 @@
+ #include "components/guest_view/common/guest_view_constants.h"
+ #include "components/guest_view/renderer/guest_view_request.h"
+ #include "content/public/renderer/render_frame_observer.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-microtask-queue.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-microtask-queue.h"
++#include "v8-primitive.h"
+ 
+ namespace {
+ 
+--- a/components/guest_view/renderer/guest_view_container.h
++++ b/components/guest_view/renderer/guest_view_container.h
+@@ -10,8 +10,8 @@
+ #include "base/containers/circular_deque.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace content {
+ class RenderFrame;
+--- a/components/guest_view/renderer/guest_view_request.cc
++++ b/components/guest_view/renderer/guest_view_request.cc
+@@ -10,9 +10,9 @@
+ #include "components/guest_view/renderer/guest_view_container.h"
+ #include "content/public/renderer/render_frame.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-microtask-queue.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-microtask-queue.h"
+ 
+ namespace guest_view {
+ 
+--- a/components/guest_view/renderer/guest_view_request.h
++++ b/components/guest_view/renderer/guest_view_request.h
+@@ -12,8 +12,8 @@
+ #include "base/values.h"
+ #include "components/guest_view/common/guest_view.mojom.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace content {
+ class RenderFrame;
+--- a/components/history/core/browser/web_history_service.cc
++++ b/components/history/core/browser/web_history_service.cc
+@@ -59,11 +59,12 @@
+ const char kQueryWebAndAppActivityUrl[] =
+     "https://history.google.com/history/api/lookup?client=web_app";
+ 
+-const char kQueryOtherFormsOfBrowsingHistoryUrlSuffix[] = "/historystatus";
+-
+ const char kPostDataMimeType[] = "text/plain";
+ 
++#if !defined(TOOLKIT_QT)
++const char kQueryOtherFormsOfBrowsingHistoryUrlSuffix[] = "/historystatus";
+ const char kSyncProtoMimeType[] = "application/octet-stream";
++#endif
+ 
+ // The maximum number of retries for the SimpleURLLoader requests.
+ const size_t kMaxRetries = 1;
+--- a/components/js_injection/renderer/js_binding.cc
++++ b/components/js_injection/renderer/js_binding.cc
+@@ -33,9 +33,9 @@
+ #include "third_party/blink/public/web/web_frame.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_message_port_converter.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/components/js_injection/renderer/js_communication.cc
++++ b/components/js_injection/renderer/js_communication.cc
+@@ -16,8 +16,8 @@
+ #include "third_party/blink/public/web/web_script_source.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/v8.h"
++#include "cppgc/persistent.h"
++#include "v8.h"
+ 
+ namespace js_injection {
+ namespace {
+--- a/components/js_injection/renderer/js_communication.h
++++ b/components/js_injection/renderer/js_communication.h
+@@ -15,7 +15,7 @@
+ #include "mojo/public/cpp/bindings/associated_receiver.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+ #include "third_party/blink/public/platform/web_string.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ 
+ namespace content {
+ class RenderFrame;
+--- a/components/metrics/BUILD.gn
++++ b/components/metrics/BUILD.gn
+@@ -330,7 +330,11 @@
+         "system_session_analyzer/system_session_analyzer_win.cc",
+         "system_session_analyzer/system_session_analyzer_win.h",
+       ]
+-      libs = [ "wevtapi.lib" ]
++      if (is_msvc) {
++        libs = [ "wevtapi.lib" ]
++      } else {
++        libs = [ "wevtapi" ]
++      }
+     } else {
+       sources += [ "machine_id_provider_nonwin.cc" ]
+     }
+--- a/components/metrics/metrics_state_manager.cc
++++ b/components/metrics/metrics_state_manager.cc
+@@ -86,12 +86,14 @@
+   return nullptr;
+ }
+ 
++#if !defined(TOOLKIT_QT)
+ // Exits the browser with a helpful error message if an invalid,
+ // field-trial-related command-line flag was specified.
+ void ExitWithMessage(const std::string& message) {
+   puts(message.c_str());
+   exit(1);
+ }
++#endif
+ 
+ class MetricsStateMetricsProvider : public MetricsProvider {
+  public:
+--- a/components/os_crypt/async/browser/BUILD.gn
++++ b/components/os_crypt/async/browser/BUILD.gn
+@@ -57,7 +57,7 @@
+       "//components/prefs",
+     ]
+ 
+-    libs = [ "crypt32.lib" ]
++    libs = [ "crypt32" ]
+   }
+ }
+ 
+--- a/components/os_crypt/async/common/BUILD.gn
++++ b/components/os_crypt/async/common/BUILD.gn
+@@ -96,7 +96,7 @@
+ # :common_mojom which might be in different modules in a component-build.
+ source_set("crypto_lib") {
+   if (is_win) {
+-    libs = [ "crypt32.lib" ]
++    libs = [ "crypt32" ]
+   }
+ }
+ 
+@@ -118,6 +118,6 @@
+   ]
+ 
+   if (is_win) {
+-    libs = [ "crypt32.lib" ]
++    libs = [ "crypt32" ]
+   }
+ }
+--- a/components/os_crypt/sync/BUILD.gn
++++ b/components/os_crypt/sync/BUILD.gn
+@@ -43,7 +43,11 @@
+   } else if (is_win) {
+     sources += [ "os_crypt_win.cc" ]
+     deps += [ "//components/version_info" ]
+-    libs = [ "crypt32.lib" ]
++    if (is_msvc) {
++      libs = [ "crypt32" ]
++    } else {
++      libs = [ "crypt32" ]
++    }
+   } else if (is_linux && !is_castos) {
+     sources += [
+       "key_storage_config_linux.cc",
+--- a/components/password_manager/core/browser/password_form.h
++++ b/components/password_manager/core/browser/password_form.h
+@@ -125,7 +125,22 @@
+ 
+   friend bool operator==(const PasswordNote& lhs,
+                          const PasswordNote& rhs) = default;
+-  friend auto operator<=>(const PasswordNote&, const PasswordNote&) = default;
++  // Spelled out: the shared base's base::Time has no operator<=>.
++  friend std::strong_ordering operator<=>(const PasswordNote& lhs,
++                                          const PasswordNote& rhs) {
++    if (auto c = lhs.unique_display_name <=> rhs.unique_display_name; c != 0) {
++      return c;
++    }
++    if (auto c = lhs.value <=> rhs.value; c != 0) {
++      return c;
++    }
++    if (lhs.date_created != rhs.date_created) {
++      return lhs.date_created < rhs.date_created
++                 ? std::strong_ordering::less
++                 : std::strong_ordering::greater;
++    }
++    return lhs.hide_by_default <=> rhs.hide_by_default;
++  }
+ 
+   static constexpr char16_t kPasswordChangeBackupNoteName[] =
+       u"PasswordChangeBackup";
+--- a/components/pdf/renderer/pdf_view_web_plugin_client.cc
++++ b/components/pdf/renderer/pdf_view_web_plugin_client.cc
+@@ -37,10 +37,10 @@
+ #include "ui/display/screen_info.h"
+ #include "ui/gfx/geometry/point_f.h"
+ #include "ui/gfx/geometry/rect.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-value.h"
+ 
+ #if BUILDFLAG(ENABLE_PRINTING)
+ #include "components/printing/renderer/print_render_frame_helper.h"
+--- a/components/plugins/renderer/plugin_placeholder.cc
++++ b/components/plugins/renderer/plugin_placeholder.cc
+@@ -18,8 +18,8 @@
+ #include "third_party/blink/public/web/web_script_source.h"
+ #include "third_party/blink/public/web/web_serialized_script_value.h"
+ #include "third_party/re2/src/re2/re2.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
+ 
+ namespace plugins {
+ 
+--- a/components/plugins/renderer/plugin_placeholder.h
++++ b/components/plugins/renderer/plugin_placeholder.h
+@@ -12,7 +12,7 @@
+ #include "gin/wrappable.h"
+ #include "third_party/blink/public/web/blink.h"
+ #include "third_party/blink/public/web/web_plugin_params.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ 
+ namespace plugins {
+ 
+--- a/components/policy/core/common/BUILD.gn
++++ b/components/policy/core/common/BUILD.gn
+@@ -273,13 +273,23 @@
+       "scoped_critical_policy_section.cc",
+       "scoped_critical_policy_section.h",
+     ]
+-    libs = [
+-      "netapi32.lib",
+-      "ntdsapi.lib",
+-      "secur32.lib",
+-      "shlwapi.lib",
+-      "userenv.lib",
+-    ]
++    if (is_msvc) {
++      libs = [
++        "netapi32.lib",
++        "ntdsapi.lib",
++        "secur32.lib",
++        "shlwapi.lib",
++        "userenv.lib",
++     ]
++    } else {
++      libs = [
++        "netapi32",
++        "ntdsapi",
++        "secur32",
++        "shlwapi",
++        "userenv",
++      ]
++    }
+   }
+ 
+   if (is_win || is_mac || is_linux) {
+--- a/components/policy/core/common/policy_loader_win.cc
++++ b/components/policy/core/common/policy_loader_win.cc
+@@ -54,6 +54,11 @@
+ #include "components/policy/core/common/scoped_critical_policy_section.h"
+ #include "components/policy/policy_constants.h"
+ 
++// Missing from mingw-w64 userenv.h.
++#ifndef PT_ROAMING_PREEXISTING
++#define PT_ROAMING_PREEXISTING 0x00000008
++#endif
++
+ namespace policy {
+ 
+ namespace {
+--- a/components/qr_code_generator/BUILD.gn
++++ b/components/qr_code_generator/BUILD.gn
+@@ -45,18 +45,25 @@
+     ":error",
+     "//base",
+   ]
++  if (!enable_rust) {
++    deps -= [
++     ":qr_code_generator_ffi_glue",
++    ]
++  }
+ }
+ 
+-rust_static_library("qr_code_generator_ffi_glue") {
+-  allow_unsafe = true  # Needed for FFI that underpins the `cxx` crate.
+-  crate_root = "qr_code_generator_ffi_glue.rs"
+-  sources = [ "qr_code_generator_ffi_glue.rs" ]
+-  cxx_bindings = [ "qr_code_generator_ffi_glue.rs" ]
+-  visibility = [ ":qr_code_generator" ]
+-  deps = [
+-    ":error",
+-    "//third_party/rust/qr_code/v2:lib",
+-  ]
++if (enable_rust) {
++  rust_static_library("qr_code_generator_ffi_glue") {
++    allow_unsafe = true  # Needed for FFI that underpins the `cxx` crate.
++    crate_root = "qr_code_generator_ffi_glue.rs"
++    sources = [ "qr_code_generator_ffi_glue.rs" ]
++    cxx_bindings = [ "qr_code_generator_ffi_glue.rs" ]
++    visibility = [ ":qr_code_generator" ]
++    deps = [
++      ":error",
++      "//third_party/rust/qr_code/v2:lib",
++    ]
++  }
+ }
+ 
+ source_set("unit_tests") {
+--- a/components/resources/ssl/ssl_error_assistant/BUILD.gn
++++ b/components/resources/ssl/ssl_error_assistant/BUILD.gn
+@@ -27,8 +27,11 @@
+ 
+   outputs = [ "$output_dir/$output_basename" ]
+ 
+-  args = [
+-    "-w",
++  args = []
++  if (qtwebengine_private_tool_dir == "") {
++    args += [ "-w" ]
++  }
++  args += [
+     "-i",
+     rebase_path(input_filename, root_build_dir),
+     "-d",
+--- a/components/security_interstitials/content/renderer/security_interstitial_page_controller.cc
++++ b/components/security_interstitials/content/renderer/security_interstitial_page_controller.cc
+@@ -13,10 +13,10 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-microtask-queue.h"
+-#include "v8/include/cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
++#include "v8-microtask-queue.h"
++#include "cppgc/allocation.h"
+ 
+ namespace security_interstitials {
+ 
+--- a/components/security_interstitials/content/renderer/security_interstitial_page_controller.h
++++ b/components/security_interstitials/content/renderer/security_interstitial_page_controller.h
+@@ -9,8 +9,8 @@
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "gin/public/wrappable_pointer_tags.h"
+ #include "gin/wrappable.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/allocation.h"
++#include "cppgc/prefinalizer.h"
+ 
+ namespace content {
+ class RenderFrame;
+--- a/components/services/print_compositor/print_compositor_impl.cc
++++ b/components/services/print_compositor/print_compositor_impl.cc
+@@ -147,7 +147,7 @@
+   if (!initialize_environment)
+     return;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(COMPILER_MSVC)  // MinGW: no font proxy
+   // Initialize direct write font proxy so skia can use it.
+   content::InitializeDWriteFontProxy();
+ #endif
+@@ -174,7 +174,7 @@
+ }
+ 
+ PrintCompositorImpl::~PrintCompositorImpl() {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(COMPILER_MSVC)  // MinGW: no font proxy
+   content::UninitializeDWriteFontProxy();
+ #endif
+ }
+--- a/components/services/storage/public/cpp/buckets/bucket_locator.cc
++++ b/components/services/storage/public/cpp/buckets/bucket_locator.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "components/services/storage/public/cpp/buckets/bucket_locator.h"
+ 
++#include <tuple>
++
+ namespace storage {
+ 
+ BucketLocator::BucketLocator(BucketId id,
+@@ -29,6 +31,20 @@
+ BucketLocator& BucketLocator::operator=(const BucketLocator&) = default;
+ BucketLocator& BucketLocator::operator=(BucketLocator&&) noexcept = default;
+ 
++bool operator==(const BucketLocator& lhs, const BucketLocator& rhs) {
++  return std::tie(lhs.id, lhs.storage_key, lhs.is_default) ==
++         std::tie(rhs.id, rhs.storage_key, rhs.is_default);
++}
++
++bool operator!=(const BucketLocator& lhs, const BucketLocator& rhs) {
++  return !(lhs == rhs);
++}
++
++bool operator<(const BucketLocator& lhs, const BucketLocator& rhs) {
++  return std::tie(lhs.id, lhs.storage_key, lhs.is_default) <
++         std::tie(rhs.id, rhs.storage_key, rhs.is_default);
++}
++
+ bool BucketLocator::IsEquivalentTo(const BucketLocator& other) const {
+   return *this == other ||
+          (this->is_default && (std::tie(storage_key, is_default) ==
+--- a/components/services/storage/public/cpp/buckets/bucket_locator.h
++++ b/components/services/storage/public/cpp/buckets/bucket_locator.h
+@@ -36,10 +36,13 @@
+   bool IsEquivalentTo(const BucketLocator& other) const;
+ 
+   COMPONENT_EXPORT(STORAGE_SERVICE_BUCKETS_SUPPORT)
+-  friend bool operator==(const BucketLocator&, const BucketLocator&) = default;
++  friend bool operator==(const BucketLocator& lhs, const BucketLocator& rhs);
+ 
+   COMPONENT_EXPORT(STORAGE_SERVICE_BUCKETS_SUPPORT)
+-  friend auto operator<=>(const BucketLocator&, const BucketLocator&) = default;
++  friend bool operator!=(const BucketLocator& lhs, const BucketLocator& rhs);
++
++  COMPONENT_EXPORT(STORAGE_SERVICE_BUCKETS_SUPPORT)
++  friend bool operator<(const BucketLocator& lhs, const BucketLocator& rhs);
+ 
+   // Only positive IDs are valid. A default bucket without a specified bucket ID
+   // can be represented by this struct when `id` is zero.
+--- a/components/services/storage/sandboxed_vfs_file_impl.cc
++++ b/components/services/storage/sandboxed_vfs_file_impl.cc
+@@ -9,6 +9,8 @@
+ 
+ #include "components/services/storage/sandboxed_vfs_file_impl.h"
+ 
++#include <cstring>
++
+ #include "base/notreached.h"
+ #include "sql/sandboxed_vfs.h"
+ 
+--- a/components/signin/public/base/signin_client.cc
++++ b/components/signin/public/base/signin_client.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "components/signin/public/base/signin_client.h"
++#include "components/signin/public/base/bound_session_oauth_multilogin_delegate.h"
+ 
+ void SigninClient::PreSignOut(
+     base::OnceCallback<void(SignoutDecision)> on_signout_decision_reached,
+--- a/components/signin/public/identity_manager/identity_manager_builder.cc
++++ b/components/signin/public/identity_manager/identity_manager_builder.cc
+@@ -77,6 +77,7 @@
+ #endif
+ }
+ 
++#if !defined(TOOLKIT_QT)
+ std::unique_ptr<AccountFetcherService> BuildAccountFetcherService(
+     SigninClient* signin_client,
+     ProfileOAuth2TokenService* token_service,
+@@ -91,6 +92,7 @@
+       std::move(account_capabilities_fetcher_factory));
+   return account_fetcher_service;
+ }
++#endif
+ 
+ }  // anonymous namespace
+ 
+--- a/components/storage_monitor/portable_device_watcher_win.cc
++++ b/components/storage_monitor/portable_device_watcher_win.cc
+@@ -11,6 +11,7 @@
+ #include <objbase.h>
+ 
+ #include <dbt.h>
++#include <initguid.h> // for WPD_* inits
+ #include <portabledevice.h>
+ #include <wrl/client.h>
+ 
+--- a/components/system_cpu/BUILD.gn
++++ b/components/system_cpu/BUILD.gn
+@@ -45,7 +45,7 @@
+       "cpu_probe_win.h",
+     ]
+ 
+-    libs += [ "pdh.lib" ]
++    libs += [ "pdh" ]
+   }
+ }
+ 
+--- a/components/system_media_controls/BUILD.gn
++++ b/components/system_media_controls/BUILD.gn
+@@ -38,7 +38,7 @@
+ 
+   public_deps = [ "//skia" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     sources = [
+       "win/system_media_controls_win.cc",
+       "win/system_media_controls_win.h",
+--- a/components/update_client/background_downloader_win.cc
++++ b/components/update_client/background_downloader_win.cc
+@@ -8,7 +8,7 @@
+ 
+ #include <windows.h>
+ 
+-#include <shlobj_core.h>
++#include <shlobj.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <winerror.h>
+--- a/components/user_data_importer/content/BUILD.gn
++++ b/components/user_data_importer/content/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/rust.gni")
+ source_set("content") {
+   sources = [
+     "content_bookmark_parser.cc",
+@@ -31,6 +32,10 @@
+     "//net",
+     "//url",
+   ]
++
++  if (!enable_rust) {
++    deps -= ["//components/user_data_importer/utility:zip_ffi_glue"]
++  }
+ }
+ 
+ source_set("test_support") {
+@@ -72,4 +77,8 @@
+     "//content/test:test_support",
+     "//testing/gtest",
+   ]
++
++  if (!enable_rust) {
++    deps -= ["//components/user_data_importer/utility:zip_ffi_glue"]
++  }
+ }
+--- a/components/user_data_importer/utility/BUILD.gn
++++ b/components/user_data_importer/utility/BUILD.gn
+@@ -55,8 +55,13 @@
+     "//components/strings",
+     "//components/user_data_importer/common",
+   ]
++
++  if (!enable_rust) {
++    deps -= [":zip_ffi_glue"]
++  }
+ }
+ 
++if (enable_rust) {
+ rust_static_library("zip_ffi_glue") {
+   allow_unsafe = true
+   crate_root = "parsing_ffi/lib.rs"
+@@ -81,6 +86,7 @@
+     "//third_party/rust/zip/v4:lib",
+   ]
+ }
++}
+ 
+ copy("valid_test_archive_files") {
+   sources = [
+--- a/components/variations/seed_response.h
++++ b/components/variations/seed_response.h
+@@ -5,6 +5,7 @@
+ #ifndef COMPONENTS_VARIATIONS_SEED_RESPONSE_H_
+ #define COMPONENTS_VARIATIONS_SEED_RESPONSE_H_
+ 
++#include <cstdint>
+ #include <string>
+ 
+ #include "base/component_export.h"
+--- a/components/viz/service/BUILD.gn
++++ b/components/viz/service/BUILD.gn
+@@ -493,9 +493,9 @@
+     ]
+ 
+     libs = [
+-      "d3d11.lib",
+-      "dxgi.lib",
+-      "dcomp.lib",
++      "d3d11",
++      "dxgi",
++      "dcomp",
+     ]
+ 
+     ldflags = [
+--- a/components/viz/service/display_embedder/skia_output_device_dcomp.cc
++++ b/components/viz/service/display_embedder/skia_output_device_dcomp.cc
+@@ -57,10 +57,12 @@
+     Microsoft::WRL::ComPtr<IDCompositionDevice3> dcomp_device =
+         gl::GetDirectCompositionDevice();
+ 
++#if !defined(__MINGW32__)
+     if (Microsoft::WRL::ComPtr<PREVIEW_IDCompositionDevice5> dcomp_device5;
+         SUCCEEDED(dcomp_device.As(&dcomp_device5))) {
+       return OutputSurface::DCSupportLevel::kDCompDynamicTexture;
+     }
++#endif
+ 
+     return OutputSurface::DCSupportLevel::kDCompTexture;
+   }
+--- a/components/viz/service/gl/gpu_service_impl.cc
++++ b/components/viz/service/gl/gpu_service_impl.cc
+@@ -467,7 +467,7 @@
+       default_offscreen_surface, std::move(creation_params), sync_point_manager,
+       shared_image_manager, scheduler, shutdown_event);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // shared_image_d3d must be initialized after we call
+   // InitializeWithHostInternal as that is where the shared context state is
+   // created.
+--- a/components/wifi/BUILD.gn
++++ b/components/wifi/BUILD.gn
+@@ -21,7 +21,7 @@
+ 
+   if (is_win) {
+     sources += [ "wifi_service_win.cc" ]
+-    libs = [ "iphlpapi.lib" ]
++    libs = [ "iphlpapi" ]
+     deps += [
+       "//third_party/libxml:xml_reader",  # Safe, data come from system.
+       "//third_party/libxml:xml_writer",
+--- a/components/winhttp/BUILD.gn
++++ b/components/winhttp/BUILD.gn
+@@ -30,7 +30,7 @@
+ 
+   defines = [ "SECURITY_WIN32" ]
+ 
+-  libs = [ "winhttp.lib" ]
++  libs = [ "winhttp" ]
+ }
+ 
+ source_set("unit_tests") {
+--- a/components/zucchini/BUILD.gn
++++ b/components/zucchini/BUILD.gn
+@@ -147,7 +147,7 @@
+     "//base",
+   ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     deps += [
+       ":zucchini_exe_version",
+       "//build/win:default_exe_manifest",
+@@ -155,7 +155,7 @@
+   }
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   process_version_rc_template("zucchini_exe_version") {
+     template_file = "zucchini_exe_version.rc.version"
+     output = "$target_gen_dir/zucchini_exe_version.rc"

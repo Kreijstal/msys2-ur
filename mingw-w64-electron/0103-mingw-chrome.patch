@@ -1,0 +1,1405 @@
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -80,7 +80,7 @@
+   _chrome_resource_allowlist = "$target_gen_dir/chrome_resource_allowlist.txt"
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   action("reorder_imports") {
+     script = "//build/win/reorder-imports.py"
+ 
+@@ -104,6 +104,10 @@
+     ]
+     deps = [ ":chrome_initial" ]
+   }
++} else if (is_win) {
++  # MinGW links chrome.exe directly; no PDB to reorder.
++  group("reorder_imports") {
++  }
+ }
+ 
+ # This does not currently work. See crbug.com/1311822.
+@@ -238,6 +242,12 @@
+         "//third_party/crashpad/crashpad/util",
+         "//ui/gl",
+       ]
++      if (is_mingw) {
++        deps -= [
++          ":copy_first_run",
++          "//chrome/installer/util:did_run_support",
++        ]
++      }
+ 
+       data_deps = [
+         "//chrome/app/version_assembly:version_assembly_manifest",
+@@ -452,9 +462,11 @@
+     }
+   }
+ 
+-  copy("copy_first_run") {
+-    sources = [ "app/FirstRun" ]
+-    outputs = [ "$root_out_dir/First Run" ]
++  if (is_msvc) {
++    copy("copy_first_run") {
++      sources = [ "app/FirstRun" ]
++      outputs = [ "$root_out_dir/First Run" ]
++    }
+   }
+ } else if (is_mac) {
+   chrome_helper_name = chrome_product_full_name + " Helper"
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -82,16 +82,18 @@
+   # ldflags in GN aren't automatically inherited.
+   config("browser_win_linker_flags") {
+     libs = [
+-      "credui.lib",
+-      "cryptui.lib",
+-      "dwmapi.lib",
+-      "imm32.lib",  # chrome_elf_init.cc
+-      "netapi32.lib",
+-      "ndfapi.lib",  # For browser/net/net_error_diagnostics_dialog_win.h
+-      "wbemuuid.lib",  # For browser/metrics /
+-                       # antivirus_metrics_provider_win.cc
++      "credui",
++      "cryptui",
++      "dwmapi",
++      "imm32",  # chrome_elf_init.cc
++      "netapi32",
++      "ndfapi",  # For browser/net/net_error_diagnostics_dialog_win.h
++      "wbemuuid",  # For browser/metrics /
++                   # antivirus_metrics_provider_win.cc
+     ]
+-    ldflags = [ "/DELAYLOAD:ndfapi.dll" ]
++    if (is_msvc) {
++      ldflags = [ "/DELAYLOAD:ndfapi.dll" ]
++    }
+   }
+ }
+ 
+@@ -6234,7 +6236,7 @@
+         [ "//chrome/browser/background/extensions:impl" ]
+   }
+ 
+-  if (is_mac || is_win) {
++  if (is_mac || is_msvc) {
+     sources += [
+       "enterprise/platform_auth/platform_auth_navigation_throttle.cc",
+       "enterprise/platform_auth/platform_auth_navigation_throttle.h",
+--- a/chrome/browser/feedback/BUILD.gn
++++ b/chrome/browser/feedback/BUILD.gn
+@@ -148,7 +148,7 @@
+       "//chromeos/version",
+     ]
+   }
+-  if (is_win || is_mac) {
++  if (is_msvc || is_mac) {
+     deps += [ "//chrome/browser/updater:browser_updater_client" ]
+   }
+   if (is_linux) {
+--- a/chrome/browser/media/router/discovery/BUILD.gn
++++ b/chrome/browser/media/router/discovery/BUILD.gn
+@@ -103,7 +103,11 @@
+       "discovery_network_list_win.cc",
+       "discovery_network_list_win.h",
+     ]
+-    libs = [ "iphlpapi.lib" ]
++    if (is_msvc) {
++      libs = [ "iphlpapi.lib" ]
++    } else {
++      libs = [ "iphlpapi" ]
++    }
+   }
+ }
+ 
+--- a/chrome/browser/os_crypt/BUILD.gn
++++ b/chrome/browser/os_crypt/BUILD.gn
+@@ -99,6 +99,9 @@
+     "//chrome/installer/util:work_item",
+     "//chrome/windows_services/service_program/test_support",
+   ]
++  if (is_mingw) {
++    deps -= [ "//chrome/installer/util:work_item" ]
++  }
+ }
+ 
+ # This binary is launched by the browser tests and makes calls to the app-bound
+--- a/chrome/browser/picture_in_picture/picture_in_picture_window_manager.cc
++++ b/chrome/browser/picture_in_picture/picture_in_picture_window_manager.cc
+@@ -31,8 +31,9 @@
+ // Android.
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #include "chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h"
+-#include "chrome/browser/picture_in_picture/auto_pip_setting_overlay_view.h"
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++// Complete type for GetOverlayView()'s unique_ptr under GCC.
++#include "chrome/browser/picture_in_picture/auto_pip_setting_overlay_view.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window.h"
+ #include "media/base/media_switches.h"
+ #include "net/base/url_util.h"
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -3361,7 +3361,7 @@
+       "//ui/events:dom_keycode_converter",
+     ]
+ 
+-    libs += [ "crypt32.lib" ]
++    libs += [ "crypt32" ]
+ 
+     if (is_chrome_branded) {
+       sources += [ "webui/help/version_updater_win.cc" ]
+--- a/chrome/browser/ui/webui/settings/about_handler.cc
++++ b/chrome/browser/ui/webui/settings/about_handler.cc
+@@ -50,7 +50,7 @@
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
+ #include "ui/base/l10n/l10n_util.h"
+-#include "v8/include/v8-version-string.h"
++#include "v8-version-string.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include <optional>
+--- a/chrome/browser/ui/webui/version/version_ui.cc
++++ b/chrome/browser/ui/webui/version/version_ui.cc
+@@ -40,7 +40,7 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/webui/web_ui_util.h"
+ #include "ui/webui/webui_util.h"
+-#include "v8/include/v8-version-string.h"
++#include "v8-version-string.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/build_info.h"
+--- a/chrome/browser/updater/BUILD.gn
++++ b/chrome/browser/updater/BUILD.gn
+@@ -5,7 +5,7 @@
+ import("//build/config/chrome_build.gni")
+ import("//chrome/browser/buildflags.gni")
+ 
+-if (is_win || is_mac) {
++if (is_msvc || is_mac) {
+   source_set("browser_updater_client") {
+     sources = [
+       "browser_updater_client.cc",
+@@ -93,7 +93,7 @@
+         "//chrome/common",
+         "//chrome/updater:browser_sources",
+       ]
+-    } else if (is_win) {
++    } else if (is_msvc) {
+       sources += [
+         "scheduler_impl.cc",
+         "scheduler_win.cc",
+--- a/chrome/browser/webauthn/BUILD.gn
++++ b/chrome/browser/webauthn/BUILD.gn
+@@ -2,6 +2,8 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/rust.gni")
++
+ source_set("webauthn") {
+   sources = [
+     "shared_types.h",
+@@ -87,6 +89,8 @@
+       deps += [ "//device/fido:icloud_keychain_test_support" ]
+     }
+ 
+-    data_deps = [ "//third_party/cloud_authenticator/test/local_service:cloud_authenticator_test_service" ]
++    if (enable_rust) {
++      data_deps = [ "//third_party/cloud_authenticator/test/local_service:cloud_authenticator_test_service" ]
++    }
+   }
+ }
+--- a/chrome/browser/win/conflicts/BUILD.gn
++++ b/chrome/browser/win/conflicts/BUILD.gn
+@@ -25,7 +25,8 @@
+ 
+   deps = [ "//base:i18n" ]
+ 
+-  libs = [ "crypt32.lib" ]
++  libs = [ "crypt32" ]
++
+ }
+ 
+ loadable_module("conflicts_dll") {
+--- a/chrome/browser/win/titlebar_config.cc
++++ b/chrome/browser/win/titlebar_config.cc
+@@ -8,6 +8,8 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/web_contents_close_handler.h"
++#include "chrome/browser/ui/views/status_bubble_views.h"
+ #include "chrome/browser/win/mica_titlebar.h"
+ 
+ bool ShouldBrowserCustomDrawTitlebar(BrowserView* browser_view) {
+--- a/chrome/chrome_elf/BUILD.gn
++++ b/chrome/chrome_elf/BUILD.gn
+@@ -79,7 +79,7 @@
+     "//build/config/win:delayloads_not_for_child_dll",
+   ]
+ 
+-  if (current_cpu == "x86") {
++  if (is_msvc && current_cpu == "x86") {
+     # Don"t set an x64 base address (to avoid breaking HE-ASLR).
+     ldflags = [ "/BASE:0x01c20000" ]
+   }
+@@ -146,8 +146,8 @@
+   ]
+ 
+   libs = [
+-    "kernel32.lib",
+-    "ntdll.lib",
++    "kernel32",
++    "ntdll",
+   ]
+ }
+ 
+--- a/chrome/chrome_elf/nt_registry/nt_registry.cc
++++ b/chrome/chrome_elf/nt_registry/nt_registry.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/chrome_elf/nt_registry/nt_registry.h"
+ 
+ #include <assert.h>
++#include <stdint.h>
+ #include <ntstatus.h>
+ #include <stdlib.h>
+ 
+--- a/chrome/common/win/delay_load_failure_hook.cc
++++ b/chrome/common/win/delay_load_failure_hook.cc
+@@ -5,7 +5,9 @@
+ // windows.h needs to be included before delayimp.h.
+ #include <windows.h>
+ 
++#if !defined(__MINGW32__)  // mingw-w64 delayimp.h has no include guard
+ #include <delayimp.h>
++#endif
+ 
+ #include <algorithm>
+ #include <string_view>
+@@ -65,4 +67,9 @@
+ // automatically by the delay load runtime in case of failure, see
+ // https://docs.microsoft.com/en-us/cpp/build/reference/failure-hooks?view=vs-2019
+ // for more information about this.
++#if defined(__MINGW32__)
++// mingw-w64's delayimp.h declares the hook non-const.
++extern "C" PfnDliHook __pfnDliFailureHook2 = chrome::DelayLoadFailureHook;
++#else
+ extern "C" const PfnDliHook __pfnDliFailureHook2 = chrome::DelayLoadFailureHook;
++#endif
+--- a/chrome/common/win/delay_load_notify_hook.cc
++++ b/chrome/common/win/delay_load_notify_hook.cc
+@@ -39,4 +39,9 @@
+ // at several points throughout delay loading, providing application the
+ // ability to modify delayload behavior. See
+ // https://learn.microsoft.com/en-us/cpp/build/reference/understanding-the-helper-function
++#if defined(__MINGW32__)
++// mingw-w64's delayimp.h declares the hook non-const.
++extern "C" PfnDliHook __pfnDliNotifyHook2 = chrome::DelayLoadNotifyHook;
++#else
+ extern "C" const PfnDliHook __pfnDliNotifyHook2 = chrome::DelayLoadNotifyHook;
++#endif
+--- a/chrome/credential_provider/gaiacp/BUILD.gn
++++ b/chrome/credential_provider/gaiacp/BUILD.gn
+@@ -252,7 +252,7 @@
+   libs = [
+     "advapi32.lib",  # For LookupAccountSid()
+     "credui.lib",  # For CredPackAuthenticationBufferW()
+-    "crypt32.lib",  # For CryptProtectData()
++    "crypt32",  # For CryptProtectData()
+     "netapi32.lib",  # For NetUserXXX()
+     "userenv.lib",  # For GetUserProfileDirectoryW()
+     "winhttp.lib",  # For WinHttpXXX()
+--- a/chrome/elevation_service/BUILD.gn
++++ b/chrome/elevation_service/BUILD.gn
+@@ -75,10 +75,17 @@
+     "//base",
+   ]
+ 
+-  libs = [
+-    "crypt32.lib",
+-    "rpcrt4.lib",
+-  ]
++  if (is_msvc) {
++    libs = [
++      "crypt32",
++      "rpcrt4.lib",
++    ]
++  } else {
++    libs = [
++      "crypt32",
++      "rpcrt4",
++    ]
++  }
+ }
+ 
+ source_set("service_lib") {
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -137,116 +137,122 @@
+       "$target_gen_dir/mini_installer/packed_files_uncompressed.rc"
+ }
+ 
+-action("mini_installer_archive") {
+-  script = "//chrome/tools/build/win/create_installer_archive.py"
+-
+-  release_file = "chrome.release"
++if (is_msvc) {
++  action("mini_installer_archive") {
++    script = "//chrome/tools/build/win/create_installer_archive.py"
++
++    release_file = "chrome.release"
++
++    inputs = [
++      "$root_out_dir/chrome.dll",
++      "$root_out_dir/chrome_elf.dll",
++      "$root_out_dir/chrome.exe",
++      "$root_out_dir/locales/en-US.pak",
++      "$root_out_dir/setup.exe",
++      "//chrome/tools/build/win/makecab.py",
++      release_file,
++    ]
+ 
+-  inputs = [
+-    "$root_out_dir/chrome.dll",
+-    "$root_out_dir/chrome_elf.dll",
+-    "$root_out_dir/chrome.exe",
+-    "$root_out_dir/locales/en-US.pak",
+-    "$root_out_dir/setup.exe",
+-    "//chrome/tools/build/win/makecab.py",
+-    release_file,
+-  ]
++    outputs = [
++      "$root_out_dir/chrome.7z",
++      "$root_out_dir/chrome.packed.7z",
++      "$root_out_dir/setup.ex_",
++      packed_files_rc_file,
++    ]
++    args = [
++      "--build_dir",
++      rebase_path(root_out_dir, root_build_dir),
++      "--staging_dir",
++      rebase_path("$target_gen_dir/mini_installer", root_build_dir),
++      "--input_file",
++      rebase_path(release_file, root_build_dir),
++      "--resource_file_path",
++      rebase_path(packed_files_rc_file, root_build_dir),
++      "--target_arch=$current_cpu",
++      "--distribution=_${branding_path_product}",
++      "--output_dir",
++      rebase_path(root_out_dir, root_build_dir),
++      "--chrome_runtime_deps",
++      rebase_path(chrome_runtime_deps, root_build_dir),
++      "--setup_runtime_deps",
++      rebase_path(setup_runtime_deps, root_build_dir),
++      "--build_time",
++      build_timestamp,
++
++      # Optional arguments to generate diff installer.
++      #'--last_chrome_installer=C:/Temp/base',
++      #'--setup_exe_format=DIFF',
++      #'--diff_algorithm=ZUCCHINI',
+ 
+-  outputs = [
+-    "$root_out_dir/chrome.7z",
+-    "$root_out_dir/chrome.packed.7z",
+-    "$root_out_dir/setup.ex_",
+-    packed_files_rc_file,
+-  ]
+-  args = [
+-    "--build_dir",
+-    rebase_path(root_out_dir, root_build_dir),
+-    "--staging_dir",
+-    rebase_path("$target_gen_dir/mini_installer", root_build_dir),
+-    "--input_file",
+-    rebase_path(release_file, root_build_dir),
+-    "--resource_file_path",
+-    rebase_path(packed_files_rc_file, root_build_dir),
+-    "--target_arch=$current_cpu",
+-    "--distribution=_${branding_path_product}",
+-    "--output_dir",
+-    rebase_path(root_out_dir, root_build_dir),
+-    "--chrome_runtime_deps",
+-    rebase_path(chrome_runtime_deps, root_build_dir),
+-    "--setup_runtime_deps",
+-    rebase_path(setup_runtime_deps, root_build_dir),
+-    "--build_time",
+-    build_timestamp,
+-
+-    # Optional arguments to generate diff installer.
+-    #'--last_chrome_installer=C:/Temp/base',
+-    #'--setup_exe_format=DIFF',
+-    #'--diff_algorithm=ZUCCHINI',
++      # Optional argument for verbose archiving output.
++      #"--verbose",
++    ]
+ 
+-    # Optional argument for verbose archiving output.
+-    #"--verbose",
+-  ]
++    deps = [
++      ":chrome_runtime_deps",
++      ":setup_runtime_deps",
++      "//chrome",
++      "//chrome:chrome_dll",
++      "//chrome/browser/extensions/default_extensions",
++      "//chrome/chrome_elf",
++      "//chrome/common/win:eventlog_provider",
++      "//chrome/installer/setup",
++      "//third_party/icu:icudata",
++    ]
+ 
+-  deps = [
+-    ":chrome_runtime_deps",
+-    ":setup_runtime_deps",
+-    "//chrome",
+-    "//chrome:chrome_dll",
+-    "//chrome/browser/extensions/default_extensions",
+-    "//chrome/chrome_elf",
+-    "//chrome/common/win:eventlog_provider",
+-    "//chrome/installer/setup",
+-    "//third_party/icu:icudata",
+-  ]
++    if (enable_hidpi) {
++      args += [ "--enable_hidpi=1" ]
++    }
++    if (is_component_build) {
++      args += [ "--component_build=1" ]
++    }
+ 
+-  if (enable_hidpi) {
+-    args += [ "--enable_hidpi=1" ]
+-  }
+-  if (is_component_build) {
+-    args += [ "--component_build=1" ]
+-  }
++    if (is_component_ffmpeg) {
++      args += [ "--component_ffmpeg_build=1" ]
++    }
+ 
+-  if (is_component_ffmpeg) {
+-    args += [ "--component_ffmpeg_build=1" ]
+-  }
++    if (fast_archive_compression) {
++      args += [ "--fast_archive_compression" ]
++    }
+ 
+-  if (fast_archive_compression) {
+-    args += [ "--fast_archive_compression" ]
+-  }
++    if (enable_uncompressed_archive) {
++      outputs += [ packed_files_rc_file_uncompressed ]
++      args += [
++        "--resource_file_path_uncompressed",
++        rebase_path(packed_files_rc_file_uncompressed, root_build_dir),
++      ]
++    }
+ 
+-  if (enable_uncompressed_archive) {
+-    outputs += [ packed_files_rc_file_uncompressed ]
+-    args += [
+-      "--resource_file_path_uncompressed",
+-      rebase_path(packed_files_rc_file_uncompressed, root_build_dir),
+-    ]
+-  }
++    if (icu_use_data_file) {
++      inputs += [ "$root_out_dir/icudtl.dat" ]
++    }
+ 
+-  if (icu_use_data_file) {
+-    inputs += [ "$root_out_dir/icudtl.dat" ]
+-  }
++    if (v8_use_external_startup_data) {
++      deps += [ "//v8" ]
++      if (use_v8_context_snapshot) {
++        inputs += [ "$root_out_dir/$v8_context_snapshot_filename" ]
++        deps += [ "//tools/v8_context_snapshot" ]
++      }
++      if (!use_v8_context_snapshot || include_both_v8_snapshots) {
++        inputs += [ "$root_out_dir/snapshot_blob.bin" ]
++        args += [ "--include_snapshotblob=1" ]
++      }
++    }
+ 
+-  if (v8_use_external_startup_data) {
+-    deps += [ "//v8" ]
+-    if (use_v8_context_snapshot) {
+-      inputs += [ "$root_out_dir/$v8_context_snapshot_filename" ]
+-      deps += [ "//tools/v8_context_snapshot" ]
+-    }
+-    if (!use_v8_context_snapshot || include_both_v8_snapshots) {
+-      inputs += [ "$root_out_dir/snapshot_blob.bin" ]
+-      args += [ "--include_snapshotblob=1" ]
++    if (dawn_use_built_dxc) {
++      args += [ "--include_dxc=1" ]
+     }
+-  }
+ 
+-  if (dawn_use_built_dxc) {
+-    args += [ "--include_dxc=1" ]
++    depfile = "$target_gen_dir/archive.d"
++    args += [
++      "--depfile",
++      rebase_path(depfile, root_build_dir),
++    ]
++  }
++} else {
++  # Needs setup.exe, which only MSVC builds.
++  group("mini_installer_archive") {
+   }
+-
+-  depfile = "$target_gen_dir/archive.d"
+-  args += [
+-    "--depfile",
+-    rebase_path(depfile, root_build_dir),
+-  ]
+ }
+ 
+ source_set("mini_installer_sources") {
+@@ -267,6 +273,12 @@
+ # Generates a mini_installer executable containing the resources provided in the
+ # caller's `rc_file`.
+ template("generate_mini_installer") {
++  if (!is_msvc) {
++    # The installer needs setup.exe, which only MSVC builds.
++    group(target_name) {
++      not_needed(invoker, "*")
++    }
++  } else {
+   executable(target_name) {
+     sources = [ invoker.rc_file ]
+ 
+@@ -318,6 +330,7 @@
+       ldflags += [ "/ENTRY:MainEntryPoint" ]
+     }
+   }
++  }
+ }
+ 
+ generate_mini_installer("mini_installer") {
+@@ -334,7 +347,7 @@
+ # component build because it requires too much memory.
+ # TODO(thakis): Enable this in cross builds, https://crbug.com/799827
+ if (!(is_component_build && is_debug && target_cpu == "x86") &&
+-    host_os == "win") {
++    host_os == "win" && is_msvc) {
+   action("previous_version_mini_installer") {
+     script = "generate_previous_version_mini_installer.py"
+     testonly = true
+--- a/chrome/installer/setup/BUILD.gn
++++ b/chrome/installer/setup/BUILD.gn
+@@ -7,7 +7,7 @@
+ import("//chrome/process_version_rc_template.gni")
+ import("//testing/test.gni")
+ 
+-if (is_win) {
++if (is_msvc) {
+   executable("setup") {
+     sources = [
+       "setup.rc",
+@@ -191,4 +191,8 @@
+     # enable the diagnostic by removing this line.
+     configs += [ "//build/config/compiler:no_exit_time_destructors" ]
+   }
++} else {
++  # The Chrome installer is MSVC-only; keep the label for test targets.
++  group("setup") {
++  }
+ }
+--- a/chrome/installer/util/BUILD.gn
++++ b/chrome/installer/util/BUILD.gn
+@@ -7,7 +7,7 @@
+ 
+ import("//testing/test.gni")
+ 
+-if (is_win) {
++if (is_msvc) {
+   source_set("metainstaller_utils") {
+     sources = [
+       "delete_after_reboot_helper.cc",
+@@ -112,7 +112,7 @@
+   # targets have to be linked together in practice.
+   allow_circular_includes_from = [ "//chrome/common:constants" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     sources = [
+       "additional_parameters.cc",
+       "additional_parameters.h",
+@@ -260,7 +260,7 @@
+   }
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   source_set("did_run_support") {
+     public = [ "update_did_run_state.h" ]
+ 
+--- a/chrome/installer/util/taskbar_util.cc
++++ b/chrome/installer/util/taskbar_util.cc
+@@ -53,6 +53,15 @@
+                                            PinnedListModifyCaller caller) = 0;
+ };
+ 
++#if defined(__MINGW32__)
++// GCC ignores __declspec(uuid); give __uuidof its GUID.
++}  // namespace
++__CRT_UUID_DECL(IPinnedList3,
++                0x0dd79ae2, 0xd156, 0x45d4,
++                0x9e, 0xeb, 0x3b, 0x54, 0x97, 0x69, 0xe9, 0x40)
++namespace {
++#endif
++
+ // ScopedPIDLFromPath class, and the idea of using IPinnedList3::Modify,
+ // are thanks to Gee Law <https://geelaw.blog/entries/msedge-pins/>
+ class ScopedPIDLFromPath {
+--- a/chrome/notification_helper/BUILD.gn
++++ b/chrome/notification_helper/BUILD.gn
+@@ -8,6 +8,7 @@
+ import("//testing/test.gni")
+ 
+ executable("notification_helper") {
++  if (is_msvc) {
+   sources = [
+     "notification_helper.cc",
+     "notification_helper.rc",
+@@ -36,6 +37,7 @@
+   ]
+ 
+   libs = [ "runtimeobject.lib" ]
++  }
+ }
+ 
+ source_set("lib") {
+@@ -71,6 +73,7 @@
+ }
+ 
+ test("notification_helper_unittests") {
++  if (is_msvc) {
+   use_xvfb = use_xvfb_in_this_config
+ 
+   sources = [
+@@ -93,4 +96,5 @@
+   data_deps = [ ":notification_helper" ]
+ 
+   libs = [ "runtimeobject.lib" ]
++  }
+ }
+--- a/chrome/renderer/accessibility/read_anything/read_anything_app_controller.cc
++++ b/chrome/renderer/accessibility/read_anything/read_anything_app_controller.cc
+@@ -70,11 +70,11 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "url/url_util.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-microtask-queue.h"
+-#include "v8/include/v8-typed-array.h"
++#include "cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
++#include "v8-microtask-queue.h"
++#include "v8-typed-array.h"
+ 
+ namespace {
+ 
+--- a/chrome/renderer/accessibility/read_anything/read_anything_app_controller.h
++++ b/chrome/renderer/accessibility/read_anything/read_anything_app_controller.h
+@@ -31,7 +31,7 @@
+ #include "ui/accessibility/ax_position.h"
+ #include "ui/accessibility/ax_tree_observer.h"
+ #include "ui/accessibility/ax_tree_update_forward.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ 
+ namespace content {
+ class RenderFrame;
+--- a/chrome/renderer/benchmarking_extension.cc
++++ b/chrome/renderer/benchmarking_extension.cc
+@@ -16,11 +16,11 @@
+ #include "content/public/common/content_switches.h"
+ #include "content/public/renderer/render_thread.h"
+ #include "v8-local-handle.h"
+-#include "v8/include//v8-function.h"
+-#include "v8/include/v8-extension.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
++#include "/v8-function.h"
++#include "v8-extension.h"
++#include "v8-isolate.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
+ 
+ const char kBenchmarkingExtensionName[] = "v8/Benchmarking";
+ 
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -179,7 +179,7 @@
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/webui/jstemplate_builder.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "chrome/renderer/sandbox_status_extension_android.h"
+--- a/chrome/renderer/chrome_content_renderer_client.h
++++ b/chrome/renderer/chrome_content_renderer_client.h
+@@ -33,7 +33,7 @@
+ #include "services/service_manager/public/cpp/local_interface_provider.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/common/conflicts/remote_module_watcher_win.h"
+--- a/chrome/renderer/controlled_frame/web_url_pattern_natives.cc
++++ b/chrome/renderer/controlled_frame/web_url_pattern_natives.cc
+@@ -9,10 +9,10 @@
+ #include "extensions/renderer/script_context.h"
+ #include "third_party/blink/public/common/safe_url_pattern.h"
+ #include "third_party/blink/public/web/web_url_pattern_to_safe_url_pattern.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-container.h"
++#include "v8-exception.h"
++#include "v8-function-callback.h"
++#include "v8-isolate.h"
+ 
+ namespace controlled_frame {
+ 
+--- a/chrome/renderer/controlled_frame/web_url_pattern_natives.h
++++ b/chrome/renderer/controlled_frame/web_url_pattern_natives.h
+@@ -6,7 +6,7 @@
+ #define CHROME_RENDERER_CONTROLLED_FRAME_WEB_URL_PATTERN_NATIVES_H_
+ 
+ #include "extensions/renderer/object_backed_native_handler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace controlled_frame {
+ 
+--- a/chrome/renderer/controlled_frame/web_url_pattern_natives_browsertest.cc
++++ b/chrome/renderer/controlled_frame/web_url_pattern_natives_browsertest.cc
+@@ -16,7 +16,7 @@
+ #include "extensions/renderer/script_context.h"
+ #include "extensions/renderer/string_source_map.h"
+ #include "extensions/renderer/test_v8_extension_configuration.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace controlled_frame {
+ 
+--- a/chrome/renderer/extensions/api/accessibility_private_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/accessibility_private_hooks_delegate.h
+@@ -6,7 +6,7 @@
+ #define CHROME_RENDERER_EXTENSIONS_API_ACCESSIBILITY_PRIVATE_HOOKS_DELEGATE_H_
+ 
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ class ScriptContext;
+--- a/chrome/renderer/extensions/api/app_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/app_hooks_delegate.h
+@@ -10,7 +10,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ class APIRequestHandler;
+--- a/chrome/renderer/extensions/api/extension_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/extension_hooks_delegate.h
+@@ -8,7 +8,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+ #include "extensions/renderer/bindings/api_signature.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ class NativeRendererMessagingService;
+--- a/chrome/renderer/extensions/api/identity_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/identity_hooks_delegate.h
+@@ -7,7 +7,7 @@
+ 
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+ #include "extensions/renderer/bindings/api_signature.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/media_galleries_custom_bindings.cc
++++ b/chrome/renderer/extensions/api/media_galleries_custom_bindings.cc
+@@ -15,7 +15,7 @@
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/page_capture_custom_bindings.cc
++++ b/chrome/renderer/extensions/api/page_capture_custom_bindings.cc
+@@ -9,7 +9,7 @@
+ #include "extensions/renderer/ipc_message_sender.h"
+ #include "extensions/renderer/script_context.h"
+ #include "third_party/blink/public/web/web_blob.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/platform_keys_natives.h
++++ b/chrome/renderer/extensions/api/platform_keys_natives.h
+@@ -6,7 +6,7 @@
+ #define CHROME_RENDERER_EXTENSIONS_API_PLATFORM_KEYS_NATIVES_H_
+ 
+ #include "extensions/renderer/object_backed_native_handler.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ class ScriptContext;
+--- a/chrome/renderer/extensions/api/printing_hooks_delegate.cc
++++ b/chrome/renderer/extensions/api/printing_hooks_delegate.cc
+@@ -8,7 +8,7 @@
+ #include "extensions/renderer/v8_helpers.h"
+ #include "gin/dictionary.h"
+ #include "third_party/blink/public/web/web_blob.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/printing_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/printing_hooks_delegate.h
+@@ -6,7 +6,7 @@
+ #define CHROME_RENDERER_EXTENSIONS_API_PRINTING_HOOKS_DELEGATE_H_
+ 
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/sync_file_system_custom_bindings.cc
++++ b/chrome/renderer/extensions/api/sync_file_system_custom_bindings.cc
+@@ -11,7 +11,7 @@
+ #include "storage/common/file_system/file_system_util.h"
+ #include "third_party/blink/public/web/web_dom_file_system.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/sync_file_system_custom_bindings.h
++++ b/chrome/renderer/extensions/api/sync_file_system_custom_bindings.h
+@@ -6,7 +6,7 @@
+ #define CHROME_RENDERER_EXTENSIONS_API_SYNC_FILE_SYSTEM_CUSTOM_BINDINGS_H_
+ 
+ #include "extensions/renderer/object_backed_native_handler.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ 
+--- a/chrome/renderer/extensions/api/tabs_hooks_delegate.h
++++ b/chrome/renderer/extensions/api/tabs_hooks_delegate.h
+@@ -8,7 +8,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "extensions/renderer/bindings/api_binding_hooks_delegate.h"
+ #include "extensions/renderer/bindings/api_signature.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace extensions {
+ class NativeRendererMessagingService;
+--- a/chrome/renderer/google_accounts_private_api_extension.cc
++++ b/chrome/renderer/google_accounts_private_api_extension.cc
+@@ -14,8 +14,8 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
++#include "v8-context.h"
++#include "v8-function.h"
+ 
+ // static
+ void GoogleAccountsPrivateApiExtension::Create(content::RenderFrame* frame) {
+--- a/chrome/renderer/google_accounts_private_api_extension.h
++++ b/chrome/renderer/google_accounts_private_api_extension.h
+@@ -9,7 +9,7 @@
+ #include "chrome/common/google_accounts_private_api_extension.mojom.h"
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace gin {
+ class Arguments;
+--- a/chrome/renderer/loadtimes_extension_bindings.cc
++++ b/chrome/renderer/loadtimes_extension_bindings.cc
+@@ -11,11 +11,11 @@
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_navigation_type.h"
+ #include "third_party/blink/public/web/web_performance_metrics_for_reporting.h"
+-#include "v8/include/v8-extension.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
++#include "v8-extension.h"
++#include "v8-isolate.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
+ 
+ using blink::WebDocumentLoader;
+ using blink::WebLocalFrame;
+--- a/chrome/renderer/net/net_error_page_controller.cc
++++ b/chrome/renderer/net/net_error_page_controller.cc
+@@ -7,10 +7,10 @@
+ #include "gin/object_template_builder.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-microtask-queue.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8-context.h"
++#include "v8-microtask-queue.h"
+ 
+ NetErrorPageController::Delegate::Delegate() = default;
+ NetErrorPageController::Delegate::~Delegate() = default;
+--- a/chrome/renderer/net_benchmarking_extension.cc
++++ b/chrome/renderer/net_benchmarking_extension.cc
+@@ -9,9 +9,9 @@
+ #include "content/public/renderer/render_thread.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "third_party/blink/public/platform/web_cache.h"
+-#include "v8/include/v8-extension.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
++#include "v8-extension.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
+ 
+ using blink::WebCache;
+ 
+--- a/chrome/renderer/plugins/chrome_plugin_placeholder.cc
++++ b/chrome/renderer/plugins/chrome_plugin_placeholder.cc
+@@ -50,8 +50,8 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "url/origin.h"
+ #include "url/url_util.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
+ 
+ using base::UserMetricsAction;
+ using content::RenderThread;
+--- a/chrome/renderer/plugins/chrome_plugin_placeholder.h
++++ b/chrome/renderer/plugins/chrome_plugin_placeholder.h
+@@ -17,7 +17,7 @@
+ #include "gin/public/wrappable_pointer_tags.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
+ #include "third_party/blink/public/mojom/context_menu/context_menu.mojom.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ 
+ class ChromePluginPlaceholder final
+     : public gin::Wrappable<ChromePluginPlaceholder>,
+--- a/chrome/renderer/plugins/pdf_plugin_placeholder.cc
++++ b/chrome/renderer/plugins/pdf_plugin_placeholder.cc
+@@ -14,8 +14,8 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
+ 
+ // static
+ PDFPluginPlaceholder* PDFPluginPlaceholder::CreatePDFPlaceholder(
+--- a/chrome/renderer/plugins/pdf_plugin_placeholder.h
++++ b/chrome/renderer/plugins/pdf_plugin_placeholder.h
+@@ -7,7 +7,7 @@
+ 
+ #include "components/plugins/renderer/plugin_placeholder.h"
+ #include "gin/public/wrappable_pointer_tags.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ 
+ // Placeholder that allows users to click to download a PDF for when
+ // plugins are disabled and the PDF fails to load.
+--- a/chrome/renderer/sandbox_status_extension_android.cc
++++ b/chrome/renderer/sandbox_status_extension_android.cc
+@@ -24,7 +24,7 @@
+ #include "third_party/blink/public/platform/web_url.h"
+ #include "third_party/blink/public/platform/web_url_request.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ SandboxStatusExtension::SandboxStatusExtension(content::RenderFrame* frame)
+     : content::RenderFrameObserver(frame) {
+--- a/chrome/renderer/sandbox_status_extension_android.h
++++ b/chrome/renderer/sandbox_status_extension_android.h
+@@ -13,7 +13,7 @@
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "mojo/public/cpp/bindings/associated_receiver.h"
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace gin {
+ class Arguments;
+--- a/chrome/renderer/searchbox/searchbox_extension.cc
++++ b/chrome/renderer/searchbox/searchbox_extension.cc
+@@ -57,9 +57,9 @@
+ #include "ui/gfx/text_elider.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/chrome/renderer/supervised_user/supervised_user_error_page_controller.cc
++++ b/chrome/renderer/supervised_user/supervised_user_error_page_controller.cc
+@@ -16,10 +16,10 @@
+ #include "gin/object_template_builder.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-microtask-queue.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8-context.h"
++#include "v8-microtask-queue.h"
+ 
+ void SupervisedUserErrorPageController::Install(
+     content::RenderFrame* render_frame,
+--- a/chrome/renderer/translate/translate_script_browsertest.cc
++++ b/chrome/renderer/translate/translate_script_browsertest.cc
+@@ -12,7 +12,7 @@
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_script_source.h"
+ #include "ui/base/resource/resource_bundle.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ using blink::WebScriptSource;
+ 
+--- a/chrome/renderer/trusted_vault_encryption_keys_extension.cc
++++ b/chrome/renderer/trusted_vault_encryption_keys_extension.cc
+@@ -30,11 +30,11 @@
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-array-buffer.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "components/trusted_vault/trusted_vault_server_constants.h"
+--- a/chrome/renderer/trusted_vault_encryption_keys_extension.h
++++ b/chrome/renderer/trusted_vault_encryption_keys_extension.h
+@@ -12,8 +12,8 @@
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "google_apis/gaia/gaia_id.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace gin {
+ class Arguments;
+--- a/chrome/renderer/v8_unwinder.cc
++++ b/chrome/renderer/v8_unwinder.cc
+@@ -16,12 +16,12 @@
+ #include "base/check_op.h"
+ #include "base/profiler/register_context_registers.h"
+ #include "build/build_config.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ #if defined(ARCH_CPU_ARM_FAMILY) && defined(ARCH_CPU_32_BITS)
+ // V8 requires the embedder to establish the architecture define.
+ #define V8_TARGET_ARCH_ARM 1
+-#include "v8/include/v8-unwinder-state.h"
++#include "v8-unwinder-state.h"
+ #endif
+ 
+ namespace {
+--- a/chrome/renderer/v8_unwinder.h
++++ b/chrome/renderer/v8_unwinder.h
+@@ -11,7 +11,7 @@
+ #include "base/check_op.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/profiler/unwinder.h"
+-#include "v8/include/v8-unwinder.h"
++#include "v8-unwinder.h"
+ 
+ namespace v8 {
+ class Isolate;
+--- a/chrome/renderer/v8_unwinder_unittest.cc
++++ b/chrome/renderer/v8_unwinder_unittest.cc
+@@ -20,7 +20,7 @@
+ #include "gin/public/isolate_holder.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/chrome/renderer/wallet/boarding_pass_extractor.cc
++++ b/chrome/renderer/wallet/boarding_pass_extractor.cc
+@@ -15,7 +15,7 @@
+ #include "third_party/blink/public/platform/web_string.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_script_source.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace wallet {
+ 
+--- a/chrome/services/util_win/processor_metrics.cc
++++ b/chrome/services/util_win/processor_metrics.cc
+@@ -131,7 +131,7 @@
+   // This API does not appear to be exported from kernel32.dll on
+   // Windows 10.0.10240.
+   static auto is_enclave_type_supported_func =
+-      reinterpret_cast<decltype(&IsEnclaveTypeSupported)>(::GetProcAddress(
++      reinterpret_cast<BOOL(WINAPI*)(DWORD)>(::GetProcAddress(
+           ::GetModuleHandleW(L"kernel32.dll"), "IsEnclaveTypeSupported"));
+ 
+   bool is_supported = false;
+--- a/chrome/test/BUILD.gn
++++ b/chrome/test/BUILD.gn
+@@ -931,7 +931,7 @@
+     deps += [ "//ui/events:test_support" ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     sources += [
+       "../browser/webshare/win/fake_buffer.cc",
+       "../browser/webshare/win/fake_buffer.h",
+@@ -7364,7 +7364,7 @@
+     ]
+   }
+ 
+-  if (is_win || is_mac) {
++  if (is_msvc || is_mac) {
+     sources += [
+       "../browser/enterprise/platform_auth/platform_auth_navigation_throttle_unittest.cc",
+       "../browser/enterprise/platform_auth/platform_auth_provider_manager_unittest.cc",
+@@ -7380,7 +7380,7 @@
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     assert(toolkit_views)
+     sources += [
+       "../browser/accessibility/live_caption/live_caption_unavailability_notifier_unittest.cc",
+@@ -10942,7 +10942,7 @@
+       ]
+     }
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       sources += [
+         "base/always_on_top_window_killer_win.cc",
+         "base/always_on_top_window_killer_win.h",
+@@ -11906,7 +11906,7 @@
+       deps += [ "//chrome/browser/ui/signin:interactive_ui_tests" ]
+     }
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       sources += [
+         "../browser/downgrade/user_data_downgrade_browsertest.cc",
+         "../browser/net/sandboxed_network_change_notifier_win_browsertest.cc",
+--- a/chrome/tools/convert_dict/BUILD.gn
++++ b/chrome/tools/convert_dict/BUILD.gn
+@@ -27,6 +27,9 @@
+ 
+   sources = [ "convert_dict.cc" ]
+   configs += [ "//build/config/compiler:wexit_time_destructors" ]
++  if (is_mingw) {
++    ldflags = [ "-municode" ]
++  }
+   deps = [
+     ":lib",
+     "//base",
+--- a/chrome/updater/BUILD.gn
++++ b/chrome/updater/BUILD.gn
+@@ -21,7 +21,7 @@
+ # check that the C++ includes match the build dependency graph.
+ 
+ group("updater") {
+-  if (is_win) {
++  if (is_msvc) {
+     deps = [ "//chrome/updater/win" ]
+   }
+   if (is_mac) {
+@@ -31,7 +31,7 @@
+     deps = [ "//chrome/updater/linux" ]
+   }
+ 
+-  if (is_win || is_mac || is_linux) {
++  if (is_msvc || is_mac || is_linux) {
+     deps += [
+       ":updater_license",
+       "//chrome/updater/test/qualification_app",
+@@ -47,7 +47,7 @@
+ group("all") {
+   testonly = true
+ 
+-  if (is_win || is_mac || is_linux) {
++  if (is_msvc || is_mac || is_linux) {
+     deps = [
+       ":updater",
+       ":updater_tests",
+@@ -59,7 +59,7 @@
+   }
+ }
+ 
+-if (is_win || is_mac || is_linux) {
++if (is_msvc || is_mac || is_linux) {
+   action("updater_license") {
+     script = "//chrome/updater/fix_licenses.py"
+     deps = [ ":generate_updater_license" ]
+@@ -275,7 +275,7 @@
+       ]
+     }
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       sources += [
+         "activity_impl_win.cc",
+         "app/app_install_util_win.cc",
+@@ -668,7 +668,7 @@
+     }
+   }
+ 
+-  if (is_linux || is_mac || is_win) {
++  if (is_linux || is_mac || is_msvc) {
+     crx3("updater_selfupdate_test_crx") {
+       base_dir = "$root_build_dir"
+       key = "test/data/selfupdate_test_key.der"
+@@ -708,7 +708,7 @@
+         }
+       }
+ 
+-      if (is_win) {
++      if (is_msvc) {
+         inputs = [ "$root_build_dir/UpdaterSetup_test.exe" ]
+         deps = [ "//chrome/updater/win/installer:installer_test" ]
+ 
+@@ -953,7 +953,7 @@
+ 
+     defines = []
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       sources += [
+         "activity_impl_win_unittest.cc",
+         "app/app_install_win_unittest.cc",
+@@ -1190,7 +1190,7 @@
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     copy("test_service_files") {
+       testonly = true
+       sources = [
+@@ -1237,7 +1237,7 @@
+         "//third_party/updater:old_updater",
+       ]
+     }
+-    if (is_win) {
++    if (is_msvc) {
+       deps += [ "//chrome/installer/util:with_no_strings" ]
+       data_deps = [
+         ":test_service_files",
+@@ -1278,7 +1278,7 @@
+         "//third_party/updater:old_updater",
+       ]
+     }
+-    if (is_win) {
++    if (is_msvc) {
+       deps += [ "//chrome/installer/util:with_no_strings" ]
+       data_deps += [
+         ":test_service_files",
+@@ -1291,7 +1291,7 @@
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     group("updater_tests_win_uac") {
+       testonly = true
+       data = [ "//testing/scripts/run_telemetry_as_googletest.py" ]
+--- a/chrome/updater/tools/BUILD.gn
++++ b/chrome/updater/tools/BUILD.gn
+@@ -23,7 +23,8 @@
+ 
+ copy("tag") {
+   # For arm64 builds, we need to create an x86_64 tag executable.
+-  if (current_cpu != "x64" && is_win) {
++  if (current_cpu != "x64" && is_win && !is_msvc) {
++    # TODO: remove fixed clang toolchain
+     tag_tool = ":tag_exe(//build/toolchain/win:win_clang_x64)"
+   } else {
+     tag_tool = ":tag_exe"
+--- a/chrome/windows_services/service_program/test_support/BUILD.gn
++++ b/chrome/windows_services/service_program/test_support/BUILD.gn
+@@ -28,6 +28,9 @@
+     "//chrome/windows_services/service_program:constants",
+     "//testing/gtest",
+   ]
++  if (is_mingw){
++    deps -= [ "//chrome/installer/util:work_item" ]
++  }
+ }
+ 
+ source_set("unit_tests") {

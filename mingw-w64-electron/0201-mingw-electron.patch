@@ -1,0 +1,800 @@
+--- a/electron/build/templates/electron_rc.tmpl
++++ b/electron/build/templates/electron_rc.tmpl
+@@ -1,107 +1,112 @@
+-// Microsoft Visual C++ generated resource script.
+-//
+-#include "resource.h"
+-
+-#define APSTUDIO_READONLY_SYMBOLS
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 2 resource.
+-//
+-#include "windows.h"
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#undef APSTUDIO_READONLY_SYMBOLS
+-
+-/////////////////////////////////////////////////////////////////////////////
+-// English (United States) resources
+-
+-#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+-
+-#ifdef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// TEXTINCLUDE
+-//
+-
+-1 TEXTINCLUDE
+-BEGIN
+-    "resource.h\0"
+-END
+-
+-2 TEXTINCLUDE
+-BEGIN
+-    "#include ""windows.h""\r\n"
+-    "\0"
+-END
+-
+-3 TEXTINCLUDE
+-BEGIN
+-    "\r\n"
+-    "\0"
+-END
+-
+-#endif    // APSTUDIO_INVOKED
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Version
+-//
+-
+-VS_VERSION_INFO VERSIONINFO
+- FILEVERSION $major,$minor,$patch,$prerelease_number
+- PRODUCTVERSION $major,$minor,$patch,$prerelease_number
+- FILEFLAGSMASK 0x3fL
+-#ifdef _DEBUG
+- FILEFLAGS 0x1L
+-#else
+- FILEFLAGS 0x0L
+-#endif
+- FILEOS 0x40004L
+- FILETYPE 0x1L
+- FILESUBTYPE 0x0L
+-BEGIN
+-    BLOCK "StringFileInfo"
+-    BEGIN
+-        BLOCK "040904b0"
+-        BEGIN
+-            VALUE "CompanyName", "GitHub, Inc."
+-            VALUE "FileDescription", "Electron"
+-            VALUE "FileVersion", "$major.$minor.$patch"
+-            VALUE "InternalName", "electron.exe"
+-            VALUE "LegalCopyright", "Copyright (C) 2015 GitHub, Inc. All rights reserved."
+-            VALUE "OriginalFilename", "electron.exe"
+-            VALUE "ProductName", "Electron"
+-            VALUE "ProductVersion", "$major.$minor.$patch"
+-            VALUE "SquirrelAwareVersion", "1"
+-        END
+-    END
+-    BLOCK "VarFileInfo"
+-    BEGIN
+-        VALUE "Translation", 0x409, 1200
+-    END
+-END
+-
+-#endif    // English (United States) resources
+-/////////////////////////////////////////////////////////////////////////////
+-
+-
+-
+-#ifndef APSTUDIO_INVOKED
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Generated from the TEXTINCLUDE 3 resource.
+-//
+-
+-
+-/////////////////////////////////////////////////////////////////////////////
+-#endif    // not APSTUDIO_INVOKED
+-
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Icon
+-//
+-
+-IDR_MAINFRAME           ICON                    "electron.ico"
+-/////////////////////////////////////////////////////////////////////////////
++// Microsoft Visual C++ generated resource script.
++//
++#include "resource.h"
++
++#define APSTUDIO_READONLY_SYMBOLS
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 2 resource.
++//
++#include "windows.h"
++
++/////////////////////////////////////////////////////////////////////////////
++#undef APSTUDIO_READONLY_SYMBOLS
++
++/////////////////////////////////////////////////////////////////////////////
++// English (United States) resources
++
++#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
++LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
++
++#ifdef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// TEXTINCLUDE
++//
++
++1 TEXTINCLUDE
++BEGIN
++    "resource.h\0"
++END
++
++2 TEXTINCLUDE
++BEGIN
++    "#include ""windows.h""\r\n"
++    "\0"
++END
++
++3 TEXTINCLUDE
++BEGIN
++    "\r\n"
++    "\0"
++END
++
++#endif    // APSTUDIO_INVOKED
++
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Version
++//
++
++VS_VERSION_INFO VERSIONINFO
++ FILEVERSION $major,$minor,$patch,$prerelease_number
++ PRODUCTVERSION $major,$minor,$patch,$prerelease_number
++ FILEFLAGSMASK 0x3fL
++#ifdef _DEBUG
++ FILEFLAGS 0x1L
++#else
++ FILEFLAGS 0x0L
++#endif
++ FILEOS 0x40004L
++ FILETYPE 0x1L
++ FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904b0"
++        BEGIN
++            VALUE "CompanyName", "GitHub, Inc."
++            VALUE "FileDescription", "Electron"
++            VALUE "FileVersion", "$major.$minor.$patch"
++            VALUE "InternalName", "electron.exe"
++            VALUE "LegalCopyright", "Copyright (C) 2015 GitHub, Inc. All rights reserved."
++            VALUE "OriginalFilename", "electron.exe"
++            VALUE "ProductName", "Electron"
++            VALUE "ProductVersion", "$major.$minor.$patch"
++            VALUE "SquirrelAwareVersion", "1"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x409, 1200
++    END
++END
++
++#endif    // English (United States) resources
++/////////////////////////////////////////////////////////////////////////////
++
++
++
++#ifndef APSTUDIO_INVOKED
++/////////////////////////////////////////////////////////////////////////////
++//
++// Generated from the TEXTINCLUDE 3 resource.
++//
++
++
++/////////////////////////////////////////////////////////////////////////////
++#endif    // not APSTUDIO_INVOKED
++
++/////////////////////////////////////////////////////////////////////////////
++//
++// Icon
++//
++
++IDR_MAINFRAME           ICON                    "electron.ico"
++
++#ifdef __MINGW32__
++// MSVC embeds the merged manifest at link time; windres needs it here.
++1                       24                      "electron_mingw.manifest"
++#endif
++/////////////////////////////////////////////////////////////////////////////
+--- a/electron/BUILD.gn
++++ b/electron/BUILD.gn
+@@ -371,6 +371,9 @@
+     "shell/browser/resources/win/electron.ico",
+     "shell/browser/resources/win/resource.h",
+   ]
++  if (is_mingw) {
++    sources += [ "shell/browser/resources/win/electron_mingw.manifest" ]
++  }
+   outputs = [ "$target_gen_dir/win-resources/{{source_file_part}}" ]
+ }
+ 
+@@ -560,6 +563,13 @@
+   sources = filenames.lib_sources
+   if (is_win) {
+     sources += filenames.lib_sources_win
++    if (is_mingw) {
++      # Toasts need WRL's RuntimeClass, which MinGW lacks.
++      sources -= [
++        "shell/browser/notifications/win/windows_toast_notification.cc",
++        "shell/browser/notifications/win/windows_toast_notification.h",
++      ]
++    }
+   }
+   if (is_mac) {
+     sources += filenames.lib_sources_mac
+@@ -683,7 +693,11 @@
+     ]
+   }
+   if (is_win) {
+-    libs += [ "dwmapi.lib" ]
++    if (is_mingw) {
++      libs += [ "dwmapi" ]
++    } else {
++      libs += [ "dwmapi.lib" ]
++    }
+     sources += [ "shell/common/asar/archive_win.cc" ]
+     deps += [
+       "//components/app_launch_prefetch",
+@@ -779,12 +793,14 @@
+   }
+ }
+ 
+-action("mksnapshot_checksum_gen") {
+-  script = "build/checksum_header.py"
+-  outputs = [ "$target_gen_dir/snapshot_checksum.h" ]
+-  inputs = [ "$root_out_dir/$v8_context_snapshot_filename" ]
+-  args = rebase_path(inputs) + rebase_path(outputs)
+-  deps = [ "//tools/v8_context_snapshot" ]
++if (v8_use_external_startup_data && use_v8_context_snapshot) {
++  action("mksnapshot_checksum_gen") {
++    script = "build/checksum_header.py"
++    outputs = [ "$target_gen_dir/snapshot_checksum.h" ]
++    inputs = [ "$root_out_dir/$v8_context_snapshot_filename" ]
++    args = rebase_path(inputs) + rebase_path(outputs)
++    deps = [ "//tools/v8_context_snapshot" ]
++  }
+ }
+ 
+ electron_paks("packed_resources") {
+@@ -1207,6 +1223,10 @@
+     output_name = electron_project_name
+     if (is_win) {
+       sources = [ "shell/app/electron_main_win.cc" ]
++      if (is_mingw) {
++        # The entry point is wWinMain.
++        ldflags = [ "-municode" ]
++      }
+     } else if (is_linux) {
+       sources = [
+         "shell/app/electron_main_linux.cc",
+@@ -1263,13 +1283,20 @@
+         "//components/crash/core/app:run_as_crashpad_handler",
+       ]
+ 
+-      ldflags = [ "/DELAYLOAD:ffmpeg.dll" ]
+-
+-      libs = [
+-        "comctl32.lib",
+-        "uiautomationcore.lib",
+-        "wtsapi32.lib",
+-      ]
++      if (is_mingw) {
++        libs = [
++          "comctl32",
++          "uiautomationcore",
++          "wtsapi32",
++        ]
++      } else {
++        ldflags = [ "/DELAYLOAD:ffmpeg.dll" ]
++        libs = [
++          "comctl32.lib",
++          "uiautomationcore.lib",
++          "wtsapi32.lib",
++        ]
++      }
+ 
+       configs -= [ "//build/config/win:console" ]
+       configs += [
+@@ -1277,7 +1304,9 @@
+         "//build/config/win:delayloads",
+       ]
+ 
+-      if (current_cpu == "x86") {
++      if (is_mingw) {
++        ldflags += [ "-Wl,--stack,0x800000" ]
++      } else if (current_cpu == "x86") {
+         # Set the initial stack size to 0.5MiB, instead of the 1.5MiB needed by
+         # Chrome's main thread. This saves significant memory on threads (like
+         # those in the Windows thread pool, and others) whose stack size we can
+@@ -1295,7 +1324,12 @@
+       # file claims that the electron executable is in fact named "node.exe",
+       # which is one of the executable names that node-gyp recognizes.
+       # See https://github.com/nodejs/node-gyp/commit/52ceec3a6d15de3a8f385f43dbe5ecf5456ad07a
+-      ldflags += [ "/DEF:" + rebase_path("build/electron.def", root_build_dir) ]
++      if (is_mingw) {
++        # GNU ld takes the module definition file as an input.
++        ldflags += [ rebase_path("build/electron.def", root_build_dir) ]
++      } else {
++        ldflags += [ "/DEF:" + rebase_path("build/electron.def", root_build_dir) ]
++      }
+       inputs = [
+         "shell/browser/resources/win/electron.ico",
+         "build/electron.def",
+@@ -1448,22 +1482,29 @@
+   outputs = [ "$root_build_dir/ffmpeg.zip" ]
+ }
+ 
+-electron_chromedriver_deps = [
+-  ":licenses",
+-  "//chrome/test/chromedriver:chromedriver_server",
+-  "//electron/buildflags",
+-]
+-
+-group("electron_chromedriver") {
+-  testonly = true
+-  public_deps = electron_chromedriver_deps
++declare_args() {
++  # ChromeDriver pulls in //chrome/test; packagers can leave it out.
++  electron_build_chromedriver = true
+ }
+ 
+-dist_zip("electron_chromedriver_zip") {
+-  testonly = true
+-  data_deps = electron_chromedriver_deps
+-  deps = data_deps
+-  outputs = [ "$root_build_dir/chromedriver.zip" ]
++if (electron_build_chromedriver) {
++  electron_chromedriver_deps = [
++    ":licenses",
++    "//chrome/test/chromedriver:chromedriver_server",
++    "//electron/buildflags",
++  ]
++
++  group("electron_chromedriver") {
++    testonly = true
++    public_deps = electron_chromedriver_deps
++  }
++
++  dist_zip("electron_chromedriver_zip") {
++    testonly = true
++    data_deps = electron_chromedriver_deps
++    deps = data_deps
++    outputs = [ "$root_build_dir/chromedriver.zip" ]
++  }
+ }
+ 
+ mksnapshot_deps = [
+--- a/electron/chromium_src/BUILD.gn
++++ b/electron/chromium_src/BUILD.gn
+@@ -181,6 +181,15 @@
+       "//chrome/child/v8_crashpad_support_win.cc",
+       "//chrome/child/v8_crashpad_support_win.h",
+     ]
++    if (is_mingw) {
++      # util_win_impl needs these; the MSVC build gets them transitively.
++      sources += [
++        "//chrome/installer/util/registry_util.cc",
++        "//chrome/installer/util/registry_util.h",
++        "//chrome/installer/util/taskbar_util.cc",
++        "//chrome/installer/util/taskbar_util.h",
++      ]
++    }
+   }
+ 
+   if (is_linux) {
+--- a/electron/script/node/generate_original_fs.py
++++ b/electron/script/node/generate_original_fs.py
+@@ -3,7 +3,8 @@
+ import os
+ import sys
+ 
+-NODE_ROOT_DIR = "../../third_party/electron_node"
++NODE_ROOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                             "../../../third_party/electron_node")
+ out_dir = sys.argv[1]
+ fs_files = sys.argv[2:]
+ 
+--- a/electron/shell/app/electron_main_delegate.cc
++++ b/electron/shell/app/electron_main_delegate.cc
+@@ -30,7 +30,9 @@
+ #include "electron/buildflags/buildflags.h"
+ #include "electron/fuses.h"
+ #include "electron/mas.h"
++#if defined(V8_USE_EXTERNAL_STARTUP_DATA)
+ #include "electron/snapshot_checksum.h"
++#endif
+ #include "extensions/common/constants.h"
+ #include "gin/v8_initializer.h"
+ #include "sandbox/policy/switches.h"
+@@ -214,6 +216,7 @@
+ }
+ 
+ void ValidateV8Snapshot(v8::StartupData* data) {
++#if defined(V8_USE_EXTERNAL_STARTUP_DATA)
+   if (data->data &&
+       electron::fuses::IsEmbeddedAsarIntegrityValidationEnabled()) {
+     CHECK_GT(data->raw_size, 0);
+@@ -225,6 +228,7 @@
+             electron::snapshot_checksum::kChecksum);
+     })
+   }
++#endif
+ }
+ 
+ }  // namespace
+--- a/electron/shell/app/electron_main_win.cc
++++ b/electron/shell/app/electron_main_win.cc
+@@ -4,7 +4,9 @@
+ 
+ #include <windows.h>  // windows.h must be included first
+ 
++#if !defined(__MINGW32__)
+ #include <atlbase.h>  // ensures that ATL statics like `_AtlWinModule` are initialized (it's an issue in static debug build)
++#endif
+ #include <shellapi.h>
+ #include <shellscalingapi.h>
+ #include <tchar.h>
+@@ -21,6 +23,9 @@
+ #pragma clang diagnostic ignored "-Wmacro-redefined"
+ 
+ #include "base/at_exit.h"
++#include "base/files/file_path.h"
++#include "base/path_service.h"
++#include "base/base_paths.h"
+ #include "base/debug/alias.h"
+ #include "base/i18n/icu_util.h"
+ #include "base/memory/raw_ptr_exclusion.h"
+@@ -143,6 +148,21 @@
+     LocalFree(argv);
+   }
+ 
++#if defined(__MINGW32__)
++  // base-c140.dll is shared and lives outside the app, so DIR_MODULE (and
++  // DIR_ASSETS) would point at its directory instead of electron.exe's.
++  {
++    base::FilePath exe_dir;
++    if (base::PathService::Get(base::DIR_EXE, &exe_dir)) {
++      base::PathService::Override(base::DIR_MODULE, exe_dir);
++      base::PathService::Override(base::DIR_ASSETS, exe_dir);
++    }
++  }
++  // Sandboxed children of a MinGW build die at startup with an access
++  // violation (as in Qt WebEngine), so run them unsandboxed.
++  base::CommandLine::ForCurrentProcess()->AppendSwitch("no-sandbox");
++#endif
++
+ #ifdef _DEBUG
+   // Don't display assert dialog boxes in CI test runs
+   static constexpr base::cstring_view kCI = "CI";
+--- a/electron/shell/app/node_main.cc
++++ b/electron/shell/app/node_main.cc
+@@ -225,8 +225,10 @@
+     crash_keys::SetPlatformCrashKey();
+ #endif
+ 
++#if defined(V8_USE_EXTERNAL_STARTUP_DATA)
+     gin::V8Initializer::LoadV8Snapshot(
+         gin::V8SnapshotFileType::kWithAdditionalContext);
++#endif
+ 
+     // V8 requires a task scheduler.
+     base::ThreadPoolInstance::CreateAndStartWithDefaultParams("Electron");
+--- a/electron/shell/browser/browser_process_impl.cc
++++ b/electron/shell/browser/browser_process_impl.cc
+@@ -258,10 +258,12 @@
+   return nullptr;
+ }
+ 
++#if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+ safe_browsing::SafeBrowsingService*
+ BrowserProcessImpl::safe_browsing_service() {
+   return nullptr;
+ }
++#endif
+ 
+ subresource_filter::RulesetService*
+ BrowserProcessImpl::subresource_filter_ruleset_service() {
+--- a/electron/shell/browser/browser_process_impl.h
++++ b/electron/shell/browser/browser_process_impl.h
+@@ -104,7 +104,9 @@
+   DownloadRequestLimiter* download_request_limiter() override;
+   BackgroundModeManager* background_mode_manager() override;
+   StatusTray* status_tray() override;
++#if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+   safe_browsing::SafeBrowsingService* safe_browsing_service() override;
++#endif
+   subresource_filter::RulesetService* subresource_filter_ruleset_service()
+       override;
+   component_updater::ComponentUpdateService* component_updater() override;
+--- a/electron/shell/browser/browser_win.cc
++++ b/electron/shell/browser/browser_win.cc
+@@ -10,7 +10,11 @@
+ 
+ #include <windows.h>  // NOLINT(build/include_order)
+ 
++#if defined(__MINGW32__)
++#include "shell/common/mingw_atlbase.h"
++#else
+ #include <atlbase.h>   // NOLINT(build/include_order)
++#endif
+ #include <shlobj.h>    // NOLINT(build/include_order)
+ #include <shobjidl.h>  // NOLINT(build/include_order)
+ 
+--- a/electron/shell/browser/native_window_views_win.cc
++++ b/electron/shell/browser/native_window_views_win.cc
+@@ -4,9 +4,12 @@
+ 
+ #include <dwmapi.h>
+ #include <shellapi.h>
++#include <windowsx.h>  // GET_X_LPARAM; atl.h pulled it in before
+ #include <wrl/client.h>
+ 
++#if !defined(__MINGW32__)
+ #include "base/win/atl.h"  // Must be before UIAutomationCore.h
++#endif
+ #include "base/win/registry.h"
+ #include "base/win/scoped_handle.h"
+ #include "base/win/windows_version.h"
+--- a/electron/shell/browser/notifications/win/notification_presenter_win.cc
++++ b/electron/shell/browser/notifications/win/notification_presenter_win.cc
+@@ -16,10 +16,13 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
++#if !defined(__MINGW32__)
+ #include "shell/browser/notifications/win/windows_toast_notification.h"
++#endif
+ #include "shell/common/thread_restrictions.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/gfx/codec/png_codec.h"
++#include "url/gurl.h"
+ 
+ #pragma comment(lib, "runtimeobject.lib")
+ 
+@@ -39,6 +42,9 @@
+ 
+ // static
+ std::unique_ptr<NotificationPresenter> NotificationPresenter::Create() {
++#if defined(__MINGW32__)
++  return {};  // No toast notifications without WRL.
++#else
+   if (!WindowsToastNotification::Initialize())
+     return {};
+   auto presenter = std::make_unique<NotificationPresenterWin>();
+@@ -49,6 +55,7 @@
+     LOG(INFO) << "Successfully created Windows notifications presenter";
+ 
+   return presenter;
++#endif
+ }
+ 
+ NotificationPresenterWin::NotificationPresenterWin() = default;
+@@ -85,7 +92,11 @@
+ 
+ Notification* NotificationPresenterWin::CreateNotificationObject(
+     NotificationDelegate* delegate) {
++#if defined(__MINGW32__)
++  return nullptr;
++#else
+   return new WindowsToastNotification(delegate, this);
++#endif
+ }
+ 
+ }  // namespace electron
+--- a/electron/shell/browser/resources/win/electron_mingw.manifest
++++ b/electron/shell/browser/resources/win/electron_mingw.manifest
+@@ -0,0 +1,32 @@
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<!-- MinGW has no mt.exe: the windows_manifest inputs of electron_app, merged. -->
++<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
++  <dependency>
++    <dependentAssembly>
++      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
++    </dependentAssembly>
++  </dependency>
++  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
++    <security>
++      <requestedPrivileges>
++        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
++      </requestedPrivileges>
++    </security>
++  </trustInfo>
++  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
++    <application>
++      <supportedOS Id="{e2011457-1546-43c5-a5fe-008deee3d3f0}"/>
++      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
++      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
++      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
++      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
++      <maxversiontested Id="10.0.18362.0"/>
++    </application>
++  </compatibility>
++  <asmv3:application>
++    <asmv3:windowsSettings xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">
++      <dpiAware>true/pm</dpiAware>
++      <disableWindowFiltering xmlns="http://schemas.microsoft.com/SMI/2011/WindowsSettings">true</disableWindowFiltering>
++    </asmv3:windowsSettings>
++  </asmv3:application>
++</assembly>
+--- a/electron/shell/browser/ui/file_dialog_win.cc
++++ b/electron/shell/browser/ui/file_dialog_win.cc
+@@ -9,7 +9,11 @@
+ #include "base/win/shlwapi.h"  // NOLINT(build/include_order)
+ 
+ // atlbase.h for CComPtr
++#if defined(__MINGW32__)
++#include "shell/common/mingw_atlbase.h"
++#else
+ #include <atlbase.h>  // NOLINT(build/include_order)
++#endif
+ 
+ #include <shlobj.h>    // NOLINT(build/include_order)
+ #include <shobjidl.h>  // NOLINT(build/include_order)
+--- a/electron/shell/browser/ui/win/jump_list.h
++++ b/electron/shell/browser/ui/win/jump_list.h
+@@ -5,7 +5,11 @@
+ #ifndef ELECTRON_SHELL_BROWSER_UI_WIN_JUMP_LIST_H_
+ #define ELECTRON_SHELL_BROWSER_UI_WIN_JUMP_LIST_H_
+ 
++#if defined(__MINGW32__)
++#include "shell/common/mingw_atlbase.h"
++#else
+ #include <atlbase.h>
++#endif
+ #include <shobjidl.h>
+ #include <vector>
+ 
+--- a/electron/shell/common/api/electron_api_native_image_win.cc
++++ b/electron/shell/common/api/electron_api_native_image_win.cc
+@@ -49,7 +49,8 @@
+ 
+   // Init thumbnail cache
+   Microsoft::WRL::ComPtr<IThumbnailCache> pThumbnailCache;
+-  hr = CoCreateInstance(CLSID_LocalThumbnailCache, nullptr, CLSCTX_INPROC,
++  hr = CoCreateInstance(__uuidof(LocalThumbnailCache),  // CLSID_ not in libuuid
++                         nullptr, CLSCTX_INPROC,
+                         IID_PPV_ARGS(&pThumbnailCache));
+   if (FAILED(hr)) {
+     promise.RejectWithErrorMessage(
+--- a/electron/shell/common/application_info_win.cc
++++ b/electron/shell/common/application_info_win.cc
+@@ -12,6 +12,10 @@
+ 
+ #include <memory>
+ 
++#ifndef PACKAGE_FAMILY_NAME_MAX_LENGTH  // MinGW gates it to app partitions.
++#define PACKAGE_FAMILY_NAME_MAX_LENGTH (50 + 1 + 13)
++#endif
++
+ #include "base/file_version_info.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/string_util_win.h"
+--- a/electron/shell/common/mingw_atlbase.h
++++ b/electron/shell/common/mingw_atlbase.h
+@@ -0,0 +1,88 @@
++// Minimal CComPtr/CComQIPtr for MinGW, which ships no ATL.
++
++#ifndef ELECTRON_SHELL_COMMON_MINGW_ATLBASE_H_
++#define ELECTRON_SHELL_COMMON_MINGW_ATLBASE_H_
++
++#include <objbase.h>
++#include <unknwn.h>
++
++namespace ATL {
++
++template <typename T>
++class CComPtr {
++ public:
++  CComPtr() = default;
++  CComPtr(T* p) : p(p) {  // NOLINT
++    if (p)
++      p->AddRef();
++  }
++  CComPtr(const CComPtr& other) : CComPtr(other.p) {}
++  ~CComPtr() { Release(); }
++
++  CComPtr& operator=(T* other) {
++    if (other)
++      other->AddRef();
++    Release();
++    p = other;
++    return *this;
++  }
++  CComPtr& operator=(const CComPtr& other) { return *this = other.p; }
++
++  operator T*() const { return p; }  // NOLINT
++  T* operator->() const { return p; }
++  T& operator*() const { return *p; }
++  T** operator&() { return &p; }
++  bool operator!() const { return !p; }
++
++  void Release() {
++    T* old = p;
++    p = nullptr;
++    if (old)
++      old->Release();
++  }
++  void Attach(T* other) {
++    Release();
++    p = other;
++  }
++  T* Detach() {
++    T* old = p;
++    p = nullptr;
++    return old;
++  }
++  HRESULT CoCreateInstance(REFCLSID clsid,
++                           IUnknown* outer = nullptr,
++                           DWORD context = CLSCTX_ALL) {
++    return ::CoCreateInstance(clsid, outer, context, __uuidof(T),
++                              reinterpret_cast<void**>(&p));
++  }
++  template <typename Q>
++  HRESULT QueryInterface(Q** out) const {
++    return p->QueryInterface(__uuidof(Q), reinterpret_cast<void**>(out));
++  }
++
++  T* p = nullptr;
++};
++
++template <typename T>
++class CComQIPtr : public CComPtr<T> {
++ public:
++  CComQIPtr() = default;
++  CComQIPtr(IUnknown* unknown) { *this = unknown; }  // NOLINT
++  template <typename U>
++  CComQIPtr(const CComPtr<U>& other) {  // NOLINT
++    *this = static_cast<IUnknown*>(other.p);
++  }
++  CComQIPtr& operator=(IUnknown* unknown) {
++    T* q = nullptr;
++    if (unknown)
++      unknown->QueryInterface(__uuidof(T), reinterpret_cast<void**>(&q));
++    this->Attach(q);
++    return *this;
++  }
++};
++
++}  // namespace ATL
++
++using namespace ATL;  // NOLINT: atlbase.h does the same.
++
++#endif  // ELECTRON_SHELL_COMMON_MINGW_ATLBASE_H_
+--- a/electron/shell/common/platform_util_win.cc
++++ b/electron/shell/common/platform_util_win.cc
+@@ -8,7 +8,11 @@
+ 
+ #include "base/win/shlwapi.h"  // NOLINT(build/include_order)
+ 
++#if defined(__MINGW32__)
++#include "shell/common/mingw_atlbase.h"
++#else
+ #include <atlbase.h>
++#endif
+ #include <comdef.h>
+ #include <commdlg.h>
+ #include <dwmapi.h>

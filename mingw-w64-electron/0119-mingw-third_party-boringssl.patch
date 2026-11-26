@@ -1,0 +1,30 @@
+--- a/third_party/boringssl/BUILD.gn
++++ b/third_party/boringssl/BUILD.gn
+@@ -114,7 +114,7 @@
+   }
+ }
+ 
+-if (is_msan) {
++if (is_msan || is_mingw || (is_msvc && current_cpu == "arm64" && !is_clang)) {
+   # MSan instrumentation is incompatible with assembly optimizations.
+   # BoringSSL's GAS-compatible assembly knows how to detect MSan, but the NASM
+   # assembly does not, so we check for MSan explicitly.
+@@ -126,7 +126,7 @@
+     visibility = [ ":*" ]
+     testonly = true
+   }
+-} else if (is_win && (current_cpu == "x86" || current_cpu == "x64")) {
++} else if (is_msvc && (current_cpu == "x86" || current_cpu == "x64")) {
+   # Windows' x86 and x86_64 assembly is built with NASM.
+   import("//third_party/nasm/nasm_assemble.gni")
+   nasm_assemble("boringssl_asm") {
+--- a/third_party/boringssl/src/include/openssl/base.h
++++ b/third_party/boringssl/src/include/openssl/base.h
+@@ -28,6 +28,7 @@
+ #if defined(__MINGW32__)
+ // stdio.h is needed on MinGW for __MINGW_PRINTF_FORMAT.
+ #include <stdio.h>
++#undef X509_NAME
+ #endif
+ 
+ #if defined(__APPLE__)

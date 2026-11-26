@@ -1,0 +1,3735 @@
+--- a/third_party/abseil-cpp/BUILD.gn
++++ b/third_party/abseil-cpp/BUILD.gn
+@@ -206,7 +206,7 @@
+ 
+ config("absl_default_cflags_cc") {
+   cflags_cc = []
+-  if (is_clang) {
++  if (is_clang && !is_mingw) {
+     cflags_cc += [
+       # TODO(crbug.com/588506): Explicitly enable conversion warnings.
+       "-Wbool-conversion",
+@@ -225,7 +225,7 @@
+ 
+ config("absl_test_config") {
+   cflags_cc = []
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     cflags_cc += [ "/wd4996" ]
+   }
+   if (is_clang) {
+--- a/third_party/abseil-cpp/absl/base/BUILD.gn
++++ b/third_party/abseil-cpp/absl/base/BUILD.gn
+@@ -190,6 +190,9 @@
+     ":spinlock_wait",
+     "//third_party/abseil-cpp/absl/meta:type_traits",
+   ]
++  if (is_mingw) {
++    libs = [ ":libpthread.a" ]
++  }
+ }
+ 
+ absl_test("attributes_test") {
+--- a/third_party/abseil-cpp/absl/base/internal/thread_identity.h
++++ b/third_party/abseil-cpp/absl/base/internal/thread_identity.h
+@@ -20,7 +20,7 @@
+ #ifndef ABSL_BASE_INTERNAL_THREAD_IDENTITY_H_
+ #define ABSL_BASE_INTERNAL_THREAD_IDENTITY_H_
+ 
+-#ifndef _WIN32
++#ifndef _MSC_VER
+ #include <pthread.h>
+ // Defines __GOOGLE_GRTE_VERSION__ (via glibc-specific features.h) when
+ // supported.
+@@ -217,7 +217,9 @@
+ #error ABSL_THREAD_IDENTITY_MODE cannot be directly set
+ #elif defined(ABSL_FORCE_THREAD_IDENTITY_MODE)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_FORCE_THREAD_IDENTITY_MODE
+-#elif defined(_WIN32) && !defined(__MINGW32__)
++#elif defined(_WIN32)
++#define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
++#elif defined(__clang__) && defined(__MINGW32__) && defined(_WIN32)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+ #elif defined(__APPLE__) && defined(ABSL_HAVE_THREAD_LOCAL)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+--- a/third_party/abseil-cpp/absl/container/internal/raw_hash_set.h
++++ b/third_party/abseil-cpp/absl/container/internal/raw_hash_set.h
+@@ -3569,7 +3569,7 @@
+     }
+   }
+ 
+-  static const PolicyFunctions& GetPolicyFunctions() {
++  static PolicyFunctions GetPolicyFunctions() {
+     static_assert(sizeof(slot_type) <= (std::numeric_limits<uint32_t>::max)(),
+                   "Slot size is too large. Use std::unique_ptr for value type "
+                   "or use absl::node_hash_{map,set}.");
+@@ -3600,7 +3600,6 @@
+         &AllocateBackingArray<kBackingArrayAlignment, CharAlloc>,
+         &DeallocateBackingArray<kBackingArrayAlignment, CharAlloc>,
+         &raw_hash_set::transfer_unprobed_elements_to_next_capacity_fn};
+-    return value;
+   }
+ 
+   // Bundle together CommonFields plus other objects which might be empty.
+--- a/third_party/abseil-cpp/absl/debugging/BUILD.gn
++++ b/third_party/abseil-cpp/absl/debugging/BUILD.gn
+@@ -68,6 +68,12 @@
+   # TODO(mbonadei): The bazel file has:
+   #   -DEFAULTLIB:dbghelp.lib
+   # evaluate if this needs to be added here as well.
++
++  if (is_mingw) {
++    libs = [
++      "dbghelp"
++    ]
++  }
+ }
+ 
+ absl_source_set("examine_stack") {
+--- a/third_party/abseil-cpp/absl/random/internal/BUILD.gn
++++ b/third_party/abseil-cpp/absl/random/internal/BUILD.gn
+@@ -38,9 +38,11 @@
+ absl_source_set("seed_material") {
+   public = [ "seed_material.h" ]
+   sources = [ "seed_material.cc" ]
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # TODO(mbonadei): In the bazel file this is -DEFAULTLIB:bcrypt.lib.
+     libs = [ "bcrypt.lib" ]
++  } else if (is_mingw) {
++    libs = [ "bcrypt" ]
+   }
+   deps = [
+     ":fast_uniform_bits",
+--- a/third_party/breakpad/BUILD.gn
++++ b/third_party/breakpad/BUILD.gn
+@@ -9,8 +9,10 @@
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//testing/test.gni")
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   import("//build/config/win/visual_studio_version.gni")
++} else if(is_mingw) {
++  visual_studio_path = ""
+ }
+ 
+ # Breakpad executables are only built with the system allocator toolchains,
+@@ -1080,6 +1082,9 @@
+         "$visual_studio_path/DIA SDK/include",
+         "breakpad/src",
+       ]
++      if (is_mingw) {
++        include_dirs -= [ "$visual_studio_path/DIA SDK/include" ]
++      }
+ 
+       sources = [
+         "breakpad/src/tools/windows/converter/ms_symbol_server_converter.cc",
+@@ -1087,7 +1092,11 @@
+ 
+       deps = [ "//third_party/breakpad:common_windows" ]
+ 
+-      libs = [ "Pathcch.lib" ]
++      if (is_mingw) {
++        libs = [ "pathcch" ]
++      } else {
++        libs = [ "Pathcch.lib" ]
++      }
+     }
+ 
+     executable("dump_syms") {
+@@ -1102,18 +1111,23 @@
+ 
+       deps = [ "//third_party/breakpad:common_windows" ]
+ 
+-      lib_dirs = []
+-      if (current_cpu == "x64") {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++      if (is_mingw) {
++        include_dirs -= [ "$visual_studio_path/DIA SDK/include" ]
++        libs = [ "imagehlp" ]
+       } else {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
++        lib_dirs = []
++        if (current_cpu == "x64") {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++        } else {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
++        }
++
++        libs = [
++          "diaguids.lib",
++          "imagehlp.lib",
++        ]
+       }
+ 
+-      libs = [
+-        "diaguids.lib",
+-        "imagehlp.lib",
+-      ]
+-
+       if (is_clang) {
+         # clang complains about microsoft-specific goto extensions. Instead of
+         # rewriting decade-old, goto-ridden code, disable the warning.
+@@ -1128,19 +1142,24 @@
+       ]
+       sources = [ "breakpad/src/tools/windows/symupload/symupload.cc" ]
+       deps = [ "//third_party/breakpad:common_windows" ]
+-      ldflags = [ "/LARGEADDRESSAWARE" ]
+-      lib_dirs = []
+-      if (current_cpu == "x64") {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++
++      if (is_mingw) {
++        libs = [ "imagehlp" ]
+       } else {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
++        ldflags = [ "/LARGEADDRESSAWARE" ]
++        lib_dirs = []
++        if (current_cpu == "x64") {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++        } else {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
++        }
++
++        libs = [
++          "diaguids.lib",
++          "imagehlp.lib",
++        ]
+       }
+ 
+-      libs = [
+-        "diaguids.lib",
+-        "imagehlp.lib",
+-      ]
+-
+       if (is_clang) {
+         # clang complains about microsoft-specific goto extensions. Instead of
+         # rewriting decade-old, goto-ridden code, disable the warning.
+@@ -1169,23 +1188,29 @@
+         "//third_party/breakpad:ms_symbol_server_converter",
+       ]
+ 
+-      ldflags = [
+-        "/DELAYLOAD:dbghelp.dll",
+-        "/DELAYLOAD:dwmapi.dll",
+-        "/DELAYLOAD:uxtheme.dll",
+-      ]
+ 
+-      lib_dirs = []
+-      if (current_cpu == "x64") {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++      if (is_mingw) {
++        include_dirs -= [ "$visual_studio_path/DIA SDK/include" ]
++        libs = [ "imagehlp" ]
+       } else {
+-        lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
+-      }
++        ldflags = [
++          "/DELAYLOAD:dbghelp.dll",
++          "/DELAYLOAD:dwmapi.dll",
++          "/DELAYLOAD:uxtheme.dll",
++        ]
+ 
+-      libs = [
+-        "diaguids.lib",
+-        "imagehlp.lib",
+-      ]
++        lib_dirs = []
++        if (current_cpu == "x64") {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib/amd64" ]
++        } else {
++          lib_dirs += [ "$visual_studio_path/DIA SDK/lib" ]
++        }
++
++        libs = [
++          "diaguids.lib",
++          "imagehlp.lib",
++        ]
++      }
+ 
+       if (is_clang) {
+         # clang complains about microsoft-specific goto extensions. Instead of
+--- a/third_party/brotli/BUILD.gn
++++ b/third_party/brotli/BUILD.gn
+@@ -4,7 +4,7 @@
+ 
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+-if (is_win) {
++if (is_win && !is_mingw && !is_robolectric) {
+   import("//build/config/win/visual_studio_version.gni")
+ }
+ 
+@@ -197,7 +197,7 @@
+       "//build/win:default_exe_manifest",
+     ]
+ 
+-    if (is_win && visual_studio_version == "2015") {
++    if (is_win && !is_mingw && !is_robolectric && visual_studio_version == "2015") {
+       # Disabling "result of 32-bit shift implicitly converted to 64 bits",
+       # caused by code like: foo |= (1 << i);   // warning 4334
+       cflags = [ "/wd4334" ]
+--- a/third_party/ced/BUILD.gn
++++ b/third_party/ced/BUILD.gn
+@@ -51,7 +51,7 @@
+ 
+   public_configs = [ ":ced_config" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     defines = [ "COMPILER_MSVC" ]
+     cflags = [
+       "/wd4005",  # Macro defined twice.
+@@ -76,7 +76,7 @@
+ 
+   configs += [ ":ced_config_private" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     defines = [ "COMPILER_MSVC" ]
+     cflags = [
+       "/wd4310",  # Truncation of constant value.
+--- a/third_party/cpuinfo/BUILD.gn
++++ b/third_party/cpuinfo/BUILD.gn
+@@ -11,6 +11,7 @@
+ }
+ 
+ config("cpuinfo_config") {
++  if (is_clang || !is_msvc) {
+   cflags = [
+     # For chipset.c and utils.h.
+     "-Wno-implicit-function-declaration",
+@@ -24,6 +25,7 @@
+     # A lot of locations.
+     "-Wno-unused-function",
+   ]
++  }
+ 
+   defines = [
+     "_GNU_SOURCE=1",  # Required for CPU_SETSIZE to be available.
+@@ -51,6 +53,9 @@
+     ":os_specific",
+   ]
+ 
++  if (is_mingw) {
++    configs -= [ "//build/config/win:nominmax" ]
++  }
+   configs -= [
+     "//build/config/compiler:chromium_code",
+     "//build/config/sanitizers:default_sanitizer_flags",
+--- a/third_party/cpuinfo/src/src/x86/windows/init.c
++++ b/third_party/cpuinfo/src/src/x86/windows/init.c
+@@ -16,12 +16,21 @@
+ #define CPUINFO_ALLOCA _alloca
+ #endif
+ 
++#if !defined(_WIN32) || defined(__MINGW32__)
++#define max(a,b)             \
++({                           \
++    __typeof__ (a) _a = (a); \
++    __typeof__ (b) _b = (b); \
++    _a > _b ? _a : _b;       \
++})
++#endif
++
+ static inline uint32_t bit_mask(uint32_t bits) {
+ 	return (UINT32_C(1) << bits) - UINT32_C(1);
+ }
+ 
+ static inline uint32_t low_index_from_kaffinity(KAFFINITY kaffinity) {
+-#if defined(_M_X64) || defined(_M_AMD64)
++#if defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+ 	unsigned long index;
+ 	_BitScanForward64(&index, (unsigned __int64)kaffinity);
+ 	return (uint32_t)index;
+--- a/third_party/crc32c/BUILD.gn
++++ b/third_party/crc32c/BUILD.gn
+@@ -33,13 +33,13 @@
+       "HAVE_SSE42=0",
+     ]
+   }
+-  if (is_clang || !is_win) {
++  if (is_clang || !is_msvc) {
+     defines += [ "HAVE_BUILTIN_PREFETCH=1" ]
+   } else {
+     defines += [ "HAVE_BUILTIN_PREFETCH=0" ]
+   }
+ 
+-  if (current_cpu == "arm64") {
++  if (current_cpu == "arm64" && (!is_msvc || is_clang)) {
+     defines += [ "HAVE_ARM64_CRC32C=1" ]
+   } else {
+     defines += [ "HAVE_ARM64_CRC32C=0" ]
+@@ -85,7 +85,7 @@
+ 
+   configs += [ ":crc32c_config" ]
+   if (current_cpu == "x86" || current_cpu == "x64") {
+-    if (is_win && !is_clang) {
++    if (is_msvc && !is_clang) {
+       cflags = [ "/arch:AVX" ]
+     } else {
+       cflags = [ "-msse4.2" ]
+--- a/third_party/dav1d/BUILD.gn
++++ b/third_party/dav1d/BUILD.gn
+@@ -81,7 +81,7 @@
+     "libdav1d/include/dav1d",
+     platform_config_root,
+   ]
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     include_dirs += [ "libdav1d/include/compat/msvc" ]
+   }
+ }
+@@ -91,7 +91,7 @@
+   "-D_POSIX_C_SOURCE=200112L",
+ ]
+ 
+-if (is_win) {
++if (is_msvc) {
+   if (!is_clang) {
+     dav1d_copts += [ "/wd4028" ]
+   }
+@@ -100,7 +100,7 @@
+   if (is_apple) {
+     dav1d_copts += [ "-D_DARWIN_C_SOURCE" ]
+   }
+-  if (is_linux || is_chromeos || is_android || current_os == "aix") {
++  if (is_linux || is_chromeos || is_android || is_mingw || current_os == "aix") {
+     if (!is_clang) {
+       dav1d_copts += [ "-D_GNU_SOURCE" ]
+     }
+@@ -109,7 +109,7 @@
+ 
+ if (is_clang && (current_cpu == "arm" || current_cpu == "arm64" ||
+                  current_cpu == "arm64e")) {
+-  if (is_win) {
++  if (is_msvc) {
+     dav1d_copts += [ "/clang:-fno-align-functions" ]
+   } else {
+     dav1d_copts += [ "-fno-align-functions" ]
+@@ -239,11 +239,13 @@
+       "libdav1d/src/arm/cpu.h",
+     ]
+ 
+-    # These are not template based so should only be built once.
+-    if (current_cpu == "arm") {
+-      sources += arm32_asm_sources
+-    } else if (current_cpu == "arm64" || current_cpu == "arm64e") {
+-      sources += arm64_asm_sources
++    if (!is_msvc || is_clang) {
++      # These are not template based so should only be built once.
++      if (current_cpu == "arm") {
++        sources += arm32_asm_sources
++      } else if (current_cpu == "arm64" || current_cpu == "arm64e") {
++        sources += arm64_asm_sources
++      }
+     }
+ 
+     configs -= [ "//build/config/compiler:chromium_code" ]
+--- a/third_party/dav1d/config/win/arm64/config.h
++++ b/third_party/dav1d/config/win/arm64/config.h
+@@ -105,6 +105,6 @@
+ 
+ #define __USE_MINGW_ANSI_STDIO 1
+ 
+-#define fseeko _fseeki64
++// #define fseeko _fseeki64
+ 
+-#define ftello _ftelli64
++// #define ftello _ftelli64
+--- a/third_party/dav1d/config/win/x64/config.h
++++ b/third_party/dav1d/config/win/x64/config.h
+@@ -105,6 +105,6 @@
+ 
+ #define __USE_MINGW_ANSI_STDIO 1
+ 
+-#define fseeko _fseeki64
++// #define fseeko _fseeki64
+ 
+-#define ftello _ftelli64
++// #define ftello _ftelli64
+--- a/third_party/dav1d/config/win/x86/config.h
++++ b/third_party/dav1d/config/win/x86/config.h
+@@ -107,6 +107,6 @@
+ 
+ #define __USE_MINGW_ANSI_STDIO 1
+ 
+-#define fseeko _fseeki64
++// #define fseeko _fseeki64
+ 
+-#define ftello _ftelli64
++// #define ftello _ftelli64
+--- a/third_party/dawn/scripts/dawn_features.gni
++++ b/third_party/dawn/scripts/dawn_features.gni
+@@ -73,10 +73,10 @@
+   dawn_complete_static_libs = false
+ 
+   # Enables the compilation of Dawn's D3D11 backend
+-  dawn_enable_d3d11 = is_win
++  dawn_enable_d3d11 = is_win && !is_mingw
+ 
+   # Enables the compilation of Dawn's D3D12 backend
+-  dawn_enable_d3d12 = is_win
++  dawn_enable_d3d12 = is_win && !is_mingw
+ 
+   # Enables the compilation of Dawn's Metal backend
+   dawn_enable_metal = is_mac || is_ios
+--- a/third_party/dawn/src/dawn/common/BUILD.gn
++++ b/third_party/dawn/src/dawn/common/BUILD.gn
+@@ -171,7 +171,7 @@
+       "-Wunused-macros",
+     ]
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [
+         # clang-cl doesn't know -pedantic, pass it explicitly to the clang driver
+         "/clang:-pedantic",
+@@ -184,7 +184,7 @@
+     }
+   }
+ 
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # Dawn extends wgpu enums with internal enums.
+     # MSVC considers these invalid switch values. crbug.com/dawn/397.
+     cflags += [ "/wd4063" ]
+--- a/third_party/dawn/src/dawn/native/BUILD.gn
++++ b/third_party/dawn/src/dawn/native/BUILD.gn
+@@ -455,7 +455,7 @@
+     # So we only link to it in debug build when compiling for UWP.
+     # In win32 we load dxgi.dll using LoadLibrary
+     # so no need for static linking.
+-    libs += [ "dxgi.lib" ]
++    libs += [ "dxgi" ]
+   }
+ 
+   # TODO(dawn:766):
+--- a/third_party/dawn/src/dawn/partition_alloc/BUILD.gn
++++ b/third_party/dawn/src/dawn/partition_alloc/BUILD.gn
+@@ -17,8 +17,8 @@
+ 
+   # PartitionAlloc do not fully support MSVC cl.exe compiler. The condition
+   # is_clang || !is_win is the one used by partition_alloc.
+-  is_clang_or_gcc = is_clang || !is_win
+-  assert(is_clang_or_gcc, "PartitionAlloc is not fully supported on MSVC")
++#  is_clang_or_gcc = is_clang || !is_win || is_mingw
++#  assert(is_clang_or_gcc, "PartitionAlloc is not fully supported on MSVC")
+ 
+   group("partition_alloc") {
+     public_deps = [ "${dawn_partition_alloc_dir}:partition_alloc" ]
+--- a/third_party/dawn/src/dawn/tests/BUILD.gn
++++ b/third_party/dawn/src/dawn/tests/BUILD.gn
+@@ -708,9 +708,9 @@
+ 
+   if (dawn_enable_d3d11 || dawn_enable_d3d12) {
+     libs += [
+-      "d3d11.lib",
++      "d3d11",
+       "d3d12.lib",
+-      "dxgi.lib",
++      "dxgi",
+     ]
+ 
+     sources += [ "end2end/VideoViewsTests_win.cpp" ]
+--- a/third_party/dawn/src/tint/BUILD.gn
++++ b/third_party/dawn/src/tint/BUILD.gn
+@@ -55,7 +55,7 @@
+   # Some versions of MSVC ignores the [[noreturn]] on ~InternalCompilerError(),
+   # triggering a warning if it is the last statement on a function that has a
+   # return value.
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     cflags = [ "/wd4715" ]
+   }
+ }
+@@ -151,7 +151,7 @@
+     "${tint_root_dir}/include/",
+   ]
+ 
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # MSVC needs a flag to enable a standard-compliant preprocessor.
+     cflags = [ "/Zc:preprocessor" ]
+   }
+--- a/third_party/devtools-frontend/src/scripts/build/ninja/copy-file.js
++++ b/third_party/devtools-frontend/src/scripts/build/ninja/copy-file.js
+@@ -7,8 +7,8 @@
+ const {writeIfChanged} = require('./write-if-changed.js');
+ const [, , src, dest] = process.argv;
+ 
+-const srcPath = path.join(process.cwd(), src);
+-const destPath = path.join(process.cwd(), dest);
++const srcPath = path.isAbsolute(src) ? src : path.join(process.cwd(), src);
++const destPath = path.isAbsolute(dest) ? dest : path.join(process.cwd(), dest);
+ 
+ // If there's a file there from a previous build, unlink it first. This
+ // is because the file in that location might be a hardlinked file, and
+--- a/third_party/devtools-frontend/src/scripts/build/ninja/generate-tsconfig.js
++++ b/third_party/devtools-frontend/src/scripts/build/ninja/generate-tsconfig.js
+@@ -6,8 +6,11 @@
+ 
+ const [, , tsconfigLocation, originalFileLocation, ...dependencies] = process.argv;
+ 
++const originalPath = path.isAbsolute(originalFileLocation) || /^[A-Za-z]:[\\/]/.test(originalFileLocation) ?
++    originalFileLocation :
++    path.join(process.cwd(), originalFileLocation);
+ const originalFrontendMappedLocation =
+-    path.relative(path.dirname(tsconfigLocation), path.join(process.cwd(), originalFileLocation));
++    path.relative(path.dirname(tsconfigLocation), originalPath);
+ 
+ const generatedTSConfig = {
+   compilerOptions: {
+--- a/third_party/farmhash/src/src/farmhash.cc
++++ b/third_party/farmhash/src/src/farmhash.cc
+@@ -114,7 +114,7 @@
+ 
+ #if defined(FARMHASH_UNKNOWN_ENDIAN) || !defined(bswap_64)
+ 
+-#ifdef _MSC_VER
++#if defined(_MSC_VER) || defined(__MINGW32__)
+ 
+ #undef bswap_32
+ #undef bswap_64
+--- a/third_party/farmhash/src/src/farmhash.h
++++ b/third_party/farmhash/src/src/farmhash.h
+@@ -305,6 +305,8 @@
+   #if !defined(FARMHASH_BIG_ENDIAN)
+     #define FARMHASH_BIG_ENDIAN
+   #endif
++#elif defined(_WIN32)
++  // Windows is little-endian; mingw-w64 has no <endian.h>.
+ #elif defined(__linux__) || defined(__CYGWIN__) || defined( __GNUC__ ) || defined( __GNU_LIBRARY__ )
+   #include <endian.h> // libc6-dev, GLIBC
+   #if BYTE_ORDER == BIG_ENDIAN
+--- a/third_party/ffmpeg/BUILD.gn
++++ b/third_party/ffmpeg/BUILD.gn
+@@ -89,7 +89,7 @@
+   ]
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   # Stub generator script and signatures of all functions used by Chrome.
+   generate_stubs_script = "//tools/generate_stubs/generate_stubs.py"
+ 
+@@ -123,6 +123,7 @@
+ 
+       # ffmpeg uses its own deprecated functions.
+       "-Wno-deprecated-declarations",
++      "-Wno-deprecated-pragma",
+ 
+       # ffmpeg doesn't care about pointer constness.
+       "-Wno-incompatible-pointer-types",
+@@ -145,6 +146,7 @@
+ 
+       # ffmpeg has a lot of unused variables.
+       "-Wno-unused-variable",
++      "-Wno-unused-but-set-variable",
+ 
+       # This fires on `av_assert0(!"valid element size")` in utils.c
+       "-Wno-string-conversion",
+@@ -196,7 +198,15 @@
+ 
+ buildflag_header("ffmpeg_features") {
+   header = "ffmpeg_features.h"
+-  flags = [ "USE_SYSTEM_FFMPEG=false" ]
++  if (use_system_ffmpeg) {
++    flags = [
++      "USE_SYSTEM_FFMPEG=true",
++    ]
++  } else {
++    flags = [
++      "USE_SYSTEM_FFMPEG=false",
++    ]
++  }
+ }
+ 
+ if (is_component_ffmpeg) {
+@@ -375,7 +385,21 @@
+     if (is_ios) {
+       libs -= [ "rt" ]
+     }
+-  } else if (is_win) {
++  } else if (is_mingw) {
++    configs -= [ "//build/config/win:lean_and_mean" ]
++
++    defines += [
++      "_ISOC99_SOURCE",
++      "_LARGEFILE_SOURCE",
++      "HAVE_AV_CONFIG_H",
++    ]
++
++    cflags += [
++      "-fno-math-errno",
++      "-fno-signed-zeros",
++      "-fno-tree-vectorize",
++    ]
++  } else if (is_msvc) {
+     defines += [
+       "_ISOC99_SOURCE",
+       "_LARGEFILE_SOURCE",
+@@ -427,6 +451,48 @@
+   }
+ }
+ 
++if (use_system_ffmpeg) {
++  import("//build/config/linux/pkg_config.gni")
++  import("//build/shim_headers.gni")
++
++  pkg_config("system_ffmpeg") {
++    packages = [
++      "libavcodec",
++      "libavformat",
++      "libavutil",
++    ]
++  }
++
++  shim_headers("libavcodec_shim") {
++    root_path = "libavcodec"
++    prefix = "libavcodec/"
++    headers = [
++      "avcodec.h",
++    ]
++  }
++
++  shim_headers("libavformat_shim") {
++    root_path = "libavformat"
++    prefix = "libavformat/"
++    headers = [
++      "avformat.h",
++      "avio.h",
++     ]
++  }
++
++  shim_headers("libavutil_shim") {
++    root_path = "libavutil"
++    prefix = "libavutil/"
++    headers = [
++      "avutil.h",
++      "imgutils.h",
++      "log.h",
++      "mathematics.h",
++      "opt.h",
++    ]
++  }
++}
++
+ if (is_component_ffmpeg) {
+   shared_library("ffmpeg") {
+     if (is_android) {
+@@ -453,7 +519,7 @@
+ 
+     if (!is_component_build) {
+       if (is_mac) {
+-        ldflags += [ "-Wl,-install_name,@loader_path/libffmpeg.dylib" ]
++        ldflags += [ "-Wl,-install_name,@rpath/libffmpeg.dylib" ]
+       } else if (is_linux) {
+         all_dependent_configs =
+             [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
+@@ -462,7 +528,12 @@
+   }
+ } else {
+   source_set("ffmpeg") {
+-    public_configs = [ ":ffmpeg_dependent_config" ]
+-    deps = [ ":ffmpeg_internal" ]
++    if (use_system_ffmpeg) {
++      public_configs = [ ":system_ffmpeg" ]
++      deps = [ ":libavcodec_shim", ":libavformat_shim", ":libavutil_shim" ]
++    } else {
++      public_configs = [ ":ffmpeg_dependent_config" ]
++      deps = [ ":ffmpeg_internal" ]
++    }
+   }
+ }
+--- a/third_party/ffmpeg/ffmpeg_options.gni
++++ b/third_party/ffmpeg/ffmpeg_options.gni
+@@ -39,7 +39,9 @@
+   # clang's -frewrite-includes flag which is broken with #include_next
+   # directives as used in chromium's clang stdatomic.h.
+   # Some background: https://bugs.llvm.org/show_bug.cgi?id=26828
+-  ffmpeg_use_unsafe_atomics = false
++
++  use_system_ffmpeg = false
++  ffmpeg_use_unsafe_atomics = is_win && !is_clang
+ }
+ 
+ # We no longer have a separate ChromeOS configuration, but don't break existing
+--- a/third_party/ffmpeg/libavutil/internal.h
++++ b/third_party/ffmpeg/libavutil/internal.h
+@@ -123,7 +123,7 @@
+                            const char *msg, ...) av_printf_format(2, 3);
+ #endif
+ 
+-#if HAVE_LIBC_MSVCRT
++#if defined(_MSC_VER) && HAVE_LIBC_MSVCRT
+ #include <crtversion.h>
+ #if defined(_VC_CRT_MAJOR_VERSION) && _VC_CRT_MAJOR_VERSION < 14
+ #pragma comment(linker, "/include:" EXTERN_PREFIX "avpriv_strtod")
+--- a/third_party/flac/BUILD.gn
++++ b/third_party/flac/BUILD.gn
+@@ -2,8 +2,14 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
++declare_args() {
++  use_system_flac = false
++}
++
+ config("flac_config") {
+   defines = [ "FLAC__NO_DLL" ]
+ }
+@@ -26,7 +32,7 @@
+   }
+ }
+ 
+-source_set("flac") {
++source_set("bundled_flac") {
+   sources = [
+     "include/FLAC/all.h",
+     "include/FLAC/assert.h",
+@@ -131,10 +137,17 @@
+ 
+     # win_utf8_io.c defines this itself.
+     configs -= [ "//build/config/win:lean_and_mean" ]
+-    cflags = [
+-      "/wd4334",  # 32-bit shift converted to 64 bits.
+-      "/wd4267",  # Converting from size_t to unsigned on 64-bit.
+-    ]
++    if (is_mingw) {
++      defines += [
++        "HAVE_FSEEKO",
++        "HAVE_INTTYPES_H",
++      ]
++    } else {
++      cflags = [
++        "/wd4334",  # 32-bit shift converted to 64 bits.
++        "/wd4267",  # Converting from size_t to unsigned on 64-bit.
++      ]
++    }
+   } else {
+     defines += [ "HAVE_INTTYPES_H" ]
+   }
+@@ -146,3 +159,33 @@
+     ]
+   }
+ }
++
++if (use_system_flac) {
++  pkg_config("system_flac") {
++    packages = [ "flac" ]
++  }
++}
++
++shim_headers("flac_shim") {
++  root_path = "include"
++  headers = [
++    "FLAC/all.h",
++    "FLAC/assert.h",
++    "FLAC/callback.h",
++    "FLAC/export.h",
++    "FLAC/format.h",
++    "FLAC/metadata.h",
++    "FLAC/ordinals.h",
++    "FLAC/stream_decoder.h",
++    "FLAC/stream_encoder.h",
++  ]
++}
++
++group("flac") {
++  if (use_system_flac) {
++    deps = [ ":flac_shim" ]
++    public_configs = [ ":system_flac" ]
++  } else {
++    public_deps = [ ":bundled_flac" ]
++  }
++}
+--- a/third_party/flatbuffers/BUILD.gn
++++ b/third_party/flatbuffers/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//testing/test.gni")
++import("//build/config/qtwebengine_private_paths.gni")
+ import("//third_party/flatbuffers/flatbuffer.gni")
+ 
+ config("flatbuffers_config") {
+@@ -133,12 +134,19 @@
+   deps = [ ":flatbuffers" ]
+ }
+ 
+-executable("flatc") {
+-  sources = [ "src/src/flatc_main.cpp" ]
+-  deps = [
+-    ":compiler_files",
+-    ":flatbuffers",
+-  ]
++if (qtwebengine_private_tool_dir != "") {
++  copy("flatc") {
++    sources = [ qtwebengine_private_tool_dir + "/../../../bin/flatc.exe" ]
++    outputs = [ "$root_out_dir/flatc.exe" ]
++  }
++} else {
++  executable("flatc") {
++    sources = [ "src/src/flatc_main.cpp" ]
++    deps = [
++      ":compiler_files",
++      ":flatbuffers",
++    ]
++  }
+ }
+ 
+ # The following is just for testing.
+--- a/third_party/freetype/BUILD.gn
++++ b/third_party/freetype/BUILD.gn
+@@ -7,6 +7,26 @@
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//third_party/harfbuzz-ng/harfbuzz.gni")
+ 
++
++if (use_system_freetype) {
++  assert(!is_chromeos)
++
++  # Only provided for distributions which prefer to keep linking to FreeType on
++  # the system, use with caution,for details see build/config/freetype/BUILD.gn.
++  import("//build/config/linux/pkg_config.gni")
++  pkg_config("freetype_from_pkgconfig") {
++    visibility = [
++      "//build/config/freetype:freetype",
++      "//third_party:freetype_harfbuzz",
++      "//third_party/harfbuzz-ng:harfbuzz-ng",
++      "//third_party/harfbuzz-ng:harfbuzz_source",
++    ]
++    packages = [ "freetype2" ]
++  }
++} else if (use_qt_freetype) {
++  # see root BUILD.gn
++} else {
++
+ assert(!use_system_freetype, "Not used when using system freetype.")
+ 
+ config("freetype_component_config") {
+@@ -154,6 +174,8 @@
+ 
+   if (use_system_harfbuzz) {
+     configs += [ "//third_party/harfbuzz-ng:harfbuzz_from_pkgconfig" ]
++  } else if (use_qt_harfbuzz) {
++    configs += [ qt_harfbuzz_config ]
+   } else {
+     configs += [ "//third_party/harfbuzz-ng:harfbuzz_config" ]
+   }
+@@ -169,3 +191,4 @@
+     "//third_party/zlib",
+   ]
+ }
++}
+--- a/third_party/googletest/BUILD.gn
++++ b/third_party/googletest/BUILD.gn
+@@ -36,7 +36,7 @@
+     "src/googletest/include",
+   ]
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     cflags = [ "/wd4800" ]  # Unused variable warning.
+   }
+ 
+--- a/third_party/harfbuzz-ng/BUILD.gn
++++ b/third_party/harfbuzz-ng/BUILD.gn
+@@ -5,6 +5,7 @@
+ import("//build/config/buildflags_paint_preview.gni")
+ import("//build/config/chrome_build.gni")
+ import("//build/config/features.gni")
++import("//build/config/freetype/freetype.gni")
+ import("//build/config/ui.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//third_party/harfbuzz-ng/harfbuzz.gni")
+@@ -15,6 +16,7 @@
+     visibility = [
+       "//third_party/freetype",
+       "//third_party/harfbuzz-ng",
++      "//third_party:freetype_harfbuzz",
+     ]
+     packages = [
+       "harfbuzz",
+@@ -25,15 +27,72 @@
+   component("harfbuzz-ng") {
+     public_configs = [ ":harfbuzz_from_pkgconfig" ]
+   }
++} else if (use_qt_harfbuzz) {
++  # see root BUILD.gn
++  component("harfbuzz-ng") {
++  }
+ } else {
++
++  if (enable_rust && !is_qtwebengine) {
++  import("//build/rust/rust_bindgen_generator.gni")
++  import("//build/rust/rust_static_library.gni")
++
++  rust_bindgen_generator("hb_rs_generator") {
++    header = "src/src/hb.h"
++    output_name = "hb"
++    bindgen_flags = [
++      "allowlist-function=hb_.*",
++      "allowlist-type=hb_.*",
++      "no-copy=hb_.*",
++      "no-doc-comments",
++    ]
++    configs = [ ":harfbuzz_config" ]
++  }
++
++  rust_static_library("harfbuzz_rust") {
++    crate_name = "harfbuzz_rust"
++    crate_root = "src/src/rust/lib.rs"
++    sources = [
++      "src/src/rust/font.rs",
++      "src/src/rust/hb.rs",
++      "src/src/rust/lib.rs",
++      "src/src/rust/shape.rs",
++    ]
++    allow_unsafe = true
++    no_allocator_crate = true
++    edition = "2021"
++    features = [
++      "font",
++      "shape",
++    ]
++    bindgen_deps = [ ":hb_rs_generator" ]
++    deps = [
++      "//third_party/rust/font_types/v0_11:lib",
++      "//third_party/rust/harfrust/v0_8:lib",
++      "//third_party/rust/read_fonts/v0_39:lib",
++      "//third_party/rust/skrifa/v0_42:lib",
++    ]
++  }
++  } # if (enable_rust && !is_qtwebengine)
++
+   config("harfbuzz_config") {
+-    include_dirs = [ "src/src" ]
++    include_dirs = [
++      "src/src",
++      ".",
++    ]
+   }
+ 
+   config("harfbuzz_warnings") {
+-    if (is_win) {
++    cflags = []
++
++    if (is_win && !is_mingw) {
+       # Result of 32-bit shift implicitly converted to 64 bits.
+-      cflags = [ "/wd4334" ]
++      cflags += [ "/wd4334" ]
++    } else {
++      # TODO(crbug.com/483020951): Replace this with `-Wno-array-bounds-member` if
++      # that gets implemented. Then patch harfbuzz and remove this completely.
++      # Upstream issue: https://github.com/harfbuzz/harfbuzz/issues/5738
++      cflags += [ "-Wno-array-bounds" ]
+     }
+   }
+ 
+@@ -99,12 +158,14 @@
+       "src/src/hb-aat-map.hh",
+       "src/src/hb-aat.h",
+       "src/src/hb-algs.hh",
++      "src/src/hb-alloc-pool.hh",
+       "src/src/hb-array.hh",
+       "src/src/hb-atomic.hh",
+       "src/src/hb-bimap.hh",
+       "src/src/hb-bit-page.hh",
+       "src/src/hb-bit-set-invertible.hh",
+       "src/src/hb-bit-set.hh",
++      "src/src/hb-bit-vector.hh",
+       "src/src/hb-blob.cc",
+       "src/src/hb-blob.hh",
+       "src/src/hb-buffer-deserialize-json.hh",
+@@ -133,9 +194,12 @@
+       "src/src/hb-face.hh",
+       "src/src/hb-font.cc",
+       "src/src/hb-font.hh",
++      "src/src/hb-fontations.h",
++      "src/src/hb-free-pool.hh",
+       "src/src/hb-geometry.hh",
+       "src/src/hb-icu.cc",
+       "src/src/hb-iter.hh",
++      "src/src/hb-kbts.cc",
+       "src/src/hb-kern.hh",
+       "src/src/hb-limits.hh",
+       "src/src/hb-machinery.hh",
+@@ -249,12 +313,10 @@
+       "src/src/hb-ot-var-varc-table.hh",
+       "src/src/hb-ot-var.cc",
+       "src/src/hb-ot-vorg-table.hh",
+-      "src/src/hb-paint-extents.cc",
+-      "src/src/hb-paint-extents.hh",
+-      "src/src/hb-pool.hh",
+       "src/src/hb-priority-queue.hh",
+       "src/src/hb-repacker.hh",
+       "src/src/hb-sanitize.hh",
++      "src/src/hb-script-list.h",
+       "src/src/hb-serialize.hh",
+       "src/src/hb-set-digest.hh",
+       "src/src/hb-set.cc",
+@@ -279,9 +341,19 @@
+       "src/src/hb-subset-instancer-iup.hh",
+       "src/src/hb-subset-instancer-solver.cc",
+       "src/src/hb-subset-instancer-solver.hh",
++      "src/src/hb-subset-plan-layout.cc",
+       "src/src/hb-subset-plan-member-list.hh",
++      "src/src/hb-subset-plan-var.cc",
+       "src/src/hb-subset-plan.cc",
+       "src/src/hb-subset-plan.hh",
++      "src/src/hb-subset-serialize.cc",
++      "src/src/hb-subset-serialize.h",
++      "src/src/hb-subset-table-cff.cc",
++      "src/src/hb-subset-table-color.cc",
++      "src/src/hb-subset-table-layout.cc",
++      "src/src/hb-subset-table-other.cc",
++      "src/src/hb-subset-table-var.cc",
++      "src/src/hb-subset-table.hh",
+       "src/src/hb-subset.cc",
+       "src/src/hb-subset.hh",
+       "src/src/hb-ucd-table.hh",
+@@ -294,6 +366,10 @@
+       "src/src/hb.hh",
+     ]
+ 
++    if (enable_rust && !is_qtwebengine) {
++      sources += [ "hb-harfrust.cc" ]
++    }
++
+     # The following sources are explictly not used.
+     # They are referenced to aid in detecting previously uncategorized files.
+     unused_sources = [
+@@ -301,10 +377,19 @@
+       "src/src/hb-cairo-utils.hh",
+       "src/src/hb-cairo.cc",
+       "src/src/hb-cairo.h",
++      "src/src/hb-cff-specializer.hh",
++      "src/src/hb-cff-width-optimizer.hh",
++      "src/src/hb-coretext-font.cc",
++      "src/src/hb-coretext-shape.cc",
+       "src/src/hb-coretext.cc",
+       "src/src/hb-coretext.h",
++      "src/src/hb-coretext.hh",
++      "src/src/hb-decycler.hh",
++      "src/src/hb-directwrite-font.cc",
++      "src/src/hb-directwrite-shape.cc",
+       "src/src/hb-directwrite.cc",
+       "src/src/hb-directwrite.h",
++      "src/src/hb-directwrite.hh",
+       "src/src/hb-fallback-shape.cc",
+       "src/src/hb-ft-colr.hh",
+       "src/src/hb-ft.cc",
+@@ -314,17 +399,65 @@
+       "src/src/hb-gobject-structs.cc",
+       "src/src/hb-gobject-structs.h",
+       "src/src/hb-gobject.h",
++      "src/src/hb-gpu-cu2qu.hh",
++      "src/src/hb-gpu-draw-fragment-glsl.hh",
++      "src/src/hb-gpu-draw-fragment-hlsl.hh",
++      "src/src/hb-gpu-draw-fragment-msl.hh",
++      "src/src/hb-gpu-draw-fragment-wgsl.hh",
++      "src/src/hb-gpu-draw.cc",
++      "src/src/hb-gpu-draw.hh",
++      "src/src/hb-gpu-fragment-glsl.hh",
++      "src/src/hb-gpu-fragment-hlsl.hh",
++      "src/src/hb-gpu-fragment-msl.hh",
++      "src/src/hb-gpu-fragment-wgsl.hh",
++      "src/src/hb-gpu-paint-fragment-glsl.hh",
++      "src/src/hb-gpu-paint-fragment-hlsl.hh",
++      "src/src/hb-gpu-paint-fragment-msl.hh",
++      "src/src/hb-gpu-paint-fragment-wgsl.hh",
++      "src/src/hb-gpu-paint.cc",
++      "src/src/hb-gpu-paint.hh",
++      "src/src/hb-gpu-vertex-glsl.hh",
++      "src/src/hb-gpu-vertex-hlsl.hh",
++      "src/src/hb-gpu-vertex-msl.hh",
++      "src/src/hb-gpu-vertex-wgsl.hh",
++      "src/src/hb-gpu.cc",
++      "src/src/hb-gpu.h",
+       "src/src/hb-graphite2.cc",
+       "src/src/hb-graphite2.h",
+       "src/src/hb-outline.cc",
+       "src/src/hb-outline.hh",
++      "src/src/hb-paint-bounded.cc",
++      "src/src/hb-paint-bounded.hh",
++      "src/src/hb-paint-extents.cc",
++      "src/src/hb-paint-extents.hh",
+       "src/src/hb-paint.cc",
+       "src/src/hb-paint.h",
+       "src/src/hb-paint.hh",
++      "src/src/hb-raster-draw.cc",
++      "src/src/hb-raster-image.cc",
++      "src/src/hb-raster-image.hh",
++      "src/src/hb-raster-paint.cc",
++      "src/src/hb-raster-paint.hh",
++      "src/src/hb-raster.cc",
++      "src/src/hb-raster.h",
++      "src/src/hb-raster.hh",
+       "src/src/hb-style.cc",
+       "src/src/hb-style.h",
++      "src/src/hb-subset-cff2-to-cff1.cc",
++      "src/src/hb-subset-cff2-to-cff1.hh",
+       "src/src/hb-uniscribe.cc",
+       "src/src/hb-uniscribe.h",
++      "src/src/hb-vector-buf.hh",
++      "src/src/hb-vector-draw.cc",
++      "src/src/hb-vector-draw.hh",
++      "src/src/hb-vector-internal.hh",
++      "src/src/hb-vector-paint-pdf.cc",
++      "src/src/hb-vector-paint-svg.cc",
++      "src/src/hb-vector-paint.cc",
++      "src/src/hb-vector-paint.hh",
++      "src/src/hb-vector-path.cc",
++      "src/src/hb-vector-path.hh",
++      "src/src/hb-vector.cc",
+       "src/src/hb-wasm-api-blob.hh",
+       "src/src/hb-wasm-api-buffer.hh",
+       "src/src/hb-wasm-api-common.hh",
+@@ -336,6 +469,8 @@
+       "src/src/hb-wasm-api.h",
+       "src/src/hb-wasm-api.hh",
+       "src/src/hb-wasm-shape.cc",
++      "src/src/hb-zlib.cc",
++      "src/src/hb-zlib.hh",
+     ]
+     assert(unused_sources != [])
+ 
+@@ -346,16 +481,18 @@
+       "HB_NO_MMAP",
+       "HB_NO_RESOURCE_FORK",
+ 
+-      # Use assignment to empty value to work around a build failure.
++     # Use assignment to empty value to work around a build failure.
+       "HB_NO_PAINT=",
+ 
+       # Size reductions by disabling parts that we do not currently require:
+ 
+-      # SkPDF needs subsetting but does not require subsetting of layout or CFF tables.
++      # SkPDF needs subsetting but does not require subsetting of layout or CFF
++      # tables.
+       "HB_NO_SUBSET_LAYOUT",
+       "HB_NO_SUBSET_CFF",
+ 
+-      # Fallback shaper not required, we only use the HarfBuzz internal OT shaper.
++      # Fallback shaper not required, we only use the HarfBuzz internal OT
++      # shaper.
+       "HB_NO_FALLBACK_SHAPE",
+ 
+       # Tells HarfBuzz to use ICU instead of the own mini UCDN implementation
+@@ -372,14 +509,15 @@
+       # Buffer verification not used in production build.
+       "HB_NO_BUFFER_VERIFY",
+ 
+-      # We're not using HarfBuzz' drawing functions or debug tools in this build.
++      # We're not using HarfBuzz' drawing functions or debug tools in this
++      # build.
+       "HB_NO_DRAW",
+ 
+       # Don't ship experimental extensions.
+       "HB_NO_BORING_EXPANSION",
+ 
+-      # Don't ship AVAR2 yet.
+-      "HB_NO_AVAR2",
++      # Don't ship VARC yet.
++      "HB_NO_VAR_COMPOSITES",
+ 
+       # Letting HarfBuzz enable warnings through pragmas can block compiler
+       # upgrades in situations where say a ToT compiler build adds a new
+@@ -392,6 +530,13 @@
+       "HB_NO_PRAGMA_GCC_DIAGNOSTIC_WARNING",
+     ]
+ 
++    if (enable_rust && !is_qtwebengine) {
++       defines += [
++          "HAVE_FONTATIONS",
++          "HAVE_HARFRUST",
++      ]
++    }
++
+     if (!is_win && !is_mac) {
+       # Needed for HarfBuzz mutex implementation, see hb-mutex.hh
+       defines += [ "HAVE_PTHREAD" ]
+@@ -412,6 +557,13 @@
+       }
+     }
+ 
++    if (use_system_freetype) {
++      configs += [ "//third_party/freetype:freetype_from_pkgconfig" ]
++    } else if (use_qt_freetype) {
++      configs += [ qt_freetype_config ]
++    } else {
++      configs += [ "//third_party/freetype:freetype_component_config" ]
++    }
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [
+       "//build/config/compiler:no_chromium_code",
+@@ -429,8 +581,15 @@
+ 
+     public_configs = [ ":harfbuzz_config" ]
+ 
+-    deps = [ "//third_party/icu:icuuc" ]
+-
++    deps = [
++      "//third_party/icu:icuuc",
++    ]
++    if (enable_rust && !is_qtwebengine) {
++      deps += [
++        ":harfbuzz_rust",
++        "//third_party/rust/harfrust/v0_8:lib",
++      ]
++    }
+     if (use_glib) {
+       configs += [ "//build/config/linux:glib" ]
+       public += [ "src/src/hb-glib.h" ]
+--- a/third_party/hunspell/BUILD.gn
++++ b/third_party/hunspell/BUILD.gn
+@@ -77,7 +77,7 @@
+ 
+   cflags = []
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [
+       # TODO(jschuh): http://crbug.com/167187 size_t -> int
+       "/wd4267",
+--- a/third_party/icu/BUILD.gn
++++ b/third_party/icu/BUILD.gn
+@@ -4,8 +4,15 @@
+ 
+ import("//build/config/features.gni")
+ import("//build/config/host_byteorder.gni")
+-import("config.gni")
+-import("sources.gni")
++
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
++import("//third_party/icu/config.gni")
++import("//third_party/icu/sources.gni")
++
++declare_args() {
++  use_system_icu = false
++}
+ 
+ if (is_android) {
+   import("//build/config/android/rules.gni")
+@@ -35,7 +42,7 @@
+ }
+ 
+ # Shared config used by ICU and all dependents.
+-config("icu_config") {
++config("bundled_icu_config") {
+   defines = [
+     # Tell ICU to not insert |using namespace icu;| into its headers,
+     # so that chrome's source explicitly has to use |icu::|.
+@@ -89,7 +96,7 @@
+     "U_CHARSET_IS_UTF8=1",
+   ]
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Disable some compiler warnings.
+     cflags += [
+       "/wd4005",  # Macro redefinition.
+@@ -137,6 +144,11 @@
+       "-Wno-deprecated-declarations",
+     ]
+   }
++  if (is_mingw && !is_clang) {
++    cflags += [
++        "-fext-numeric-literals",
++    ]
++  }
+   if (icu_is_in_fuchsia) {
+     cflags += [
+       # Disable spurious thread safety errors in umutex.cpp
+@@ -289,7 +301,7 @@
+ }
+ 
+ template("generate_icui18n") {
+-  generate_icu_component(target_name) {
++  generate_icu_component("bundled_" + target_name) {
+     assert(defined(invoker.icuuc_deps), "Need the 'icuuc_deps' parameter.")
+     icuuc_deps = invoker.icuuc_deps
+ 
+@@ -326,7 +338,7 @@
+       extra_configs += icu_fuchsia_remove_configs
+       extra_configs -= icu_fuchsia_remove_configs
+   }
+-  icuuc_deps = [ ":icuuc_private" ]
++  icuuc_deps = [ ":bundled_icuuc_private" ]
+ }
+ 
+ generate_icui18n("icui18n_hidden_visibility") {
+@@ -337,14 +349,14 @@
+       extra_configs += icu_fuchsia_remove_configs
+       extra_configs -= icu_fuchsia_remove_configs
+   }
+-  icuuc_deps = [ ":icuuc_private_hidden_visibility" ]
++  icuuc_deps = [ ":bundled_icuuc_private_hidden_visibility" ]
+   if (is_fuchsia && !icu_is_in_fuchsia) {
+     fuchsia_output_name_postfix = "_hidden_visibility"
+   }
+ }
+ 
+ template("generate_icuuc") {
+-  generate_icu_component(target_name) {
++  generate_icu_component("bundled_" + target_name) {
+     fuchsia_output_name_postfix = ""
+     if (defined(invoker.fuchsia_output_name_postfix)) {
+       fuchsia_output_name_postfix = invoker.fuchsia_output_name_postfix
+@@ -376,12 +388,12 @@
+   }
+ }
+ 
+-group("icuuc") {
+-  public_deps = [ ":icuuc_private" ]
++group("bundled_icuuc") {
++  public_deps = [ ":bundled_icuuc_private" ]
+ }
+ 
+-group("icuuc_hidden_visibility") {
+-  public_deps = [ ":icuuc_private_hidden_visibility" ]
++group("bundled_icuuc_hidden_visibility") {
++  public_deps = [ ":bundled_icuuc_private_hidden_visibility" ]
+ }
+ 
+ source_set("icuuc_public") {
+@@ -398,8 +410,8 @@
+   }
+   output_name = "icuuc"
+   visibility = [
+-    ":icui18n",
+-    ":icuuc",
++    ":bundled_icui18n",
++    ":bundled_icuuc",
+   ]
+ }
+ 
+@@ -413,8 +425,8 @@
+   }
+   output_name = "icuuc_hidden_visibility"
+   visibility = [
+-    ":icui18n_hidden_visibility",
+-    ":icuuc_hidden_visibility",
++    ":bundled_icui18n_hidden_visibility",
++    ":bundled_icuuc_hidden_visibility",
+   ]
+   if (is_fuchsia && !icu_is_in_fuchsia) {
+     fuchsia_output_name_postfix = "_hidden_visibility"
+@@ -561,3 +573,268 @@
+     }
+   }
+ }
++
++config("system_icu_config") {
++  defines = [
++    "USING_SYSTEM_ICU=1",
++    "ICU_UTIL_DATA_IMPL=ICU_UTIL_DATA_STATIC",
++  ]
++}
++
++if (use_system_icu) {
++  pkg_config("system_icui18n") {
++    packages = [ "icu-i18n" ]
++  }
++
++  pkg_config("system_icuuc") {
++    packages = [ "icu-uc" ]
++  }
++}
++
++shim_headers("icui18n_shim") {
++  root_path = "source/i18n/unicode"
++  prefix = "unicode/"
++  headers = [
++    # This list can easily be updated using the command below:
++    # find third_party/icu/source/i18n/unicode -iname '*.h' -printf '%f\n' | sort -Vu | sed -e 's/.*/"&",/'
++    "alphaindex.h",
++    "basictz.h",
++    "calendar.h",
++    "choicfmt.h",
++    "coleitr.h",
++    "coll.h",
++    "compactdecimalformat.h",
++    "curramt.h",
++    "currpinf.h",
++    "currunit.h",
++    "datefmt.h",
++    "dcfmtsym.h",
++    "decimfmt.h",
++    "dtfmtsym.h",
++    "dtitvfmt.h",
++    "dtitvinf.h",
++    "dtptngen.h",
++    "dtrule.h",
++    "fieldpos.h",
++    "fmtable.h",
++    "format.h",
++    "formattedvalue.h",
++    "fpositer.h",
++    "gender.h",
++    "gregocal.h",
++    "listformatter.h",
++    "measfmt.h",
++    "measunit.h",
++    "measure.h",
++    "msgfmt.h",
++    "nounit.h",
++    "numberformatter.h",
++    "numberrangeformatter.h",
++    "numfmt.h",
++    "numsys.h",
++    "plurfmt.h",
++    "plurrule.h",
++    "rbnf.h",
++    "rbtz.h",
++    "regex.h",
++    "region.h",
++    "reldatefmt.h",
++    "scientificnumberformatter.h",
++    "search.h",
++    "selfmt.h",
++    "simpletz.h",
++    "smpdtfmt.h",
++    "sortkey.h",
++    "stsearch.h",
++    "tblcoll.h",
++    "timezone.h",
++    "tmunit.h",
++    "tmutamt.h",
++    "tmutfmt.h",
++    "translit.h",
++    "tzfmt.h",
++    "tznames.h",
++    "tzrule.h",
++    "tztrans.h",
++    "ucal.h",
++    "ucol.h",
++    "ucoleitr.h",
++    "ucsdet.h",
++    "udat.h",
++    "udateintervalformat.h",
++    "udatpg.h",
++    "ufieldpositer.h",
++    "uformattable.h",
++    "uformattedvalue.h",
++    "ugender.h",
++    "ulistformatter.h",
++    "ulocdata.h",
++    "umsg.h",
++    "unirepl.h",
++    "unum.h",
++    "unumberformatter.h",
++    "unumberrangeformatter.h",
++    "unumsys.h",
++    "upluralrules.h",
++    "uregex.h",
++    "uregion.h",
++    "ureldatefmt.h",
++    "usearch.h",
++    "uspoof.h",
++    "utmscale.h",
++    "utrans.h",
++    "vtzone.h",
++  ]
++}
++
++shim_headers("icuuc_shim") {
++  root_path = "source/common/unicode"
++  prefix = "unicode/"
++  headers = [
++    # This list can easily be updated using the command below:
++    # find third_party/icu/source/common/unicode -iname '*.h' -printf '%f\n' | sort -Vu | sed -e 's/.*/"&",/'
++    "appendable.h",
++    "brkiter.h",
++    "bytestream.h",
++    "bytestrie.h",
++    "bytestriebuilder.h",
++    "caniter.h",
++    "casemap.h",
++    "char16ptr.h",
++    "chariter.h",
++    "dbbi.h",
++    "docmain.h",
++    "dtintrv.h",
++    "edits.h",
++    "enumset.h",
++    "errorcode.h",
++    "filteredbrk.h",
++    "icudataver.h",
++    "icuplug.h",
++    "idna.h",
++    "localebuilder.h",
++    "localematcher.h",
++    "localpointer.h",
++    "locdspnm.h",
++    "locid.h",
++    "messagepattern.h",
++    "normalizer2.h",
++    "normlzr.h",
++    "parseerr.h",
++    "parsepos.h",
++    "platform.h",
++    "ptypes.h",
++    "putil.h",
++    "rbbi.h",
++    "rep.h",
++    "resbund.h",
++    "schriter.h",
++    "simpleformatter.h",
++    "std_string.h",
++    "strenum.h",
++    "stringoptions.h",
++    "stringpiece.h",
++    "stringtriebuilder.h",
++    "symtable.h",
++    "ubidi.h",
++    "ubiditransform.h",
++    "ubrk.h",
++    "ucasemap.h",
++    "ucat.h",
++    "uchar.h",
++    "ucharstrie.h",
++    "ucharstriebuilder.h",
++    "uchriter.h",
++    "uclean.h",
++    "ucnv.h",
++    "ucnvsel.h",
++    "ucnv_cb.h",
++    "ucnv_err.h",
++    "uconfig.h",
++    "ucpmap.h",
++    "ucptrie.h",
++    "ucurr.h",
++    "udata.h",
++    "udisplaycontext.h",
++    "uenum.h",
++    "uidna.h",
++    "uiter.h",
++    "uldnames.h",
++    "uloc.h",
++    "umachine.h",
++    "umisc.h",
++    "umutablecptrie.h",
++    "unifilt.h",
++    "unifunct.h",
++    "unimatch.h",
++    "uniset.h",
++    "unistr.h",
++    "unorm.h",
++    "unorm2.h",
++    "uobject.h",
++    "urename.h",
++    "urep.h",
++    "ures.h",
++    "uscript.h",
++    "uset.h",
++    "usetiter.h",
++    "ushape.h",
++    "usprep.h",
++    "ustring.h",
++    "ustringtrie.h",
++    "utext.h",
++    "utf.h",
++    "utf8.h",
++    "utf16.h",
++    "utf32.h",
++    "utf_old.h",
++    "utrace.h",
++    "utypes.h",
++    "uvernum.h",
++    "uversion.h",
++  ]
++}
++
++config("icu_config") {
++  if (use_system_icu) {
++    configs = [ ":system_icu_config"]
++  } else {
++    configs = [ ":bundled_icu_config"]
++  }
++}
++
++group("icuuc") {
++  if (use_system_icu) {
++    deps = [ ":icuuc_shim" ]
++    public_configs = [
++      ":system_icu_config",
++      ":system_icuuc",
++    ]
++  } else {
++    public_deps = [ ":bundled_icuuc" ]
++  }
++}
++
++group("icui18n") {
++  if (use_system_icu) {
++    deps = [ ":icui18n_shim" ]
++    public_configs = [
++      ":system_icu_config",
++      ":system_icui18n",
++    ]
++  } else {
++    public_deps = [ ":bundled_icui18n" ]
++  }
++}
++
++group("icui18n_hidden_visibility") {
++  if (use_system_icu) {
++    deps = [ ":icui18n_shim" ]
++    public_configs = [
++      ":system_icu_config",
++      ":system_icui18n",
++    ]
++  } else {
++    public_deps = [ ":bundled_icui18n_hidden_visibility" ]
++  }
++}
+--- a/third_party/jsoncpp/BUILD.gn
++++ b/third_party/jsoncpp/BUILD.gn
+@@ -2,12 +2,43 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/qtwebengine_private_paths.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+ config("jsoncpp_config") {
+   include_dirs = [ "source/include" ]
+ }
+ 
++if (qtwebengine_private_tool_dir != "") {
++  config("system_jsoncpp_config") {
++    libs = [ "jsoncpp" ]
++  }
++
++  source_set("jsoncpp") {
++    sources = [
++      "source/include/json/allocator.h",
++      "source/include/json/assertions.h",
++      "source/include/json/config.h",
++      "source/include/json/forwards.h",
++      "source/include/json/json.h",
++      "source/include/json/json_features.h",
++      "source/include/json/reader.h",
++      "source/include/json/value.h",
++      "source/include/json/version.h",
++      "source/include/json/writer.h",
++    ]
++
++    public_configs = [
++      ":jsoncpp_config",
++      ":system_jsoncpp_config",
++    ]
++
++    defines = [
++      "JSON_USE_EXCEPTION=0",
++      "JSON_USE_NULLREF=0",
++    ]
++  }
++} else {
+ source_set("jsoncpp") {
+   sources = [
+     "source/include/json/allocator.h",
+@@ -35,7 +66,7 @@
+ 
+   include_dirs = [ "source/src/lib_json" ]
+ 
+-  if (!is_win || is_clang) {
++  if (!is_msvc || is_clang) {
+     cflags_cc = [ "-Wno-implicit-fallthrough" ]
+   }
+ 
+@@ -46,6 +77,7 @@
+   # when the PR is merged.
+   use_libcxx_modules = false
+ }
++}
+ 
+ if (build_with_chromium) {
+   fuzzer_test("jsoncpp_fuzzer") {
+--- a/third_party/leveldatabase/BUILD.gn
++++ b/third_party/leveldatabase/BUILD.gn
+@@ -132,7 +132,7 @@
+     "//third_party/snappy",
+   ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     # leveldb compiles with a limited set of warnings enabled, and is not
+     # likely to accept fixes for other warnings. See crbug.com/698013
+     cflags = [ "/wd4018" ]  # Signed/unsigned mismatch in comparison.
+@@ -169,7 +169,7 @@
+     "//third_party/snappy",
+   ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     # leveldb compiles with a limited set of warnings enabled, and is not
+     # likely to accept fixes for other warnings. See crbug.com/698013
+     cflags = [ "/wd4018" ]  # Signed/unsigned mismatch in comparison.
+@@ -248,7 +248,7 @@
+   configs -= [ "//build/config/compiler:chromium_code" ]
+   configs += [ "//build/config/compiler:no_chromium_code" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     # util\cache_test.cc(167): warning C4018: '<': signed/unsigned mismatch
+     # util\cache_test.cc(171): warning C4018: '<': signed/unsigned mismatch
+     cflags = [ "/wd4018" ]  # Signed/unsigned mismatch in comparison.
+--- a/third_party/libaom/BUILD.gn
++++ b/third_party/libaom/BUILD.gn
+@@ -111,7 +111,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse2" ]
+     }
+     sources = aom_av1_common_intrin_sse2
+@@ -126,7 +126,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse3" ]
+     }
+     sources = aom_av1_encoder_intrin_sse3
+@@ -138,7 +138,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-mssse3" ]
+     }
+     sources = aom_av1_common_intrin_ssse3
+@@ -155,7 +155,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse4.1" ]
+     }
+     sources = aom_av1_common_intrin_sse4_1
+@@ -170,7 +170,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse4.2" ]
+     }
+     sources = aom_av1_encoder_intrin_sse4_2
+@@ -182,7 +182,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX" ]
+     } else {
+       cflags = [ "-mavx" ]
+@@ -196,7 +196,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     } else {
+       cflags = [ "-mavx2" ]
+@@ -235,7 +235,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-march=armv8-a+crc" ]
+     }
+     sources = aom_av1_encoder_intrin_arm_crc32
+@@ -247,7 +247,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-march=armv8.2-a+dotprod" ]
+     }
+     sources = aom_av1_common_intrin_neon_dotprod
+@@ -261,7 +261,7 @@
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libaom_config" ]
+     configs -= [ "//build/config/compiler:default_init_stack_vars" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-march=armv8.2-a+dotprod+i8mm" ]
+     }
+     sources = aom_av1_common_intrin_neon_i8mm
+@@ -332,6 +332,13 @@
+     # overflows in the transform functions.
+     defines += [ "DO_RANGE_CHECK_CLAMP=1" ]
+   }
++  if (is_win) {
++    if (is_mingw) {
++      defines = [ "HAVE_PTHREAD_H=1" ]
++    } else {
++      defines = [ "HAVE_PTHREAD_H=0" ]
++    }
++  }
+   deps = []
+   if (current_cpu == "x86" || (current_cpu == "x64" && !is_msan)) {
+     deps += [
+@@ -387,6 +394,13 @@
+   configs -= [ "//build/config/compiler:chromium_code" ]
+   configs += [ "//build/config/compiler:no_chromium_code" ]
+   configs += [ ":libaom_config" ]
++  if (is_win) {
++    if (is_mingw) {
++      defines = [ "HAVE_PTHREAD_H=1" ]
++    } else {
++      defines = [ "HAVE_PTHREAD_H=0" ]
++    }
++  }
+ 
+   public_configs = [ ":libaom_public_config" ]
+   public_deps = [ ":libaom" ]
+--- a/third_party/libaom/source/config/win/x64/config/aom_config.h
++++ b/third_party/libaom/source/config/win/x64/config/aom_config.h
+@@ -86,7 +86,11 @@
+ #define HAVE_NEON 0
+ #define HAVE_NEON_DOTPROD 0
+ #define HAVE_NEON_I8MM 0
+-#define HAVE_PTHREAD_H  0
++#ifdef __MINGW32__
++#define HAVE_PTHREAD_H 1
++#else
++#define HAVE_PTHREAD_H 0
++#endif
+ #define HAVE_RVV 0
+ #define HAVE_SSE 1
+ #define HAVE_SSE2 1
+--- a/third_party/libaom/source/libaom/third_party/googletest/src/googletest/include/gtest/internal/gtest-port.h
++++ b/third_party/libaom/source/libaom/third_party/googletest/src/googletest/include/gtest/internal/gtest-port.h
+@@ -351,7 +351,7 @@
+ #include <io.h>
+ #endif
+ // In order to avoid having to include <windows.h>, use forward declaration
+-#if GTEST_OS_WINDOWS_MINGW && !defined(__MINGW64_VERSION_MAJOR)
++#if defined(GTEST_OS_WINDOWS_MINGW) && !defined(__MINGW64_VERSION_MAJOR)
+ // MinGW defined _CRITICAL_SECTION and _RTL_CRITICAL_SECTION as two
+ // separate (equivalent) structs, instead of using typedef
+ typedef struct _CRITICAL_SECTION GTEST_CRITICAL_SECTION;
+@@ -662,15 +662,13 @@
+ #endif
+ 
+ // Use this annotation before a function that takes a printf format string.
+-#if (defined(__GNUC__) || defined(__clang__)) && !defined(COMPILER_ICC)
+-#if defined(__MINGW_PRINTF_FORMAT)
++#if GTEST_HAVE_ATTRIBUTE_(format) && defined(__MINGW_PRINTF_FORMAT)
+ // MinGW has two different printf implementations. Ensure the format macro
+ // matches the selected implementation. See
+ // https://sourceforge.net/p/mingw-w64/wiki2/gnu%20printf/.
+ #define GTEST_ATTRIBUTE_PRINTF_(string_index, first_to_check) \
+-  __attribute__((                                             \
+-      __format__(__MINGW_PRINTF_FORMAT, string_index, first_to_check)))
+-#else
++  __attribute__((format(__MINGW_PRINTF_FORMAT, string_index, first_to_check)))
++#elif GTEST_HAVE_ATTRIBUTE_(format)
+ #define GTEST_ATTRIBUTE_PRINTF_(string_index, first_to_check) \
+   __attribute__((__format__(__printf__, string_index, first_to_check)))
+ #endif
+--- a/third_party/libjpeg_turbo/BUILD.gn
++++ b/third_party/libjpeg_turbo/BUILD.gn
+@@ -231,7 +231,7 @@
+     configs += [ "//build/config/compiler:optimize_speed" ]
+   }
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     cflags = [ "/wd4245" ]
+   }
+ }
+@@ -368,7 +368,7 @@
+     ":simd",
+   ]
+ 
+-  if (current_cpu == "x86" || current_cpu == "x64") {
++  if ((!is_msvc || is_clang) && (current_cpu == "x86" || current_cpu == "x64")) {
+     # Avoid the 64K jpeg_nbits table.
+     # Note: USE_CLZ_INTRINSIC is enabled by default for Arm (jpeg_nbits.h)
+     defines += [ "USE_CLZ_INTRINSIC" ]
+--- a/third_party/libpng/BUILD.gn
++++ b/third_party/libpng/BUILD.gn
+@@ -12,6 +12,10 @@
+   import("//testing/libfuzzer/fuzzer_test.gni")
+ }
+ 
++declare_args() {
++  use_system_libpng = false
++}
++
+ config("libpng_config") {
+   include_dirs = [ "." ]
+ 
+@@ -104,7 +108,7 @@
+   configs -= [ "//build/config/compiler:chromium_code" ]
+   configs += [ "//build/config/compiler:no_chromium_code" ]
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Unary minus applied to unsigned type.
+     cflags += [ "/wd4146" ]
+   }
+@@ -120,13 +124,36 @@
+   configs += [ ":clang_warnings" ]
+ }
+ 
+-if (is_win) {
+-  component("libpng") {
+-    public_deps = [ ":libpng_sources" ]
++if (!use_system_libpng) {
++  if (is_win) {
++    component("libpng") {
++      public_deps = [
++        ":libpng_sources",
++      ]
++    }
++  } else {
++    group("libpng") {
++      public_deps = [
++        ":libpng_sources",
++      ]
++    }
+   }
+ } else {
+-  group("libpng") {
+-    public_deps = [ ":libpng_sources" ]
++  import("//build/config/linux/pkg_config.gni")
++  import("//build/shim_headers.gni")
++  pkg_config("system_libpng") {
++    packages = [ "libpng" ]
++  }
++  shim_headers("libpng_shim") {
++    root_path = "."
++    headers = [
++      "png.h",
++      "pngconf.h",
++    ]
++  }
++  source_set("libpng") {
++    deps = [ ":libpng_shim" ]
++    public_configs = [ ":system_libpng" ]
+   }
+ }
+ 
+--- a/third_party/libsrtp/BUILD.gn
++++ b/third_party/libsrtp/BUILD.gn
+@@ -70,7 +70,7 @@
+ 
+ config("libsrtp_warnings") {
+   cflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/wd4018" ]  # Signed/unsigned mismatch in comparison
+   }
+ }
+--- a/third_party/libvpx/BUILD.gn
++++ b/third_party/libvpx/BUILD.gn
+@@ -4,12 +4,18 @@
+ 
+ import("//build/config/android/config.gni")
+ import("//build/config/arm.gni")
+-import("//build/config/chromeos/ui_mode.gni")
++import("//build/config/chrome_build.gni")
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
+ import("//testing/test.gni")
+ import("//third_party/libvpx/libvpx_srcs.gni")
+ import("//third_party/libvpx/libvpx_test_srcs.gni")
+ import("//third_party/nasm/nasm_assemble.gni")
+ 
++declare_args() {
++  use_system_libvpx = false
++}
++
+ # Sets the architecture name for building libvpx.
+ if (current_cpu == "x86") {
+   cpu_arch_full = "ia32"
+@@ -22,22 +28,18 @@
+ } else if (current_cpu == "arm") {
+   if (is_chromeos) {
+     # ChromeOS gets highbd vp9 but other arm targets do not.
++    # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+     cpu_arch_full = "arm-neon-highbd"
+-  } else if (arm_use_neon) {
+-    cpu_arch_full = "arm-neon"
+-  } else if (is_android) {
+-    cpu_arch_full = "arm-neon-cpu-detect"
+   } else {
+-    cpu_arch_full = "arm"
++    cpu_arch_full = "arm-neon"
+   }
+ } else if (current_cpu == "arm64" || current_cpu == "arm64e") {
+-  if (is_win || is_chromeos || is_mac || is_ios) {
+-    # This is necessary for CrOS and macOS as they reuse the Linux
+-    # configuration, of which there are two (see the later definition of
+-    # os_category).
+-    cpu_arch_full = "arm64-highbd"
+-  } else {
++  # We support vp9 profile 2 for SW decoding on all platforms except mobile
++  # Android or Fuchsia.
++  if ((is_android && !is_desktop_android) || is_fuchsia) {
+     cpu_arch_full = "arm64"
++  } else {
++    cpu_arch_full = "arm64-highbd"
+   }
+ } else if (current_cpu == "riscv64") {
+   cpu_arch_full = "generic"
+@@ -75,7 +77,7 @@
+ 
+     # Maximum allowed for a direct mapping,
+     # see partition_alloc::internal::MaxDirectMapped()
+-    "VPX_MAX_ALLOCABLE_MEMORY=((1ULL << 31) - (1 << 21))",
++    "VPX_MAX_ALLOCABLE_MEMORY=((1ULL<<31)-(1<<21))",
+   ]
+ 
+   # gn orders flags on a target before flags from configs. The default config
+@@ -92,7 +94,7 @@
+       # libvpx has many static functions in header, which trigger this warning.
+       "-Wno-unused-function",
+     ]
+-  } else if (!is_win) {
++  } else if (!is_msvc) {
+     cflags = [
+       "-Wno-unused-function",
+       "-Wno-sign-compare",
+@@ -178,7 +180,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [ "-mmmx" ]
+     }
+     if (current_cpu == "x86") {
+@@ -194,7 +196,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse2" ]
+     }
+     if (current_cpu == "x86") {
+@@ -210,7 +212,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-mssse3" ]
+     }
+     if (current_cpu == "x86") {
+@@ -226,7 +228,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-msse4.1" ]
+     }
+     if (current_cpu == "x86") {
+@@ -242,7 +244,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX" ]
+     } else {
+       cflags = [ "-mavx" ]
+@@ -260,7 +262,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     } else {
+       cflags = [ "-mavx2" ]
+@@ -278,7 +280,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (is_win) {
++    if (is_msvc) {
+       # clang-cl does not accept this flag.
+       # https://bugs.chromium.org/p/chromium/issues/detail?id=783370
+       cflags = [ "/arch:AVX512" ]
+@@ -325,11 +327,9 @@
+       sources = libvpx_srcs_arm_neon_neon
+       deps = [ ":libvpx_arm_neon_headers" ]
+     } else if (cpu_arch_full == "arm-neon-highbd") {
++      # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+       sources = libvpx_srcs_arm_neon_highbd_neon
+       deps = [ ":libvpx_arm_neon_highbd_headers" ]
+-    } else if (cpu_arch_full == "arm-neon-cpu-detect") {
+-      sources = libvpx_srcs_arm_neon_cpu_detect_neon
+-      deps = [ ":libvpx_arm_neon_cpu_detect_headers" ]
+     } else if (cpu_arch_full == "arm64") {
+       sources = libvpx_srcs_arm64_neon
+       deps = [ ":libvpx_arm64_headers" ]
+@@ -346,7 +346,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-march=armv8.2-a+dotprod" ]
+     }
+     if (cpu_arch_full == "arm64") {
+@@ -363,7 +363,7 @@
+     configs -= [ "//build/config/compiler:chromium_code" ]
+     configs += [ "//build/config/compiler:no_chromium_code" ]
+     configs += [ ":libvpx_config" ]
+-    if (!is_win || is_clang) {
++    if (!is_msvc || is_clang) {
+       cflags = [ "-march=armv8.2-a+i8mm" ]
+     }
+     if (cpu_arch_full == "arm64") {
+@@ -378,7 +378,7 @@
+   # SVE is disabled for Windows due to a limitation with clang-cl-18:
+   # third_party\llvm-build\Release+Asserts\lib\clang\18\include\arm_sve.h(271,1):
+   # error: cannot mangle this built-in __SVInt8_t type yet
+-  if (!is_win) {
++  if (!is_win && !is_qtwebengine) {
+     source_set("libvpx_intrinsics_sve") {
+       check_includes = false
+       configs -= [ "//build/config/compiler:chromium_code" ]
+@@ -412,14 +412,11 @@
+ }
+ 
+ if (current_cpu == "arm") {
+-  if (cpu_arch_full == "arm-neon") {
+-    arm_assembly_sources = libvpx_srcs_arm_neon_assembly
+-  } else if (cpu_arch_full == "arm-neon-highbd") {
++  if (cpu_arch_full == "arm-neon-highbd") {
++    # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+     arm_assembly_sources = libvpx_srcs_arm_neon_highbd_assembly
+-  } else if (cpu_arch_full == "arm-neon-cpu-detect") {
+-    arm_assembly_sources = libvpx_srcs_arm_neon_cpu_detect_assembly
+   } else {
+-    arm_assembly_sources = libvpx_srcs_arm_assembly
++    arm_assembly_sources = libvpx_srcs_arm_neon_assembly
+   }
+ }
+ 
+@@ -453,8 +450,7 @@
+     sources = get_target_outputs(":convert_arm_assembly")
+     configs -= [ "//build/config/compiler:compiler_arm_fpu" ]
+     configs += [ ":libvpx_config" ]
+-    if (cpu_arch_full == "arm-neon" || cpu_arch_full == "arm-neon-cpu-detect" ||
+-        cpu_arch_full == "arm-neon-highbd") {
++    if (cpu_arch_full == "arm-neon" || cpu_arch_full == "arm-neon-highbd") {
+       asmflags = [ "-mfpu=neon" ]
+ 
+       # allow asm files to include generated sources which match the source
+@@ -474,18 +470,10 @@
+   sources = libvpx_srcs_x86_64_headers
+ }
+ 
+-source_set("libvpx_arm_headers") {
+-  sources = libvpx_srcs_arm_headers
+-}
+-
+ source_set("libvpx_arm_neon_headers") {
+   sources = libvpx_srcs_arm_neon_headers
+ }
+ 
+-source_set("libvpx_arm_neon_cpu_detect_headers") {
+-  sources = libvpx_srcs_arm_neon_cpu_detect_headers
+-}
+-
+ source_set("libvpx_arm64_headers") {
+   sources = libvpx_srcs_arm64_headers
+ }
+@@ -514,7 +502,7 @@
+   sources = libvpx_srcs_generic_headers
+ }
+ 
+-static_library("libvpx") {
++static_library("bundled_libvpx") {
+   if (!is_debug && (is_win || is_chromeos)) {
+     configs -= [ "//build/config/compiler:default_optimization" ]
+     configs += [ "//build/config/compiler:optimize_max" ]
+@@ -536,17 +524,12 @@
+     public_deps = [ ":libvpx_mips_headers" ]
+   } else if (current_cpu == "arm") {
+     if (is_chromeos) {
++      # TODO(thakis): ChromeOS no longer ships a 32-bit arm build, remove this.
+       sources = libvpx_srcs_arm_neon_highbd
+       public_deps = [ ":libvpx_arm_neon_highbd_headers" ]
+-    } else if (arm_use_neon) {
++    } else {
+       sources = libvpx_srcs_arm_neon
+       public_deps = [ ":libvpx_arm_neon_headers" ]
+-    } else if (is_android) {
+-      sources = libvpx_srcs_arm_neon_cpu_detect
+-      public_deps = [ ":libvpx_arm_neon_cpu_detect_headers" ]
+-    } else {
+-      sources = libvpx_srcs_arm
+-      public_deps = [ ":libvpx_arm_headers" ]
+     }
+   } else if (current_cpu == "arm64" || current_cpu == "arm64e") {
+     if (is_chromeos || is_win || is_mac || is_ios) {
+@@ -584,14 +567,13 @@
+     ]
+   }
+   if (cpu_arch_full == "arm-neon-highbd" || cpu_arch_full == "arm-neon" ||
+-      cpu_arch_full == "arm-neon-cpu-detect" || current_cpu == "arm64" ||
+-      current_cpu == "arm64e") {
++      current_cpu == "arm64" || current_cpu == "arm64e") {
+     deps += [ ":libvpx_intrinsics_neon" ]
+   }
+   if (current_cpu == "arm64" || current_cpu == "arm64e") {
+     deps += [ ":libvpx_intrinsics_neon_dotprod" ]
+     deps += [ ":libvpx_intrinsics_neon_i8mm" ]
+-    if (!is_win) {
++    if (!is_win && !is_qtwebengine) {
+       deps += [
+         ":libvpx_intrinsics_sve",
+         ":libvpx_intrinsics_sve2",
+@@ -611,7 +593,7 @@
+   public_configs = [ ":libvpx_public_config" ]
+ }
+ 
+-static_library("libvpxrc") {
++static_library("bundled_libvpxrc") {
+   if (!is_debug && is_win) {
+     configs -= [ "//build/config/compiler:default_optimization" ]
+     configs += [ "//build/config/compiler:optimize_max" ]
+@@ -642,6 +624,46 @@
+   }
+ }
+ 
++if (use_system_libvpx) {
++  pkg_config("system_libvpx") {
++    packages = [ "vpx" ]
++    defines = ["USE_SYSTEM_LIBVPX=true"]
++  }
++}
++
++shim_headers("libvpx_shim") {
++  root_path = "source/libvpx/vpx"
++  prefix = "vpx/"
++  headers = [
++    "vp8.h",
++    "vp8cx.h",
++    "vp8dx.h",
++    "vpx_codec.h",
++    "vpx_decoder.h",
++    "vpx_encoder.h",
++    "vpx_frame_buffer.h",
++    "vpx_image.h",
++    "vpx_integer.h",
++  ]
++}
++
++group("libvpx") {
++  if (use_system_libvpx) {
++    deps = [ ":libvpx_shim" ]
++    public_configs = [ ":system_libvpx" ]
++  } else {
++    public_deps = [ ":bundled_libvpx" ]
++  }
++}
++
++group("libvpxrc") {
++  if (use_system_libvpx) {
++    public_deps = [ ":libvpx" ]
++  } else {
++    public_deps = [ ":bundled_libvpxrc" ]
++  }
++}
++
+ test("vp8_encoder_fuzz_test") {
+   sources = [ "tests/fuzzer/vp8_encoder_fuzz_test.cc" ]
+ 
+--- a/third_party/libvpx/source/libvpx/third_party/googletest/src/include/gtest/internal/gtest-port.h
++++ b/third_party/libvpx/source/libvpx/third_party/googletest/src/include/gtest/internal/gtest-port.h
+@@ -351,7 +351,7 @@
+ #include <io.h>
+ #endif
+ // In order to avoid having to include <windows.h>, use forward declaration
+-#if GTEST_OS_WINDOWS_MINGW && !defined(__MINGW64_VERSION_MAJOR)
++#if defined(GTEST_OS_WINDOWS_MINGW) && !defined(__MINGW64_VERSION_MAJOR)
+ // MinGW defined _CRITICAL_SECTION and _RTL_CRITICAL_SECTION as two
+ // separate (equivalent) structs, instead of using typedef
+ typedef struct _CRITICAL_SECTION GTEST_CRITICAL_SECTION;
+@@ -662,15 +662,13 @@
+ #endif
+ 
+ // Use this annotation before a function that takes a printf format string.
+-#if (defined(__GNUC__) || defined(__clang__)) && !defined(COMPILER_ICC)
+-#if defined(__MINGW_PRINTF_FORMAT)
++#if GTEST_HAVE_ATTRIBUTE_(format) && defined(__MINGW_PRINTF_FORMAT)
+ // MinGW has two different printf implementations. Ensure the format macro
+ // matches the selected implementation. See
+ // https://sourceforge.net/p/mingw-w64/wiki2/gnu%20printf/.
+ #define GTEST_ATTRIBUTE_PRINTF_(string_index, first_to_check) \
+-  __attribute__((                                             \
+-      __format__(__MINGW_PRINTF_FORMAT, string_index, first_to_check)))
+-#else
++  __attribute__((format(__MINGW_PRINTF_FORMAT, string_index, first_to_check)))
++#elif GTEST_HAVE_ATTRIBUTE_(format)
+ #define GTEST_ATTRIBUTE_PRINTF_(string_index, first_to_check) \
+   __attribute__((__format__(__printf__, string_index, first_to_check)))
+ #endif
+--- a/third_party/libwebp/BUILD.gn
++++ b/third_party/libwebp/BUILD.gn
+@@ -4,8 +4,14 @@
+ 
+ import("//build/config/arm.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
++declare_args() {
++  use_system_libwebp = false
++}
++
+ # Public configuration exported to users of the libwebp targets.
+ config("libwebp_public_config") {
+   include_dirs = [ "./src/src" ]
+@@ -574,17 +580,43 @@
+   ]
+ }
+ 
+-group("libwebp") {
+-  deps = [
+-    ":libwebp_dec",
+-    ":libwebp_demux",
+-    ":libwebp_dsp",
+-    ":libwebp_enc",
+-    ":libwebp_mux",
+-    ":libwebp_utils",
+-  ]
+-  public_deps = [ ":libwebp_webp" ]
+-  public_configs = [ ":libwebp_public_config" ]
++if (!use_system_libwebp) {
++  group("libwebp") {
++    deps = [
++      ":libwebp_dec",
++      ":libwebp_demux",
++      ":libwebp_dsp",
++      ":libwebp_enc",
++      ":libwebp_mux",
++      ":libwebp_utils",
++    ]
++    public_deps = [
++      ":libwebp_webp",
++    ]
++    public_configs = [ ":libwebp_public_config" ]
++  }
++} else {
++  shim_headers("libwebp_shim") {
++    root_path = "src/src/webp"
++    prefix = "webp/"
++    headers = [
++      "decode.h",
++      "demux.h",
++      "encode.h",
++      "format_constants.h",
++      "mux.h",
++      "mux_types.h",
++      "types.h",
++    ]
++  }
++
++  pkg_config("system_libwebp") {
++    packages = [ "libwebp", "libwebpmux", "libwebpdemux" ]
++  }
++  group("libwebp") {
++    deps = [ ":libwebp_shim" ]
++    public_configs = [ ":system_libwebp" ]
++  }
+ }
+ 
+ ###############################################################################
+--- a/third_party/libxml/BUILD.gn
++++ b/third_party/libxml/BUILD.gn
+@@ -4,7 +4,7 @@
+ 
+ # Define an "os_include" variable that points at the OS-specific generated
+ # headers.  These were generated by running the configure script offline.
+-if (is_linux || is_chromeos || is_android || is_fuchsia) {
++if (is_linux || is_chromeos || is_android || is_fuchsia || is_ohos) {
+   os_include = "linux"
+ } else if (is_apple) {
+   os_include = "mac"
+@@ -14,6 +14,10 @@
+ 
+ import("//third_party/libxml/libxml_visibility.gni")
+ 
++declare_args() {
++  use_system_libxml = false
++}
++
+ config("libxml_config") {
+   # Define LIBXML_STATIC as nothing to match how libxml.h (an internal header)
+   # defines LIBXML_STATIC, otherwise we get the macro redefined warning from
+@@ -27,7 +31,7 @@
+ }
+ 
+ config("libxml_warnings") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     cflags_c = [
+       "/wd4018",  # Signed/unsigned mismatch in comparison.
+       "/wd4267",  # TODO(brucedawson): http://crbug.com/554200 fix C4267
+@@ -66,7 +70,7 @@
+       # TODO(hans): See if we can fix upstream (http://crbug.com/763944).
+       "-Wno-enum-compare",
+     ]
+-  } else if (is_linux || is_chromeos) {
++  } else if (is_linux || is_chromeos || is_mingw) {
+     cflags = [
+       # gcc spits out a bunch of warnings about passing too many arguments to
+       # __xmlSimpleError.
+@@ -136,25 +140,12 @@
+   public_configs = [ ":libxml_config" ]
+ }
+ 
+-static_library("libxml") {
++static_library("bundled_libxml") {
+   # Do not expand this visibility list without first consulting with the
+   # Security Team.
+   visibility = [
+-    ":libxml_utils",
+-    ":xml_reader",
+-    ":xml_writer",
+-    "//chromecast/internal",
+-    "//testing/libfuzzer/*",
+-    "//third_party/blink/renderer/*",
+-    "//third_party/fontconfig",
+-    "//third_party/libxslt",
+-    "//third_party/maldoca/*",
+-  ]
+-  if (is_ios) {
+-    foreach(tgt, ios_libxml_visibility_additions) {
+-      visibility += [ "//ios_internal/$tgt" ]
+-    }
+-  }
++    ":libxml",
++  ]
+ 
+   output_name = "libxml2"
+ 
+@@ -285,7 +276,7 @@
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     sources += [
+       "src/include/wsockcompat.h",
+ 
+@@ -317,3 +308,57 @@
+ 
+   include_dirs = [ "$os_include" ]
+ }
++
++if (use_system_libxml) {
++  import("//build/config/linux/pkg_config.gni")
++  pkg_config("system_libxml") {
++    packages = [ "libxml-2.0" ]
++  }
++  source_set("libxml") {
++    sources = [
++      "chromium/libxml_utils.cc",
++      "chromium/libxml_utils.h",
++    ]
++
++    public_configs = [ ":system_libxml" ]
++    # Do not expand this visibility list without first consulting with the
++    # Security Team.
++    visibility = [
++      ":libxml_utils",
++      ":xml_reader",
++      ":xml_writer",
++      "//chromecast/internal",
++      "//testing/libfuzzer/*",
++      "//third_party/blink/renderer/*",
++      "//third_party/fontconfig",
++      "//third_party/libxslt/*",
++    ]
++    if (is_ios) {
++      foreach(tgt, ios_libxml_visibility_additions) {
++        visibility += [ "//ios_internal/$tgt" ]
++      }
++    }
++  }
++} else {
++  group("libxml") {
++    public_deps = [ ":bundled_libxml" ]
++    # Do not expand this visibility list without first consulting with the
++    # Security Team.
++    visibility = [
++      ":libxml_utils",
++      ":xml_reader",
++      ":xml_writer",
++      "//chromecast/internal",
++      "//testing/libfuzzer/*",
++      "//third_party/blink/renderer/*",
++      "//third_party/fontconfig",
++      "//third_party/libxslt/*",
++      "//third_party/maldoca/*",
++    ]
++    if (is_ios) {
++      foreach(tgt, ios_libxml_visibility_additions) {
++        visibility += [ "//ios_internal/$tgt" ]
++      }
++    }
++  }
++}
+--- a/third_party/libxslt/BUILD.gn
++++ b/third_party/libxslt/BUILD.gn
+@@ -2,6 +2,10 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++declare_args() {
++  use_system_libxslt = false
++}
++
+ config("libxslt_config") {
+   defines = [ "LIBXSLT_STATIC" ]
+ 
+@@ -26,7 +30,7 @@
+   }
+ }
+ 
+-static_library("libxslt") {
++static_library("bundled_libxslt") {
+   sources = [
+     "src/libxslt/attributes.c",
+     "src/libxslt/attributes.h",
+@@ -96,18 +100,38 @@
+     include_dirs = [ "linux" ]
+   } else if (is_win) {
+     include_dirs = [ "win32" ]
+-    cflags += [
+-      "/wd4267",  # size_t to int.
+-
+-      # TODO(brucedawson): http://crbug.com/554200 4311 is a VS
+-      # 2015 64-bit warning for pointer truncation
+-      "/wd4311",
+-    ]
++    if (is_mingw) {
++      cflags += [ "-Wno-incompatible-pointer-types" ]
++    } else {
++      cflags += [
++        "/wd4267",  # size_t to int.
++
++        # TODO(brucedawson): http://crbug.com/554200 4311 is a VS
++        # 2015 64-bit warning for pointer truncation
++        "/wd4311",
++      ]
++    }
+   } else if (is_apple) {
+     include_dirs = [ "mac" ]
+   }
+ 
+   deps = [ "//third_party/libxml" ]
+ 
+-  visibility = [ "//third_party/blink/renderer/*" ]
++  visibility = [ ":libxslt" ]
++}
++
++if (use_system_libxslt) {
++  import("//build/config/linux/pkg_config.gni")
++  pkg_config("system_libxslt") {
++    packages = [ "libxslt" ]
++  }
++  source_set("libxslt") {
++    public_configs = [ ":system_libxslt" ]
++    visibility = [ "//third_party/blink/renderer/*" ]
++  }
++} else {
++  group("libxslt") {
++    public_deps = [ ":bundled_libxslt" ]
++    visibility = [ "//third_party/blink/renderer/*" ]
++  }
+ }
+--- a/third_party/libyuv/BUILD.gn
++++ b/third_party/libyuv/BUILD.gn
+@@ -73,7 +73,7 @@
+   all_dependent_configs = [ ":libyuv_config" ]
+   deps = []
+ 
+-  if (is_win && target_cpu == "x64") {
++  if (is_msvc && target_cpu == "x64") {
+     # Compile with clang in order to get inline assembly
+     public_deps = [ ":libyuv_internal(//build/toolchain/win:win_clang_x64)" ]
+   } else {
+@@ -208,7 +208,7 @@
+   }
+ 
+   # To enable AVX2 or other cpu optimization, pass flag here
+-  if (!is_win) {
++  if (!is_msvc) {
+     cflags = [
+       # "-mpopcnt",
+       # "-mavx2",
+@@ -236,9 +236,11 @@
+ 
+     public_configs = [ ":libyuv_config" ]
+ 
+-    # The -march arguments below are incompatible with libc++ modules.
+-    use_libcxx_modules = false
+-    if (current_cpu == "arm64") {
++    if (current_cpu == "arm64" && !is_msvc) {
++      # The -march arguments below are incompatible with libc++ modules.
++      use_libcxx_modules = false
++
++      # TODO(thakis): Do we get this from global flags already? Is this needed?
+       cflags = [ "-march=armv8-a+dotprod+i8mm" ]
+     } else {
+       configs -= [ "//build/config/compiler:compiler_arm_fpu" ]
+@@ -337,14 +339,14 @@
+ 
+ if (libyuv_include_tests) {
+   config("libyuv_unittest_warnings_config") {
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         # TODO(fbarchard): Fix sign and unused variable warnings.
+         "-Wno-sign-compare",
+         "-Wno-unused-variable",
+       ]
+     }
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [
+         "/wd4245",  # signed/unsigned mismatch
+         "/wd4189",  # local variable is initialized but not referenced
+--- a/third_party/libyuv/libyuv.gni
++++ b/third_party/libyuv/libyuv.gni
+@@ -15,9 +15,8 @@
+   libyuv_include_tests = !build_with_chromium
+   libyuv_disable_jpeg = false
+   libyuv_disable_rvv = false
+-  libyuv_use_neon =
+-      current_cpu == "arm64" ||
+-      (current_cpu == "arm" && (arm_use_neon || arm_optionally_use_neon))
++  libyuv_enable_rowwin = false
++  libyuv_use_neon = (current_cpu == "arm64" || current_cpu == "arm") && !is_msvc
+   libyuv_use_sve = current_cpu == "arm64"
+ 
+   # Restrict to (is_linux || is_android) to work around undefined symbol linker
+--- a/third_party/libzip/src/config.h
++++ b/third_party/libzip/src/config.h
+@@ -26,7 +26,7 @@
+ /* #undef HAVE_CRYPTO */
+ /* #undef HAVE_FICLONERANGE */
+ #define HAVE_FILENO
+-#if !defined(OS_WIN)
++#if !defined(OS_WIN) || defined(__MINGW32__)
+ #define HAVE_FSEEKO
+ #define HAVE_FTELLO
+ #endif
+--- a/third_party/libzip/src/zipconf.h
++++ b/third_party/libzip/src/zipconf.h
+@@ -34,7 +34,7 @@
+ typedef int64_t zip_int64_t;
+ typedef uint64_t zip_uint64_t;
+ 
+-#if defined(OS_WIN)
++#if defined(OS_WIN) && !defined(__MINGW32__)
+ typedef int mode_t;
+ #endif
+ 
+--- a/third_party/lzma_sdk/BUILD.gn
++++ b/third_party/lzma_sdk/BUILD.gn
+@@ -16,7 +16,7 @@
+ # LzmaDecOpt.asm only works on x64 and not x86.
+ # https://sourceforge.net/p/sevenzip/discussion/45797/thread/768932e9dd/?limit=25#0d6c
+ # If enable_lzma_opt is enabled, disable_llvm_ml should be enabled as well.
+-enable_lzma_opt = host_os == "win" && target_cpu == "x64" && !is_msan
++enable_lzma_opt = is_msvc && host_os == "win" && target_cpu == "x64" && !is_msan
+ if (enable_lzma_opt) {
+   assert(disable_llvm_ml)
+ }
+--- a/third_party/microsoft_dxheaders/BUILD.gn
++++ b/third_party/microsoft_dxheaders/BUILD.gn
+@@ -5,8 +5,44 @@
+ # Clients should add "//third_party/microsoft_dxheaders:dxguids" as a
+ # dependency if they will be using any GUIDs that are present in the
+ # dependency but not in the Windows SDK.
+-source_set("dxguids") {
+-  include_dirs = [ "src/include" ]
++if (is_mingw) {
++  # Use the system DirectX-Headers; keep the in-tree include paths working.
++  _dx_headers = [
++    "composition/dcomp-preview.h",
++    "directx/DirectML.h",
++    "directx/d3d12.h",
++    "directx/d3d12video.h",
++    "directx/d3dx12_barriers.h",
++    "directx/d3dx12_core.h",
++    "directx/dxcore.h",
++  ]
++  action("dxheaders_shim") {
++    script = "//tools/generate_shim_headers/generate_shim_headers.py"
++    args = [
++             "--generate",
++             "--headers-root",
++             rebase_path("src/include"),
++             "--output-directory",
++             rebase_path(root_gen_dir),
++           ] + _dx_headers
++    outputs = []
++    foreach(h, _dx_headers) {
++      outputs += [ "$target_gen_dir/src/include/$h" ]
++    }
++  }
+ 
+-  sources = [ "src/src/dxguids.cpp" ]
++  config("dxguids_config") {
++    libs = [ "DirectX-Guids" ]
++  }
++
++  group("dxguids") {
++    public_deps = [ ":dxheaders_shim" ]
++    public_configs = [ ":dxguids_config" ]
++  }
++} else {
++  source_set("dxguids") {
++    include_dirs = [ "src/include" ]
++
++    sources = [ "src/src/dxguids.cpp" ]
++  }
+ }
+--- a/third_party/node/node.gni
++++ b/third_party/node/node.gni
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/features.gni")
+ import("//build/toolchain/rbe.gni")
+ import("//build/toolchain/siso.gni")
+ 
+@@ -22,17 +23,32 @@
+ 
+     # When use_remoteexec=true, node actions may run on remote
+     # Linux worker. So it should include linux node binary in inputs.
+-    if (is_linux || is_chromeos || use_remoteexec) {
+-      inputs += [ "//third_party/node/linux/node-linux-x64/bin/node" ]
+-    }
+-    if (is_win && host_os == "win") {
+-      inputs += [ "//third_party/node/win/node.exe" ]
+-    }
+-    if (is_mac && host_os == "mac") {
+-      if (host_cpu == "arm64") {
+-        inputs += [ "//third_party/node/mac_arm64/node-darwin-arm64/bin/node" ]
+-      } else {
+-        inputs += [ "//third_party/node/mac/node-darwin-x64/bin/node" ]
++    if (!is_qtwebengine && !is_mingw) {
++      if (is_linux || is_chromeos || use_remoteexec) {
++        inputs += [ "//third_party/node/linux/node-linux-x64/bin/node" ]
++      }
++      if (is_win && host_os == "win") {
++        inputs += [ "//third_party/node/win/node.exe" ]
++      }
++      if (is_mac && host_os == "mac") {
++        if (host_cpu == "arm64") {
++          inputs += [ "//third_party/node/mac_arm64/node-darwin-arm64/bin/node" ]
++        } else {
++          inputs += [ "//third_party/node/mac/node-darwin-x64/bin/node" ]
++        }
++      }
++      if (is_mac && host_os == "mac") {
++        if (host_cpu == "arm64") {
++          inputs += [
++            "//third_party/node/mac/node-darwin-arm64.tar.gz.sha1",
++            "//third_party/node/mac/node-darwin-arm64/bin/node",
++          ]
++        } else {
++          inputs += [
++            "//third_party/node/mac/node-darwin-x64.tar.gz.sha1",
++            "//third_party/node/mac/node-darwin-x64/bin/node",
++          ]
++        }
+       }
+     }
+ 
+@@ -44,7 +60,10 @@
+       if (!defined(deps)) {
+         deps = []
+       }
+-      deps += [ "//third_party/node:check_version" ]
++      if (!is_mingw) {
++        # MinGW builds use the system Node.js (NODEJS_EXECUTABLE).
++        deps += [ "//third_party/node:check_version" ]
++      }
+     }
+   }
+ }
+--- a/third_party/node/node.py
++++ b/third_party/node/node.py
+@@ -9,8 +9,12 @@
+ import sys
+ import os
+ 
+-
+ def GetBinaryPath():
++  # qtwebengine: This is set with cmake -E env when calling ninja.
++  node_path = os.getenv('NODEJS_EXECUTABLE')
++  assert node_path, "NODEJS_EXECUTABLE must be set to the nodejs executable"
++  return node_path
++
+   if platform.machine() == 'arm64':
+     darwin_path = 'mac_arm64'
+     darwin_name = 'node-darwin-arm64'
+@@ -25,7 +29,11 @@
+ 
+ 
+ def RunNode(cmd_parts, stdout=None):
+-  cmd = [GetBinaryPath()] + cmd_parts
++  if sys.platform == 'win32' and 'MINGW' in sys.version:
++    # We have to invoke node.exe through winpty
++    cmd = ['node'] + cmd_parts
++  else:
++    cmd = [GetBinaryPath()] + cmd_parts
+   process = subprocess.Popen(
+       cmd, cwd=os.getcwd(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+       universal_newlines=True, encoding='utf-8')
+--- a/third_party/openh264/BUILD.gn
++++ b/third_party/openh264/BUILD.gn
+@@ -3,10 +3,16 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/chromeos/ui_mode.gni")
++import("//build/config/linux/pkg_config.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
++import("//build/shim_headers.gni")
+ import("//third_party/nasm/nasm_assemble.gni")
+ import("//third_party/openh264/openh264_sources.gni")
+ 
++declare_args() {
++  use_system_openh264 = false
++}
++
+ # Config shared by all openh264 targets.
+ config("config") {
+   cflags = []
+@@ -132,7 +138,7 @@
+   }
+ }  # if (is_win || is_linux || is_chromeos)
+ 
+-source_set("common") {
++source_set("bundled_common") {
+   sources = openh264_common_sources
+   if (is_chromeos && current_cpu == "arm") {
+     sources += openh264_common_sources_asm_arm
+@@ -158,7 +164,7 @@
+   }
+ }
+ 
+-source_set("processing") {
++source_set("bundled_processing") {
+   sources = openh264_processing_sources
+   if (is_chromeos && current_cpu == "arm") {
+     sources += openh264_processing_sources_asm_arm
+@@ -168,14 +174,16 @@
+   configs -= [ "//build/config/compiler:chromium_code" ]
+   configs += [ "//build/config/compiler:no_chromium_code" ]
+   configs += [ ":config" ]
+-  deps = [ ":common" ]
++  deps = [
++    ":bundled_common",
++  ]
+   if (use_assembler) {
+     defines = [ "X86_ASM" ]
+     deps += [ ":openh264_processing_asm" ]
+   }
+ }
+ 
+-source_set("encoder") {
++source_set("bundled_encoder") {
+   sources = openh264_encoder_sources
+   if (is_chromeos && current_cpu == "arm") {
+     sources += openh264_encoder_sources_asm_arm
+@@ -192,8 +200,8 @@
+     configs -= [ "//build/config/clang:extra_warnings" ]
+   }
+   deps = [
+-    ":common",
+-    ":processing",
++    ":bundled_common",
++    ":bundled_processing",
+   ]
+   if (use_assembler) {
+     defines = [ "X86_ASM" ]
+@@ -216,3 +224,60 @@
+     ":processing",
+   ]
+ }
++
++if (use_system_openh264) {
++  config("encoder_cfi_flags") {
++    cflags = []
++    if (current_toolchain == default_toolchain && is_clang) {
++      openh264_cfi_ignorelist_path =
++          rebase_path("//build/linux/unbundle/openh264_encoder_cfi_ignores.txt",
++                    root_build_dir)
++      cflags += [ "-fsanitize-ignorelist=$openh264_cfi_ignorelist_path" ]
++    }
++  }
++
++  pkg_config("system_openh264") {
++    packages = [ "openh264" ]
++  }
++}
++
++shim_headers("openh264_shim") {
++  prefix = "wels/"
++  root_path = "src/codec/api/wels"
++  headers = [
++    "codec_api.h",
++    "codec_app_def.h",
++    "codec_def.h",
++    "codec_ver.h",
++  ]
++}
++
++group("common") {
++  if (use_system_openh264) {
++    deps = [ ":openh264_shim" ]
++    public_configs = [ ":system_openh264" ]
++  } else {
++    public_deps = [ ":bundled_common" ]
++  }
++}
++
++group("processing") {
++  if (use_system_openh264) {
++    deps = [ ":openh264_shim" ]
++    public_configs = [ ":system_openh264" ]
++  } else {
++    public_deps = [ ":bundled_processing" ]
++  }
++}
++
++group("encoder") {
++  if (use_system_openh264) {
++    deps = [ ":openh264_shim" ]
++    public_configs = [
++      ":system_openh264",
++      ":encoder_cfi_flags",
++    ]
++  } else {
++    public_deps = [ ":bundled_encoder" ]
++  }
++}
+--- a/third_party/openscreen/src/platform/base/error.h
++++ b/third_party/openscreen/src/platform/base/error.h
+@@ -6,6 +6,7 @@
+ #define PLATFORM_BASE_ERROR_H_
+ 
+ #include <cassert>
++#include <cstdint>
+ #include <ostream>
+ #include <string>
+ #include <utility>
+--- a/third_party/opus/BUILD.gn
++++ b/third_party/opus/BUILD.gn
+@@ -3,8 +3,15 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/arm.gni")
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
+ import("//testing/test.gni")
+ 
++declare_args() {
++  use_system_opus = false
++  has_perl = false
++}
++
+ # If ARM optimizations shall be used to accelerate performance.
+ use_opus_arm_optimization =
+     current_cpu == "arm" ||
+@@ -16,7 +23,7 @@
+ # Based on the conditions in celt/arm/armcpu.c:
+ # defined(_MSC_VER) || defined(__linux__).
+ use_opus_arm_rtcd =
+-    current_cpu == "arm" && (is_win || is_android || is_linux || is_chromeos)
++    current_cpu == "arm" && (is_win || is_android || is_linux || is_chromeos) && has_perl
+ 
+ config("opus_config") {
+   include_dirs = [ "src/include" ]
+@@ -193,7 +200,7 @@
+ 
+ # Note: Do not add any defines or include_dirs to this target, those should all
+ # go in the opus_private_config so they can be shared with intrinsic targets.
+-static_library("opus") {
++static_library("bundled_opus") {
+   sources = [
+     "src/celt/_kiss_fft_guts.h",
+     "src/celt/arch.h",
+@@ -587,3 +594,29 @@
+     }
+   }
+ }
++
++if (use_system_opus) {
++  pkg_config("system_opus") {
++    packages = [ "opus" ]
++  }
++}
++
++shim_headers("opus_shim") {
++  root_path = "src/include"
++  headers = [
++    "opus.h",
++    "opus_custom.h",
++    "opus_defines.h",
++    "opus_multistream.h",
++    "opus_types.h",
++  ]
++}
++
++group("opus") {
++  if (use_system_opus) {
++    deps = [ ":opus_shim" ]
++    public_configs = [ ":system_opus" ]
++  } else {
++    public_deps = [ ":bundled_opus" ]
++  }
++}
+--- a/third_party/protobuf/BUILD.gn
++++ b/third_party/protobuf/BUILD.gn
+@@ -43,6 +43,30 @@
+   include_dirs = [ "src" ]
+ }
+ 
++if (qtwebengine_private_tool_dir != "") {
++  config("system_protobuf_lite_config") {
++    defines = [
++      "GOOGLE_PROTOBUF_NO_RTTI",
++      "NOMINMAX",
++      "PROTOBUF_USE_DLLS",
++    ]
++    libs = [ "protobuf-lite" ]
++  }
++
++  config("system_protobuf_full_config") {
++    defines = [
++      "GOOGLE_PROTOBUF_NO_RTTI",
++      "NOMINMAX",
++      "PROTOBUF_USE_DLLS",
++    ]
++    libs = [ "protobuf" ]
++  }
++
++  source_set("protobuf_lite") {
++    public = protobuf_headers
++    public_configs = [ ":system_protobuf_lite_config" ]
++  }
++} else {
+ component("protobuf_lite") {
+   sources = protobuf_lite_sources
+   public = protobuf_headers
+@@ -81,10 +105,18 @@
+     defines = [ "LIBPROTOBUF_EXPORTS" ]
+   }
+ }
++}
+ 
+ # This is the full, heavy protobuf lib that's needed for c++ .protos that don't
+ # specify the LITE_RUNTIME option. The protocol compiler itself (protoc) falls
+ # into that category. Do not use in Chrome code.
++if (qtwebengine_private_tool_dir != "") {
++  source_set("protobuf_full") {
++    public = protobuf_headers
++    public_configs = [ ":system_protobuf_full_config" ]
++    public_deps = [ ":protobuf_lite" ]
++  }
++} else {
+ static_library("protobuf_full") {
+   if (defined(build_with_chromium) && build_with_chromium) {
+     # Prevent people from depending on this outside our file.
+@@ -187,6 +219,7 @@
+   }
+   public_configs = [ ":protobuf_config" ]
+ }
++}
+ 
+ # Only compile the compiler for the host architecture.
+ if (current_toolchain == host_toolchain) {
+--- a/third_party/protobuf/proto_library.gni
++++ b/third_party/protobuf/proto_library.gni
+@@ -140,12 +140,13 @@
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/cronet/config.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
++import("//build/config/qtwebengine_private_paths.gni")
+ import("//build/toolchain/kythe.gni")
+ 
+ declare_args() {
+   # Allows subprojects to omit javascript dependencies (e.g.) closure_compiler
+   # and google-closure-library.
+-  enable_js_protobuf = !is_cronet_build
++  enable_js_protobuf = false
+ }
+ 
+ declare_args() {
+@@ -291,7 +292,7 @@
+   _generate_javascript = defined(invoker.generate_javascript) &&
+                          invoker.generate_javascript && enable_js_protobuf
+   _generate_typescript = defined(invoker.generate_typescript) &&
+-                         invoker.generate_typescript && enable_js_protobuf
++                         invoker.generate_typescript
+   _generate_with_plugin = defined(invoker.generator_plugin_label) ||
+                           defined(invoker.generator_plugin_script)
+ 
+@@ -562,7 +563,9 @@
+                   _protoc_gen_ts_path,
+                   "//tools/protoc_wrapper/protoc-gen-ts_proto.py",
+                 ] + _protoc_gen_ts_runtime_deps
+-      deps += [ "//third_party/node:check_version" ]
++      if (!is_mingw) {
++        deps += [ "//third_party/node:check_version" ]
++      }
+     }
+ 
+     if (_generate_with_plugin) {
+@@ -710,7 +713,7 @@
+           public_deps += [ "$_this_dir:protobuf_lite" ]
+         }
+ 
+-        if (is_win) {
++        if (is_msvc) {
+           cflags = [
+             # disable: C4125 decimal digit terminates octal escape sequence
+             # Protoc generates such sequences frequently, there's no obvious
+--- a/third_party/protobuf/python/google/protobuf/internal/api_implementation.py
++++ b/third_party/protobuf/python/google/protobuf/internal/api_implementation.py
+@@ -45,7 +45,9 @@
+     if not mod:
+       raise ImportError(mod_name + ' import succeeded but was None')
+     return True
+-  except ImportError:
++  except (ImportError, AttributeError):
++    # A system protobuf's native module can be found next to this pure
++    # Python copy and fail against it.
+     return False
+ 
+ 
+--- a/third_party/re2/BUILD.gn
++++ b/third_party/re2/BUILD.gn
+@@ -2,13 +2,19 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/linux/pkg_config.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
++import("//build/shim_headers.gni")
++
++declare_args() {
++  use_system_re2 = false
++}
+ 
+ config("re2_config") {
+   include_dirs = [ "src" ]
+ }
+ 
+-static_library("re2") {
++static_library("bundled_re2") {
+   sources = [
+     "src/re2/bitmap256.cc",
+     "src/re2/bitmap256.h",
+@@ -60,3 +66,33 @@
+   sources = [ "src/re2/fuzzing/re2_fuzzer.cc" ]
+   deps = [ ":re2" ]
+ }
++
++shim_headers("re2_shim") {
++  root_path = "src/re2"
++  prefix = "re2/"
++  headers = [
++    "filtered_re2.h",
++    "re2.h",
++    "set.h",
++    "stringpiece.h"
++  ]
++}
++
++if (use_system_re2) {
++  pkg_config("re2_from_pkgconfig") {
++    packages = [ "re2" ]
++  }
++
++  source_set("system_re2") {
++    deps = [ ":re2_shim" ]
++    public_configs = [ ":re2_from_pkgconfig" ]
++  }
++}
++
++group("re2") {
++  if (use_system_re2) {
++    public_deps = [ ":system_re2" ]
++  } else {
++    public_deps = [ ":bundled_re2" ]
++  }
++}
+--- a/third_party/screen-ai/BUILD.gn
++++ b/third_party/screen-ai/BUILD.gn
+@@ -2,10 +2,14 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/features.gni")
++
+ group("screen_ai") {
+   # Note that this group depends on data that must be used only for test. If we
+   # need to remove/update the testonly variable below, we must go through a
+   # security review.
+   testonly = true
+-  data = [ "//third_party/screen-ai/" ]
++  if (!is_qtwebengine) {
++    data = [ "//third_party/screen-ai/" ]
++  }
+ }
+--- a/third_party/simdutf/BUILD.gn
++++ b/third_party/simdutf/BUILD.gn
+@@ -14,10 +14,13 @@
+   sources = [ "simdutf.cpp" ]
+   public_deps = [ ":header" ]
+   public_configs = [ ":simdutf_config" ]
+-  cflags_cc = [
+-    "-Wno-unused-const-variable",
+-    "-Wno-unused-function",
+-  ]
++  cflags_cc = []
++  if (!is_msvc) {
++    cflags_cc += [
++      "-Wno-unused-const-variable",
++      "-Wno-unused-function",
++    ]
++  }
+   if (is_win) {
+     # Supress dllexports when included in chrome.exe.
+     defines = [ "SIMDUTF_DLLIMPORTEXPORT=" ]
+--- a/third_party/snappy/BUILD.gn
++++ b/third_party/snappy/BUILD.gn
+@@ -2,7 +2,9 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-import("//testing/test.gni")
++declare_args() {
++  use_system_snappy = false
++}
+ 
+ config("snappy_config") {
+   include_dirs = [ "src" ]
+@@ -26,7 +28,7 @@
+   }
+ }
+ 
+-static_library("snappy") {
++static_library("bundled_snappy") {
+   sources = [
+     "src/snappy-internal.h",
+     "src/snappy-sinksource.cc",
+@@ -58,3 +60,38 @@
+   # platforms that we build for.
+   defines = [ "HAVE_CONFIG_H" ]
+ }
++
++if (use_system_snappy) {
++  import("//build/shim_headers.gni")
++
++  shim_headers("snappy_shim") {
++    root_path = "src"
++    headers = [
++      "snappy-c.h",
++      "snappy-sinksource.h",
++      "snappy.h",
++    ]
++  }
++  shim_headers("snappy_shim_platform") {
++    if (is_win) {
++      root_path = "win32"
++    } else if (is_mac) {
++      root_path = "mac"
++    } else {
++      root_path = "linux"
++    }
++    headers = [ "snappy-stubs-public.h" ]
++  }
++
++  source_set("snappy") {
++    deps = [
++      ":snappy_shim",
++      ":snappy_shim_platform"
++    ]
++    libs = [ "snappy" ]
++  }
++} else {
++  group("snappy") {
++    public_deps = [ ":bundled_snappy" ]
++  }
++}
+--- a/third_party/spirv-tools/src/BUILD.gn
++++ b/third_party/spirv-tools/src/BUILD.gn
+@@ -188,7 +188,7 @@
+       "-Wno-unreachable-code-break",
+       "-Wno-unreachable-code-return",
+     ]
+-  } else if (!is_win) {
++  } else if (!is_win || is_mingw) {
+     # Work around a false-positive on a Skia GCC 10 builder.
+     cflags += [ "-Wno-format-truncation" ]
+   } else {
+@@ -196,7 +196,7 @@
+     cflags += [ "/Zc:__cplusplus" ]
+   }
+ 
+-  if (!is_win) {
++  if (!is_win || is_mingw) {
+     cflags += [ "-std=c++17" ]
+   } else {
+     cflags += [ "/std:c++17" ]
+--- a/third_party/sqlite/BUILD.gn
++++ b/third_party/sqlite/BUILD.gn
+@@ -173,7 +173,7 @@
+       "-Wno-#warnings",
+     ]
+   }
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     cflags += [ "/wd4101" ]  # 'zTrace' unreferenced variable in src/src/vdbe.c
+   }
+ }
+--- a/third_party/tflite/BUILD.gn
++++ b/third_party/tflite/BUILD.gn
+@@ -115,10 +115,14 @@
+   }
+ 
+   if (is_win) {
+-    cflags += [
+-      "/DTFL_COMPILE_LIBRARY",
+-      "/wd4018",
+-    ]
++    if (is_msvc) {
++      cflags += [
++        "/DTFL_COMPILE_LIBRARY",
++        "/wd4018",
++      ]
++    } else {
++      defines += [ "TFL_COMPILE_LIBRARY" ]
++    }
+ 
+     defines += [ "TFLITE_MMAP_DISABLED" ]
+   }
+--- a/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/mmap_handle.cc
++++ b/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/mmap_handle.cc
+@@ -14,7 +14,7 @@
+ ==============================================================================*/
+ #include "tensorflow/lite/delegates/xnnpack/mmap_handle.h"
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ #include <io.h>
+ #include <windows.h>
+ #else
+@@ -26,6 +26,7 @@
+ #include <sys/stat.h>
+ 
+ #include <cerrno>
++#include <string>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+@@ -78,7 +79,7 @@
+                        "cannot mmap invalid file descriptor %d ('%s').",
+                        fd.Value(), path);
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+   struct _stat64 file_stats;
+   XNNPACK_RETURN_CHECK(_fstat64(fd.Value(), &file_stats) == 0,
+                        "could not access file stats to get size ('%s'): %s.",
+@@ -100,7 +101,7 @@
+   fd.SetPos(offset);
+   XNNPACK_RETURN_CHECK(fd.Read(data_, size_), "could not read file ('%s'): %s.",
+                        safe_path, strerror(errno));
+-#elif defined(_MSC_VER)
++#elif defined(_WIN32)
+   HANDLE osf_handle = reinterpret_cast<HANDLE>(_get_osfhandle(fd.Value()));
+   XNNPACK_RETURN_CHECK(osf_handle != INVALID_HANDLE_VALUE,
+                        "could not convert file descriptor to file handle.");
+@@ -182,7 +183,7 @@
+   if (data_) {
+ #if defined(XNNPACK_CACHE_NO_MMAP_FOR_TEST)
+     delete[] data_;
+-#elif defined(_MSC_VER)
++#elif defined(_WIN32)
+     UnmapViewOfFile(data_);
+     CloseHandle(file_mapping_);
+ #else
+--- a/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/mmap_handle.h
++++ b/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/mmap_handle.h
+@@ -15,7 +15,7 @@
+ #ifndef TENSORFLOW_LITE_DELEGATES_XNNPACK_MMAP_HANDLE_H_
+ #define TENSORFLOW_LITE_DELEGATES_XNNPACK_MMAP_HANDLE_H_
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ #include <windows.h>
+ #endif
+ 
+@@ -130,7 +130,7 @@
+   size_t offset_ = 0;
+   size_t offset_page_adjustment_ = 0;
+   uint8_t* data_ = nullptr;
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+   HANDLE file_mapping_ = 0;
+ #endif
+ };
+--- a/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/windows_util.cc
++++ b/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/windows_util.cc
+@@ -14,7 +14,7 @@
+ ==============================================================================*/
+ #include "tensorflow/lite/delegates/xnnpack/windows_util.h"
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ 
+ #include <windows.h>
+ 
+--- a/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/windows_util.h
++++ b/third_party/tflite/src/tensorflow/lite/delegates/xnnpack/windows_util.h
+@@ -19,7 +19,7 @@
+  * want to remove it...*/
+ // IWYU pragma: always_keep
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ 
+ #include <string>
+ 
+@@ -31,6 +31,6 @@
+ 
+ };  // namespace tflite::xnnpack
+ 
+-#endif  // defined(_MSC_VER)
++#endif  // defined(_WIN32)
+ 
+ #endif  // TENSORFLOW_LITE_DELEGATES_XNNPACK_WINDOWS_UTIL_H_
+--- a/third_party/vulkan-headers/src/BUILD.gn
++++ b/third_party/vulkan-headers/src/BUILD.gn
+@@ -13,10 +13,10 @@
+     defines += [ "VK_USE_PLATFORM_WIN32_KHR" ]
+   }
+   if (defined(vulkan_use_x11) && vulkan_use_x11) {
+-    defines += [
+-      "VK_USE_PLATFORM_XCB_KHR",
+-      "VK_USE_PLATFORM_XLIB_KHR",
+-    ]
++    defines += [ "VK_USE_PLATFORM_XCB_KHR" ]
++    if (!defined(vulkan_no_xlib_headers) || !vulkan_no_xlib_headers) {
++      defines += [ "VK_USE_PLATFORM_XLIB_KHR" ]
++    }
+   }
+   if (defined(vulkan_use_wayland) && vulkan_use_wayland) {
+     defines += [ "VK_USE_PLATFORM_WAYLAND_KHR" ]
+--- a/third_party/vulkan-headers/src/include/vulkan/vulkan_core.h
++++ b/third_party/vulkan-headers/src/include/vulkan/vulkan_core.h
+@@ -9544,8 +9544,8 @@
+ 
+ // VK_KHR_video_encode_h264 is a preprocessor guard. Do not pass it to API calls.
+ #define VK_KHR_video_encode_h264 1
+-#include "vk_video/vulkan_video_codec_h264std.h"
+-#include "vk_video/vulkan_video_codec_h264std_encode.h"
++#include "../vk_video/vulkan_video_codec_h264std.h"
++#include "../vk_video/vulkan_video_codec_h264std_encode.h"
+ #define VK_KHR_VIDEO_ENCODE_H264_SPEC_VERSION 14
+ #define VK_KHR_VIDEO_ENCODE_H264_EXTENSION_NAME "VK_KHR_video_encode_h264"
+ 
+@@ -9745,8 +9745,8 @@
+ 
+ // VK_KHR_video_encode_h265 is a preprocessor guard. Do not pass it to API calls.
+ #define VK_KHR_video_encode_h265 1
+-#include "vk_video/vulkan_video_codec_h265std.h"
+-#include "vk_video/vulkan_video_codec_h265std_encode.h"
++#include "../vk_video/vulkan_video_codec_h265std.h"
++#include "../vk_video/vulkan_video_codec_h265std_encode.h"
+ #define VK_KHR_VIDEO_ENCODE_H265_SPEC_VERSION 14
+ #define VK_KHR_VIDEO_ENCODE_H265_EXTENSION_NAME "VK_KHR_video_encode_h265"
+ 
+@@ -9972,7 +9972,7 @@
+ 
+ // VK_KHR_video_decode_h264 is a preprocessor guard. Do not pass it to API calls.
+ #define VK_KHR_video_decode_h264 1
+-#include "vk_video/vulkan_video_codec_h264std_decode.h"
++#include "../vk_video/vulkan_video_codec_h264std_decode.h"
+ #define VK_KHR_VIDEO_DECODE_H264_SPEC_VERSION 9
+ #define VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME "VK_KHR_video_decode_h264"
+ 
+@@ -11282,7 +11282,7 @@
+ 
+ // VK_KHR_video_decode_h265 is a preprocessor guard. Do not pass it to API calls.
+ #define VK_KHR_video_decode_h265 1
+-#include "vk_video/vulkan_video_codec_h265std_decode.h"
++#include "../vk_video/vulkan_video_codec_h265std_decode.h"
+ #define VK_KHR_VIDEO_DECODE_H265_SPEC_VERSION 8
+ #define VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME "VK_KHR_video_decode_h265"
+ typedef struct VkVideoDecodeH265ProfileInfoKHR {
+@@ -12917,8 +12917,8 @@
+ 
+ // VK_KHR_video_decode_av1 is a preprocessor guard. Do not pass it to API calls.
+ #define VK_KHR_video_decode_av1 1
+-#include "vk_video/vulkan_video_codec_av1std.h"
+-#include "vk_video/vulkan_video_codec_av1std_decode.h"
++#include "../vk_video/vulkan_video_codec_av1std.h"
++#include "../vk_video/vulkan_video_codec_av1std_decode.h"
+ #define VK_MAX_VIDEO_AV1_REFERENCES_PER_FRAME_KHR 7U
+ #define VK_KHR_VIDEO_DECODE_AV1_SPEC_VERSION 1
+ #define VK_KHR_VIDEO_DECODE_AV1_EXTENSION_NAME "VK_KHR_video_decode_av1"
+--- a/third_party/vulkan-loader/src/BUILD.gn
++++ b/third_party/vulkan-loader/src/BUILD.gn
+@@ -37,7 +37,7 @@
+ 
+ config("vulkan_internal_config") {
+   defines = [ "VK_ENABLE_BETA_EXTENSIONS" ]
+-  if (is_clang || !is_win) {
++  if (is_clang || !is_msvc) {
+     cflags = [
+       "-Wno-conversion",
+       "-Wno-extra-semi",
+@@ -78,7 +78,7 @@
+   ]
+ 
+   cflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/wd4201" ]
+   }
+   if (is_linux || is_chromeos) {
+@@ -103,6 +103,9 @@
+     # applications created using Vulkan-Hpp can run correctly.
+     cflags += [ "-fno-sanitize=function" ]
+   }
++  if (!vulkan_loader_shared) {
++    defines += [ "BUILD_STATIC_LOADER" ]
++  }
+ }
+ 
+ if (!is_android) {
+@@ -244,7 +247,13 @@
+         "$target_gen_dir/loader.rc",
+         "loader/vulkan-1.def",
+       ]
+-      if (!is_clang) {
++      if (!vulkan_loader_shared) {
++        sources -= [
++          "loader/loader.rc",
++          "loader/vulkan-1.def",
++        ]
++      }
++      if (is_msvc && !is_clang) {
+         cflags = [
+           "/wd4054",  # Type cast from function pointer
+           "/wd4055",  # Type cast from data pointer
+@@ -263,7 +272,11 @@
+       if (is_clang) {
+         cflags = [ "-Wno-incompatible-pointer-types" ]
+       }
+-      libs = [ "Cfgmgr32.lib" ]
++      if (is_mingw) {
++        libs = [ "cfgmgr32" ]
++      } else {
++        libs = [ "Cfgmgr32.lib" ]
++      }
+       deps += [ ":gen_loader_rc" ]
+     }
+     if (is_linux || is_chromeos) {
+--- a/third_party/vulkan-loader/src/loader/loader_windows.c
++++ b/third_party/vulkan-loader/src/loader/loader_windows.c
+@@ -95,6 +95,7 @@
+ #endif
+ }
+ 
++#ifndef BUILD_STATIC_LOADER
+ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
+     (void)hinst;
+     switch (reason) {
+@@ -116,6 +117,7 @@
+     }
+     return TRUE;
+ }
++#endif
+ 
+ bool windows_add_json_entry(const struct loader_instance *inst,
+                             char **reg_data,    // list of JSON files
+--- a/third_party/vulkan_memory_allocator/BUILD.gn
++++ b/third_party/vulkan_memory_allocator/BUILD.gn
+@@ -10,7 +10,7 @@
+ 
+ config("vulkan_memory_allocator_config") {
+   include_dirs = [ "include" ]
+-  if (is_clang) {
++  if (is_clang || !is_msvc) {
+     cflags_cc = [
+       "-Wno-c++98-compat-extra-semi",
+       "-Wno-deprecated-copy",
+@@ -23,7 +23,7 @@
+       "-Wno-thread-safety",
+     ]
+   }
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     cflags_cc = [
+       "/wd4189",  # local variable is initialized but not referenced
+     ]
+--- a/third_party/woff2/BUILD.gn
++++ b/third_party/woff2/BUILD.gn
+@@ -33,7 +33,7 @@
+   public_configs = [ ":woff2_includes" ]
+ 
+   # TODO(ksakamoto): http://crbug.com/167187
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [ "/wd4267" ]  # Conversion from size_t to 'type'.
+   }
+ }
+--- a/third_party/zstd/BUILD.gn
++++ b/third_party/zstd/BUILD.gn
+@@ -92,6 +92,9 @@
+   if (current_cpu == "x64" && !is_win) {
+     sources += [ "src/lib/decompress/huf_decompress_amd64.S" ]
+   }
++  if (is_mingw) {
++    defines = [ "ZSTD_DISABLE_ASM" ]
++  }
+   configs -= [
+     "//build/config/compiler:chromium_code",
+     "//build/config/compiler:default_optimization",

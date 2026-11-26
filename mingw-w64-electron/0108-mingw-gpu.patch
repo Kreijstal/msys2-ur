@@ -1,0 +1,1353 @@
+--- a/gpu/BUILD.gn
++++ b/gpu/BUILD.gn
+@@ -339,7 +339,7 @@
+     sources += [ "command_buffer/service/shared_image/iosurface_image_backing_factory_unittest.cc" ]
+   } else if (is_win) {
+     libs += [ "d3d12.lib" ]
+-    libs += [ "d3d11.lib" ]
++    libs += [ "d3d11" ]
+     deps += [
+       "//third_party/microsoft_dxheaders:dxguids",
+       "//ui/platform_window",
+--- a/gpu/command_buffer/client/shared_image_interface.cc
++++ b/gpu/command_buffer/client/shared_image_interface.cc
+@@ -15,7 +15,7 @@
+ #include "gpu/command_buffer/common/shared_image_usage.h"
+ #include "ui/gfx/buffer_format_util.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #endif
+ 
+@@ -155,14 +155,14 @@
+   }
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void SharedImageInterface::UpdateSharedImage(
+     const SyncToken& sync_token,
+     scoped_refptr<gfx::D3DSharedFence> d3d_shared_fence,
+     const Mailbox& mailbox) {
+   NOTIMPLEMENTED_LOG_ONCE();
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ void SharedImageInterface::CreateSharedImagePool(
+     const SharedImagePoolId& pool_id,
+--- a/gpu/command_buffer/client/shared_image_interface.h
++++ b/gpu/command_buffer/client/shared_image_interface.h
+@@ -40,7 +40,7 @@
+ class GpuFence;
+ class Size;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ class D3DSharedFence;
+ #endif
+ }  // namespace gfx
+@@ -315,7 +315,7 @@
+       bool register_with_image_pipe) = 0;
+ #endif  // BUILDFLAG(IS_FUCHSIA)
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // Update fence between processes. Register D3DSharedFence in GPU process
+   // first and then use DXGIHandleToken to identify the fence between processes
+   // and pass signaled fence value from current process to GPU process.
+@@ -323,7 +323,7 @@
+       const SyncToken& sync_token,
+       scoped_refptr<gfx::D3DSharedFence> d3d_shared_fence,
+       const Mailbox& mailbox);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+   // Generates an unverified SyncToken that is released after all previous
+   // commands on this interface have executed on the service side.
+--- a/gpu/command_buffer/service/BUILD.gn
++++ b/gpu/command_buffer/service/BUILD.gn
+@@ -102,10 +102,12 @@
+   config("service_win_linker_flags") {
+     # This is in a separate config so the flags can be applied to dependents.
+     # ldflags in GN aren't automatically inherited.
+-    ldflags = [
+-      # Linking with OneCore.lib causes the following dlls to load.
+-      "/DELAYLOAD:api-ms-win-core-handle-l1-1-0.dll",
+-    ]
++    if (is_msvc) {
++      ldflags = [
++        # Linking with OneCore.lib causes the following dlls to load.
++        "/DELAYLOAD:api-ms-win-core-handle-l1-1-0.dll",
++      ]
++    }
+   }
+ }
+ 
+@@ -363,7 +365,9 @@
+ 
+   # This target pulls in angle headers that can't be built with this
+   # warning active: crbug.com/430317494
+-  cflags_cc = [ "-Wno-thread-safety" ]
++  if (!is_msvc) {
++    cflags_cc = [ "-Wno-thread-safety" ]
++  }
+ 
+   public_deps = [
+     "//base",
+@@ -615,7 +619,24 @@
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    sources += [
++      "dxgi_shared_handle_manager.cc",
++      "dxgi_shared_handle_manager.h",
++      "shared_image/d3d_image_backing.cc",
++      "shared_image/d3d_image_backing.h",
++      "shared_image/d3d_image_backing_factory.cc",
++      "shared_image/d3d_image_backing_factory.h",
++      "shared_image/d3d_image_representation.cc",
++      "shared_image/d3d_image_representation.h",
++      "shared_image/d3d_image_utils.cc",
++      "shared_image/d3d_image_utils.h",
++    ]
++    libs = [ "d3d12", "dxguid", "onecore" ]
++    all_dependent_configs = [ ":service_win_linker_flags" ]
++  }
++
++  if (is_msvc) {
+     sources += [
+       "dxgi_shared_handle_manager.cc",
+       "dxgi_shared_handle_manager.h",
+--- a/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
+@@ -164,6 +164,7 @@
+ 
+ D3DImageBacking::GLTextureHolder::~GLTextureHolder() = default;
+ 
++#if BUILDFLAG(USE_DAWN)
+ // PersistentGraphiteDawnAccess. This is ref counted because it would out-live
+ // the parent backing when its ref is kept inside a GraphiteTextureHolder.
+ class D3DImageBacking::PersistentGraphiteDawnAccess
+@@ -368,6 +369,7 @@
+   scoped_refptr<DawnSharedTextureCache> shared_texture_cache_;
+   scoped_refptr<PersistentGraphiteDawnAccess> persistent_graphite_dawn_access_;
+ };
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ // static
+ scoped_refptr<D3DImageBacking::GLTextureHolder>
+@@ -563,9 +565,12 @@
+       use_update_subresource1_(use_update_subresource1),
+       share_dxgi_handle_with_other_backings_(
+           dxgi_shared_handle_state_ && share_dxgi_handle_with_other_backings),
+-      angle_d3d11_device_(gl::QueryD3D11DeviceObjectFromANGLE()),
+-      dawn_shared_texture_cache_(
+-          base::MakeRefCounted<DawnSharedTextureCache>()) {
++      angle_d3d11_device_(gl::QueryD3D11DeviceObjectFromANGLE())
++#if BUILDFLAG(USE_DAWN)
++      , dawn_shared_texture_cache_(
++          base::MakeRefCounted<DawnSharedTextureCache>())
++#endif
++{
+   if (d3d11_texture_) {
+     d3d11_texture_->GetDevice(&texture_d3d11_device_);
+     d3d11_texture_->GetDesc(&d3d11_texture_desc_);
+@@ -591,9 +596,12 @@
+       d3d12_resource_(std::move(d3d12_resource)),
+       texture_target_(0),
+       array_slice_(0),
+-      use_update_subresource1_(false),
+-      dawn_shared_texture_cache_(
+-          base::MakeRefCounted<DawnSharedTextureCache>()) {}
++      use_update_subresource1_(false)
++#if BUILDFLAG(USE_DAWN)
++      , dawn_shared_texture_cache_(
++          base::MakeRefCounted<DawnSharedTextureCache>())
++#endif
++{}
+ 
+ D3DImageBacking::~D3DImageBacking() {
+   if (!have_context()) {
+@@ -803,6 +811,7 @@
+   std::move(readback_cb).Run(ReadbackFromStagingTexture(pixmaps));
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ std::unique_ptr<DawnImageRepresentation> D3DImageBacking::ProduceDawn(
+     SharedImageManager* manager,
+     MemoryTypeTracker* tracker,
+@@ -994,13 +1003,16 @@
+ 
+   return texture;
+ }
++#endif  // BUILDFLAG(USE_DAWN)
+ 
++#if BUILDFLAG(IS_WIN)
+ void D3DImageBacking::UpdateExternalFence(
+     scoped_refptr<gfx::D3DSharedFence> external_fence) {
+   // TODO(crbug.com/40192861): Handle cases that write_fences_ is not empty.
+   AutoLock auto_lock(this);
+   write_fences_.insert(std::move(external_fence));
+ }
++#endif
+ 
+ std::unique_ptr<VideoImageRepresentation> D3DImageBacking::ProduceVideo(
+     SharedImageManager* manager,
+@@ -1020,7 +1032,7 @@
+       manager, this, tracker, device, d3d11_texture_);
+ }
+ 
+-std::vector<scoped_refptr<gfx::D3DSharedFence>>
++std::optional<std::vector<scoped_refptr<gfx::D3DSharedFence>>>
+ D3DImageBacking::GetPendingWaitFences(
+     const Microsoft::WRL::ComPtr<ID3D11Device>& wait_d3d11_device,
+     const wgpu::Device& wait_dawn_device,
+@@ -1030,33 +1042,40 @@
+   // (i.e. scanout cases) means we always need to check for the presence of the
+   // availability fence.
+   if (!use_cross_device_fence_synchronization() && !dcomp_texture_) {
+-    return {};
++    return std::vector<scoped_refptr<gfx::D3DSharedFence>>{};
+   }
+ 
+   // Lazily create and signal the D3D11 fence on the texture's original device
+   // if not present and we're using the backing on another device.
+-  auto& texture_device_fence = d3d11_signaled_fence_map_[texture_d3d11_device_];
++  auto it = d3d11_signaled_fence_map_.find(texture_d3d11_device_);
++  scoped_refptr<gfx::D3DSharedFence> texture_device_fence =
++      it != d3d11_signaled_fence_map_.end() ? it->second : nullptr;
++
+   if (wait_d3d11_device != texture_d3d11_device_ && !texture_device_fence) {
+     texture_device_fence =
+         gfx::D3DSharedFence::CreateForD3D11(texture_d3d11_device_);
+     if (!texture_device_fence) {
+       LOG(ERROR) << "Failed to retrieve D3D11 signal fence";
+-      return {};
++      return std::nullopt;
+     }
+     // Make D3D11 device wait for |write_fences_| since we'll replace it below.
+     for (auto& fence : write_fences_) {
+       if (!fence->WaitD3D11(texture_d3d11_device_)) {
+         LOG(ERROR) << "Failed to wait for write fence";
+-        return {};
++        return std::nullopt;
+       }
+     }
+     if (!texture_device_fence->IncrementAndSignalD3D11()) {
+       LOG(ERROR) << "Failed to signal D3D11 signal fence";
+-      return {};
++      return std::nullopt;
+     }
+     // Store it in |write_fences_| so it's waited on for all subsequent access.
+     write_fences_.clear();
+     write_fences_.insert(texture_device_fence);
++
++    // Insert in the map only when everything succeeds.
++    d3d11_signaled_fence_map_.insert_or_assign(texture_d3d11_device_,
++                                               std::move(texture_device_fence));
+   }
+ 
+   // TODO(crbug.com/335003893): Investigate how to avoid passing any fences back
+@@ -1085,6 +1104,7 @@
+   return wait_fences;
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ int D3DImageBacking::TrackBeginAccessToWGPUTexture(wgpu::Texture texture) {
+   return wgpu_texture_ongoing_accesses_[texture.Get()]++;
+ }
+@@ -1162,11 +1182,15 @@
+   CHECK(shared_texture_memory);
+ 
+   // Defer clearing fences until later to handle Dawn failure to import texture.
+-  std::vector<scoped_refptr<gfx::D3DSharedFence>> wait_fences =
++  auto wait_fences =
+       GetPendingWaitFences(dawn_d3d11_device, device, write_access);
++  if (!wait_fences) {
++    LOG(ERROR) << "Failed to get pending wait fences";
++    return nullptr;
++  }
+   std::vector<wgpu::SharedFence> shared_fences;
+   std::vector<uint64_t> signaled_values;
+-  for (auto& wait_fence : wait_fences) {
++  for (auto& wait_fence : *wait_fences) {
+     // TODO(crbug.com/335003893): Look into caching the wgpu::SharedFence object
+     // in gfx::D3DSharedFence.
+     shared_fences.push_back(CreateDawnSharedFence(device, wait_fence));
+@@ -1384,6 +1408,7 @@
+   }
+   return dawn_shared_texture_cache_->GetSharedTextureMemory(device);
+ }
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ bool D3DImageBacking::BeginAccessD3D11(
+     Microsoft::WRL::ComPtr<ID3D11Device> d3d11_device,
+@@ -1391,6 +1416,7 @@
+     bool is_overlay_access) {
+   AutoLock auto_lock(this);
+ 
++#if BUILDFLAG(USE_DAWN)
+   if (persistent_graphite_dawn_access_) {
+     if (persistent_graphite_dawn_access_->IsGraphiteD3D11Device(d3d11_device)) {
+       FlushGraphiteCommandsIfNeeded();
+@@ -1400,15 +1426,20 @@
+       InvalidatePersistentGraphiteDawnAccess();
+     }
+   }
++#endif
+ 
+   if (!ValidateBeginAccess(write_access)) {
+     return false;
+   }
+ 
+   // Defer clearing fences until later to handle D3D11 failure to synchronize.
+-  std::vector<scoped_refptr<gfx::D3DSharedFence>> wait_fences =
++  auto wait_fences =
+       GetPendingWaitFences(d3d11_device, /*dawn_device=*/nullptr, write_access);
+-  for (auto& wait_fence : wait_fences) {
++  if (!wait_fences) {
++    LOG(ERROR) << "Failed to get pending wait fences";
++    return false;
++  }
++  for (auto& wait_fence : *wait_fences) {
+     if (!wait_fence->WaitD3D11(d3d11_device)) {
+       LOG(ERROR) << "Failed to wait for fence";
+       return false;
+@@ -1444,13 +1475,13 @@
+   // the texture on one device or using a keyed mutex. The fence is lazily
+   // created on the first access from another device in GetPendingWaitFences().
+   D3DSharedFenceSet signaled_fence;
+-  if (use_cross_device_fence_synchronization()) {
++  if (use_cross_device_fence_synchronization() && !is_texture_device) {
+     auto& d3d11_signal_fence = d3d11_signaled_fence_map_[d3d11_device];
+     if (d3d11_signal_fence) {
+       if (d3d11_signal_fence->IncrementAndSignalD3D11()) {
+         signaled_fence.insert(d3d11_signal_fence);
+       } else {
+-        LOG(ERROR) << "Failed to signal D3D11 device fence on EndAccess";
++        // LOG(ERROR) << "Failed to signal D3D11 device fence on EndAccess";
+       }
+     }
+   }
+@@ -1463,9 +1494,11 @@
+     EndDCompTextureAccess();
+   }
+ 
++#if BUILDFLAG(USE_DAWN)
+   if (in_write_access_) {
+     NotifyGraphiteAboutInitializedStatus();
+   }
++#endif
+ 
+   EndAccessCommon(signaled_fence);
+ }
+@@ -1530,6 +1563,7 @@
+       /*d3d11_signal_device=*/nullptr, std::move(d3d11_fence), fence_value);
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ std::unique_ptr<DawnBufferRepresentation> D3DImageBacking::ProduceDawnBuffer(
+     SharedImageManager* manager,
+     MemoryTypeTracker* tracker,
+@@ -1572,6 +1606,11 @@
+     wgpu::BackendType backend_type,
+     wgpu::BufferUsage usage) {
+   AutoLock auto_lock(this);
++
++  if (!ValidateBeginAccess(true)) {
++    return nullptr;
++  }
++
+   Microsoft::WRL::ComPtr<ID3D12Device> dawn_d3d12_device;
+   if (backend_type == wgpu::BackendType::D3D12) {
+     dawn_d3d12_device = dawn::native::d3d12::GetD3D12Device(device.Get());
+@@ -1654,6 +1693,7 @@
+ 
+   EndAccessCommon(signaled_fences);
+ }
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ bool D3DImageBacking::ValidateBeginAccess(bool write_access) const {
+   if (usage().Has(SHARED_IMAGE_USAGE_CONCURRENT_READ_WRITE)) {
+@@ -1744,8 +1784,10 @@
+     return false;
+   }
+ 
++#if BUILDFLAG(USE_DAWN)
+   // Flush any deferred Graphite submits before presentation.
+   FlushGraphiteCommandsIfNeeded();
++#endif
+ 
+   TRACE_EVENT1("gpu", "D3DImageBacking::PresentSwapChain", "has_alpha",
+                !SkAlphaTypeIsOpaque(alpha_type()));
+@@ -1887,6 +1929,7 @@
+ 
+ std::optional<gl::DCLayerOverlayImage>
+ D3DImageBacking::GetDCLayerOverlayImage() {
++#if !defined(__MINGW32__)
+   if (dcomp_texture_) {
+     return std::make_optional<gl::DCLayerOverlayImage>(
+         size(), dcomp_texture_, /*dcomp_surface_serial=*/0);
+@@ -1894,6 +1937,7 @@
+   if (swap_chain_) {
+     return std::make_optional<gl::DCLayerOverlayImage>(size(), swap_chain_);
+   }
++#endif
+   return std::make_optional<gl::DCLayerOverlayImage>(size(), d3d11_texture_,
+                                                      array_slice_);
+ }
+@@ -1907,6 +1951,7 @@
+   return !!staging_texture_;
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ void D3DImageBacking::FlushGraphiteCommandsIfNeeded() {
+   if (!persistent_graphite_dawn_access_) {
+     return;
+@@ -1939,5 +1984,6 @@
+   // supported.
+   return persistent_graphite_dawn_access_ != nullptr;
+ }
++#endif
+ 
+ }  // namespace gpu
+--- a/gpu/command_buffer/service/shared_image/d3d_image_backing.h
++++ b/gpu/command_buffer/service/shared_image/d3d_image_backing.h
+@@ -25,7 +25,9 @@
+ #include "gpu/command_buffer/service/dxgi_shared_handle_manager.h"
+ #include "gpu/command_buffer/service/memory_tracking.h"
+ #include "gpu/command_buffer/service/shared_context_state.h"
++#if BUILDFLAG(USE_DAWN)
+ #include "gpu/command_buffer/service/shared_image/dawn_shared_texture_cache.h"
++#endif
+ #include "gpu/command_buffer/service/shared_image/shared_image_format_service_utils.h"
+ #include "gpu/command_buffer/service/texture_manager.h"
+ #include "ui/gfx/gpu_memory_buffer_handle.h"
+@@ -117,6 +119,7 @@
+   void ReadbackToMemoryAsync(const std::vector<SkPixmap>& pixmaps,
+                              base::OnceCallback<void(bool)> callback) override;
+   bool PresentSwapChain() override;
++#if BUILDFLAG(USE_DAWN)
+   std::unique_ptr<DawnImageRepresentation> ProduceDawn(
+       SharedImageManager* manager,
+       MemoryTypeTracker* tracker,
+@@ -124,6 +127,7 @@
+       wgpu::BackendType backend_type,
+       std::vector<wgpu::TextureFormat> view_formats,
+       scoped_refptr<SharedContextState> context_state) override;
++#endif
+   void UpdateExternalFence(
+       scoped_refptr<gfx::D3DSharedFence> external_fence) override;
+ 
+@@ -133,6 +137,7 @@
+   void EndAccessD3D11(Microsoft::WRL::ComPtr<ID3D11Device> d3d11_device,
+                       bool is_overlay_access = false);
+ 
++#if BUILDFLAG(USE_DAWN)
+   wgpu::Texture BeginAccessDawn(const wgpu::Device& device,
+                                 wgpu::BackendType backend_type,
+                                 wgpu::TextureUsage usage,
+@@ -155,6 +160,7 @@
+                                      wgpu::BackendType backend_type,
+                                      wgpu::BufferUsage usage);
+   void EndAccessDawnBuffer(const wgpu::Device& device, wgpu::Buffer buffer);
++#endif
+ 
+   std::unique_ptr<WebNNTensorRepresentation> ProduceWebNNTensor(
+       SharedImageManager* manager,
+@@ -169,7 +175,9 @@
+            dxgi_shared_handle_state_->has_keyed_mutex();
+   }
+ 
++#if BUILDFLAG(USE_DAWN)
+   bool SupportsDeferredGraphiteSubmit() const;
++#endif
+ 
+   // Holds a gles2::TexturePassthrough and corresponding egl image.
+   class GLTextureHolder : public base::RefCounted<GLTextureHolder> {
+@@ -311,6 +319,7 @@
+   void BeginDCompTextureAccess();
+   void EndDCompTextureAccess();
+ 
++#if BUILDFLAG(USE_DAWN)
+   void CheckForDawnDeviceLoss(const wgpu::Device& device,
+                               const wgpu::SharedTextureMemory& texture_memory)
+       EXCLUSIVE_LOCKS_REQUIRED(lock_);
+@@ -334,6 +343,7 @@
+   void FlushGraphiteCommandsIfNeeded() EXCLUSIVE_LOCKS_REQUIRED(lock_);
+ 
+   void InvalidatePersistentGraphiteDawnAccess() EXCLUSIVE_LOCKS_REQUIRED(lock_);
++#endif
+ 
+   // Get a list of fences to wait on in BeginAccessD3D11/Dawn. If the waiting
+   // device is backed by D3D11 (ANGLE or Dawn), |wait_d3d11_device| can be
+@@ -341,13 +351,15 @@
+   // no-op. Similarly, |wait_dawn_device| can be provided to skip over waits on
+   // fences previously signaled on the same Dawn device which are cached in
+   // |dawn_signaled_fence_map_|.
+-  std::vector<scoped_refptr<gfx::D3DSharedFence>> GetPendingWaitFences(
++  std::optional<std::vector<scoped_refptr<gfx::D3DSharedFence>>>
++  GetPendingWaitFences(
+       const Microsoft::WRL::ComPtr<ID3D11Device>& wait_d3d11_device,
+       const wgpu::Device& wait_dawn_device,
+       bool write_access) EXCLUSIVE_LOCKS_REQUIRED(lock_);
+ 
+   // Uses either DXGISharedHandleState or internal |dawn_shared_texture_cache_|
+   // depending on whether the texture has a shared handle or not.
++#if BUILDFLAG(USE_DAWN)
+   wgpu::SharedTextureMemory GetSharedTextureMemory(const wgpu::Device& device)
+       EXCLUSIVE_LOCKS_REQUIRED(lock_);
+ 
+@@ -360,6 +372,7 @@
+   // texture after ending this access.
+   int TrackEndAccessToWGPUTexture(wgpu::Texture texture)
+       EXCLUSIVE_LOCKS_REQUIRED(lock_);
++#endif
+ 
+   // Texture could be nullptr if an empty backing is needed for testing.
+   const Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d11_texture_;
+@@ -454,8 +467,10 @@
+   // DawnSharedTextureCache that keeps an internal cache of per-device
+   // SharedTextureData that vends WebGPU textures for the underlying d3d
+   // texture. Only used if the backing doesn't have a shared handle.
++#if BUILDFLAG(USE_DAWN)
+   scoped_refptr<DawnSharedTextureCache> dawn_shared_texture_cache_
+       GUARDED_BY(lock_);
++#endif
+ 
+   // Dawn SharedBufferMemory will exist when backing is being used for buffer
+   // interop.
+@@ -475,6 +490,7 @@
+   std::optional<base::WaitableEventWatcher> pending_copy_event_watcher_
+       GUARDED_BY(lock_);
+ 
++#if BUILDFLAG(USE_DAWN)
+   // Persistent Graphite's Dawn's access. Calls Dawn's BeginAccess in ctor and
+   // EndAccess in dtor. This is only used when the backing is not shared across
+   // devices. Since no cross device synchronization is needed, it is also safe
+@@ -483,6 +499,7 @@
+   scoped_refptr<PersistentGraphiteDawnAccess> persistent_graphite_dawn_access_;
+ 
+   class GraphiteTextureHolder;
++#endif
+ 
+   base::WeakPtrFactory<D3DImageBacking> weak_ptr_factory_{this};
+ };
+--- a/gpu/command_buffer/service/shared_image/d3d_image_backing_factory.cc
++++ b/gpu/command_buffer/service/shared_image/d3d_image_backing_factory.cc
+@@ -200,9 +200,10 @@
+       use_update_subresource1_(UseUpdateSubresource1(workarounds)) {
+   CHECK(angle_d3d11_device_);
+ 
+-  UINT format_support;
+-  HRESULT hr =
+-      d3d11_device_->CheckFormatSupport(DXGI_FORMAT_NV12, &format_support);
++  UINT format_support = 0;
++  HRESULT hr = E_FAIL;
++  if (d3d11_device_)
++      hr = d3d11_device_->CheckFormatSupport(DXGI_FORMAT_NV12, &format_support);
+   constexpr auto kRequiredUsage = D3D11_FORMAT_SUPPORT_TEXTURE2D |
+                                   D3D11_FORMAT_SUPPORT_SHADER_SAMPLE |
+                                   D3D11_FORMAT_SUPPORT_RENDER_TARGET;
+@@ -265,6 +266,7 @@
+ bool D3DImageBackingFactory::IsSwapChainSupported(
+     const GpuPreferences& gpu_preferences,
+     DawnContextProvider* dawn_context_provider /*=nullptr*/) {
++#if BUILDFLAG(SKIA_USE_DAWN)
+   if (gpu_preferences.gr_context_type == GrContextType::kGraphiteDawn) {
+     // This is only supported if graphite and ANGLE share the same D3D11 device.
+     CHECK(dawn_context_provider);
+@@ -274,6 +276,7 @@
+       return false;
+     }
+   }
++#endif
+ 
+   return gl::DirectCompositionSupported() &&
+          gl::DXGISwapChainTearingSupported();
+@@ -566,16 +569,24 @@
+                                              SHARED_IMAGE_USAGE_WEBGPU_WRITE);
+   const bool has_gl_usage = HasGLES2ReadOrWriteUsage(usage);
+   const bool want_dcomp_texture =
++#if BUILDFLAG(IS_QTWEBENGINE)
++      false;
++#else
+       usage.Has(SHARED_IMAGE_USAGE_SCANOUT) &&
+       IsFormatSupportedForDCompTexture(desc.Format) &&
+       IsColorSpaceSupportedForDCompTexture(
+           gfx::ColorSpaceWin::GetDXGIColorSpace(color_space));
++#endif
+   // TODO(crbug.com/40204134): Look into using DXGI handle when MF VEA is used.
+   const bool needs_cross_device_synchronization =
+       has_webgpu_usage ||
+       (has_gl_usage && (d3d11_device_ != angle_d3d11_device_));
+   const bool needs_shared_handle =
++#if BUILDFLAG(IS_QTWEBENGINE)
++      true;
++#else
+       needs_cross_device_synchronization || want_dcomp_texture;
++#endif
+   if (needs_shared_handle) {
+     // TODO(crbug.com/40068319): Many texture formats cannot be shared on old
+     // GPUs/drivers to try to detect that and implement a fallback path or
+@@ -923,12 +934,11 @@
+     return false;
+   }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   const bool is_scanout = usage.Has(gpu::SHARED_IMAGE_USAGE_SCANOUT);
+   const bool is_video_decode = usage.Has(gpu::SHARED_IMAGE_USAGE_VIDEO_DECODE);
+   const bool is_concurrent_read_write =
+       usage.Has(gpu::SHARED_IMAGE_USAGE_CONCURRENT_READ_WRITE);
+-  const bool is_buffer =
+-      usage.Has(gpu::SHARED_IMAGE_USAGE_WEBGPU_SHARED_BUFFER);
+   if (is_scanout) {
+     if (is_video_decode || gmb_type == gfx::DXGI_SHARED_HANDLE ||
+         is_concurrent_read_write) {
+@@ -942,6 +952,9 @@
+                  GetDXGIFormatForCreateTexture(format));
+     }
+   }
++#endif
++  const bool is_buffer =
++      usage.Has(gpu::SHARED_IMAGE_USAGE_WEBGPU_SHARED_BUFFER);
+ 
+   if (gmb_type == gfx::EMPTY_BUFFER) {
+     if (GetDXGIFormatForCreateTexture(format) == DXGI_FORMAT_UNKNOWN &&
+--- a/gpu/command_buffer/service/shared_image/d3d_image_representation.cc
++++ b/gpu/command_buffer/service/shared_image/d3d_image_representation.cc
+@@ -94,6 +94,7 @@
+   d3d_image_backing->EndAccessD3D11(d3d11_device_);
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ DawnD3DImageRepresentation::DawnD3DImageRepresentation(
+     SharedImageManager* manager,
+     SharedImageBacking* backing,
+@@ -169,6 +170,7 @@
+   // with other backings).
+   buffer_ = nullptr;
+ }
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ WebNND3DTensorRepresentation::WebNND3DTensorRepresentation(
+     SharedImageManager* manager,
+@@ -458,6 +460,7 @@
+   return d3d11_texture_;
+ }
+ 
++#if BUILDFLAG(USE_DAWN)
+ // D3DSkiaGraphiteDawnImageRepresentation
+ 
+ D3DSkiaGraphiteDawnImageRepresentation::
+@@ -502,5 +505,6 @@
+   return d3d_image_backing->CreateGraphiteTextureHolders(
+       GetDevice(), std::move(texture), std::move(backend_textures));
+ }
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ }  // namespace gpu
+--- a/gpu/command_buffer/service/shared_image/d3d_image_representation.h
++++ b/gpu/command_buffer/service/shared_image/d3d_image_representation.h
+@@ -46,6 +46,7 @@
+       gl_texture_holders_;
+ };
+ 
++#if BUILDFLAG(USE_DAWN)
+ // Representation of a D3DImageBacking as a Dawn Texture
+ class DawnD3DImageRepresentation : public DawnImageRepresentation {
+  public:
+@@ -67,6 +68,7 @@
+   wgpu::Texture texture_;
+   std::vector<wgpu::TextureFormat> view_formats_;
+ };
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ class DawnD3DBufferRepresentation : public DawnBufferRepresentation {
+  public:
+@@ -175,6 +177,7 @@
+   Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d11_texture_;
+ };
+ 
++#if BUILDFLAG(USE_DAWN)
+ class D3DSkiaGraphiteDawnImageRepresentation
+     : public SkiaGraphiteDawnImageRepresentation {
+  public:
+@@ -190,6 +193,7 @@
+       wgpu::Texture texture,
+       std::vector<skgpu::graphite::BackendTexture> backend_textures) override;
+ };
++#endif  // BUILDFLAG(USE_DAWN)
+ 
+ }  // namespace gpu
+ #endif  // GPU_COMMAND_BUFFER_SERVICE_SHARED_IMAGE_D3D_IMAGE_REPRESENTATION_H_
+--- a/gpu/command_buffer/service/shared_image/shared_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/shared_image_backing.cc
+@@ -20,7 +20,7 @@
+ #include "gpu/command_buffer/service/shared_image/shared_image_representation.h"
+ #include "third_party/skia/include/core/SkColorSpace.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #endif
+ 
+--- a/gpu/command_buffer/service/shared_image/shared_image_factory.cc
++++ b/gpu/command_buffer/service/shared_image/shared_image_factory.cc
+@@ -71,13 +71,13 @@
+ #include "gpu/command_buffer/service/shared_image/iosurface_image_backing_factory.h"
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "gpu/command_buffer/service/dxgi_shared_handle_manager.h"
+ #include "gpu/command_buffer/service/shared_image/d3d_image_backing_factory.h"
+ #include "gpu/command_buffer/service/shared_image/dcomp_image_backing_factory.h"
+ #include "ui/gl/direct_composition_support.h"
+ #include "ui/gl/gl_angle_util_win.h"
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+ #include <lib/zx/channel.h>
+@@ -108,7 +108,7 @@
+     case gfx::NATIVE_PIXMAP:
+       return "platform";
+ #endif
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+     case gfx::DXGI_SHARED_HANDLE:
+       return "platform";
+ #endif
+@@ -217,7 +217,7 @@
+     factories_.push_back(std::move(gl_texture_backing_factory));
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   if (gl::DirectCompositionSupported()) {
+     factories_.push_back(
+         std::make_unique<DCompImageBackingFactory>(context_state_));
+@@ -238,7 +238,7 @@
+             /*supports_cpu_upload=*/true);
+     factories_.push_back(std::move(gl_texture_backing_factory));
+   }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(ENABLE_VULKAN)
+   // If Chrome and ANGLE are sharing the same vulkan device queue, AngleVulkan
+@@ -250,13 +250,13 @@
+     factories_.push_back(std::move(factory));
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   if (gr_context_type_ == GrContextType::kVulkan) {
+     auto external_vk_image_factory =
+         std::make_unique<ExternalVkImageBackingFactory>(context_state_);
+     factories_.push_back(std::move(external_vk_image_factory));
+   }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ #endif  // BUILDFLAG(ENABLE_VULKAN)
+ 
+   // Create EGLImageBackingFactory if egl images are supported. Note that the
+@@ -620,7 +620,7 @@
+   shared_images_.clear();
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ bool SharedImageFactory::IsD3DSharedImageSupported() const {
+   if (!context_state_) {
+     return false;
+@@ -663,7 +663,7 @@
+   shared_image->PresentSwapChain();
+   return true;
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+ void SharedImageFactory::RegisterSysmemBufferCollection(
+@@ -693,7 +693,7 @@
+   return shared_image->CopyToGpuMemoryBuffer();
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ bool SharedImageFactory::CopyToGpuMemoryBufferAsync(
+     const Mailbox& mailbox,
+     base::OnceCallback<void(bool)> callback) {
+@@ -752,7 +752,7 @@
+   shared_image_caps.supports_scanout_shared_images =
+       shared_image_manager_->SupportsScanoutImages();
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // Scanout for software video frames is supported on Windows except on D3D9.
+   shared_image_caps.supports_scanout_shared_images_for_software_video_frames =
+       gl::QueryD3D11DeviceObjectFromANGLE();
+@@ -811,13 +811,13 @@
+       texture_target_for_io_surfaces_;
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   shared_image_caps.shared_image_d3d = IsD3DSharedImageSupported();
+   shared_image_caps.shared_image_swap_chain =
+       shared_image_caps.shared_image_d3d &&
+       D3DImageBackingFactory::IsSwapChainSupported(
+           gpu_preferences_, context_state_->dawn_context_provider());
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+   return shared_image_caps;
+ }
+--- a/gpu/command_buffer/service/shared_image/shared_image_factory.h
++++ b/gpu/command_buffer/service/shared_image/shared_image_factory.h
+@@ -99,7 +99,7 @@
+   bool HasImages() const { return !shared_images_.empty(); }
+   void DestroyAllSharedImages(bool have_context);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   bool CreateSwapChain(const Mailbox& front_buffer_mailbox,
+                        const Mailbox& back_buffer_mailbox,
+                        viz::SharedImageFormat format,
+@@ -109,7 +109,7 @@
+                        SkAlphaType alpha_type,
+                        gpu::SharedImageUsageSet usage);
+   bool PresentSwapChain(const Mailbox& mailbox);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+   void RegisterSysmemBufferCollection(zx::eventpair service_handle,
+--- a/gpu/command_buffer/service/shared_image/shared_image_manager.cc
++++ b/gpu/command_buffer/service/shared_image/shared_image_manager.cc
+@@ -28,7 +28,7 @@
+ #include "gpu/command_buffer/service/shared_image/shared_image_representation.h"
+ #include "ui/gl/trace_util.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "gpu/command_buffer/service/dxgi_shared_handle_manager.h"
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #include "ui/gl/direct_composition_support.h"
+@@ -242,7 +242,7 @@
+ SharedImageManager::SharedImageManager(bool thread_safe,
+                                        bool display_context_on_another_thread)
+     : display_context_on_another_thread_(display_context_on_another_thread)
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+       ,
+       dxgi_shared_handle_manager_(
+           base::MakeRefCounted<DXGISharedHandleManager>())
+@@ -619,7 +619,7 @@
+ }
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void SharedImageManager::UpdateExternalFence(
+     const Mailbox& mailbox,
+     scoped_refptr<gfx::D3DSharedFence> external_fence) {
+@@ -762,7 +762,7 @@
+   return base::AndroidHardwareBufferCompat::IsSupportAvailable();
+ #elif BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_FUCHSIA)
+   return supports_overlays_on_ozone_;
+-#elif BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_MSVC)
+   return gl::DirectCompositionTextureSupported();
+ #else
+   return false;
+--- a/gpu/command_buffer/service/shared_image/shared_image_manager.h
++++ b/gpu/command_buffer/service/shared_image/shared_image_manager.h
+@@ -19,7 +19,7 @@
+ #include "gpu/vulkan/buildflags.h"
+ #include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ namespace gfx {
+ class D3DSharedFence;
+ }
+@@ -131,7 +131,7 @@
+       MemoryTypeTracker* ref);
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   void UpdateExternalFence(const Mailbox& mailbox,
+                            scoped_refptr<gfx::D3DSharedFence> external_fence);
+ #endif
+@@ -161,7 +161,7 @@
+   // method is to facilitate pageflip testing on the viz thread.
+   scoped_refptr<gfx::NativePixmap> GetNativePixmap(const gpu::Mailbox& mailbox);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   const scoped_refptr<DXGISharedHandleManager>& dxgi_shared_handle_manager()
+       const {
+     return dxgi_shared_handle_manager_;
+@@ -184,7 +184,7 @@
+ 
+   bool is_registered_as_memory_dump_provider_ = false;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   scoped_refptr<DXGISharedHandleManager> dxgi_shared_handle_manager_;
+ #endif
+ 
+--- a/gpu/config/BUILD.gn
++++ b/gpu/config/BUILD.gn
+@@ -200,7 +200,11 @@
+   if (is_win) {
+     sources += [ "gpu_info_collector_win.cc" ]
+     deps += [ "//third_party/microsoft_dxheaders:dxguids" ]
+-    libs = [ "dxgi.lib" ]
++    if (is_mingw) {
++      libs = [ "dxgi" ]
++    } else {
++      libs = [ "dxgi.lib" ]
++    }
+   }
+   if (is_mac) {
+     sources += [ "gpu_info_collector_mac.mm" ]
+--- a/gpu/config/gpu_info_collector_win.cc
++++ b/gpu/config/gpu_info_collector_win.cc
+@@ -5,7 +5,9 @@
+ #include "gpu/config/gpu_info_collector.h"
+ 
+ // C system before C++ system.
+-#include <DirectML.h>
++//#if BUILDFLAG(USE_ML)
++#include <directx/DirectML.h>
++//#endif
+ #include <d3d11.h>
+ #include <d3d11_3.h>
+ #include <dxgi.h>
+@@ -199,6 +201,9 @@
+ 
+ void CollectNPUInformation(GPUInfo* gpu_info) {
+   // Enumerate all dxcore adapters to retrieve the NPUs.
++#if defined(__MINGW32__)
++  return;
++#else
+   base::ScopedNativeLibrary dxcore_library(
+       base::LoadSystemLibrary(L"DXCore.dll"));
+   if (!dxcore_library.is_valid()) {
+@@ -301,6 +306,7 @@
+       gpu_info->npus.push_back(device);
+     }
+   }
++#endif
+ }
+ 
+ bool CollectDriverInfoD3D(GPUInfo* gpu_info) {
+@@ -458,9 +464,9 @@
+     // For the default adapter only: EnumAdapters(0, ...).
+     // Check to see if the adapter supports Direct3D 12.
+     for (auto level : feature_levels) {
+-      if (SUCCEEDED(d3d12_create_device_proc(dxgi_adapter.Get(), level,
+-                                             _uuidof(ID3D12Device),
+-                                             &d3d12_device))) {
++      if (SUCCEEDED(d3d12_create_device_proc(
++              dxgi_adapter.Get(), level, IID_ID3D12Device,
++              reinterpret_cast<void**>(d3d12_device.GetAddressOf())))) {
+         d3d12_feature_level = level;
+         break;
+       }
+@@ -495,6 +501,9 @@
+       if (!dml_library.is_valid()) {
+         return;
+       }
++#if defined(__MINGW32__)
++      return;
++#else
+       // On older versions of windows DMLCreateDevice accepts a different
+       // number of parameters. We should use DMLCreateDevice1 which always
+       // takes the same number of parameters to ensure consistency
+@@ -528,6 +537,7 @@
+         directml_feature_level =
+             feature_levels_supported.MaxSupportedFeatureLevel;
+       }
++#endif
+     }
+   }
+ }
+--- a/gpu/ipc/client/client_shared_image_interface.cc
++++ b/gpu/ipc/client/client_shared_image_interface.cc
+@@ -14,7 +14,7 @@
+ #include "ui/gfx/gpu_fence.h"
+ #include "ui/gfx/gpu_memory_buffer_handle.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #endif
+ 
+@@ -241,7 +241,7 @@
+   proxy_->CopyToGpuMemoryBuffer(sync_token, mailbox);
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void ClientSharedImageInterface::CopyToGpuMemoryBufferAsync(
+     const SyncToken& sync_token,
+     const Mailbox& mailbox,
+--- a/gpu/ipc/client/client_shared_image_interface.h
++++ b/gpu/ipc/client/client_shared_image_interface.h
+@@ -81,7 +81,7 @@
+       const SharedImageInfo& si_info) override;
+   void CopyToGpuMemoryBuffer(const SyncToken& sync_token,
+                              const Mailbox& mailbox) override;
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   void CopyToGpuMemoryBufferAsync(
+       const SyncToken& sync_token,
+       const Mailbox& mailbox,
+--- a/gpu/ipc/client/shared_image_interface_proxy.cc
++++ b/gpu/ipc/client/shared_image_interface_proxy.cc
+@@ -21,7 +21,7 @@
+ #include "ui/gfx/buffer_types.h"
+ #include "ui/gfx/gpu_fence.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #endif
+ 
+@@ -243,7 +243,7 @@
+   }
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void SharedImageInterfaceProxy::CopyToGpuMemoryBufferAsync(
+     const SyncToken& sync_token,
+     const Mailbox& mailbox,
+@@ -294,7 +294,7 @@
+   host_->CopyNativeGmbToSharedMemoryAsync(
+       std::move(buffer_handle), std::move(memory_region), std::move(callback));
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ void SharedImageInterfaceProxy::UpdateSharedImage(const SyncToken& sync_token,
+                                                   const Mailbox& mailbox) {
+@@ -482,7 +482,7 @@
+                                            GrSurfaceOrigin surface_origin,
+                                            SkAlphaType alpha_type,
+                                            gpu::SharedImageUsageSet usage) {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   const SwapChainMailboxes mailboxes = {Mailbox::Generate(),
+                                         Mailbox::Generate()};
+   auto params = mojom::CreateSwapChainParams::New();
+@@ -509,12 +509,12 @@
+   return mailboxes;
+ #else
+   NOTREACHED();
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ }
+ 
+ void SharedImageInterfaceProxy::PresentSwapChain(const SyncToken& sync_token,
+                                                  const Mailbox& mailbox) {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   std::vector<SyncToken> dependencies =
+       GenerateDependenciesFromSyncToken(std::move(sync_token), host_);
+   {
+@@ -528,7 +528,7 @@
+   }
+ #else
+   NOTREACHED();
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ }
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+--- a/gpu/ipc/common/BUILD.gn
++++ b/gpu/ipc/common/BUILD.gn
+@@ -112,7 +112,7 @@
+       "gpu_memory_buffer_impl_dxgi.h",
+     ]
+     libs = [
+-      "d3d11.lib",
++      "d3d11",
+       "dxguid.lib",
+     ]
+   }
+--- a/gpu/ipc/common/device_perf_info_mojom_traits.cc
++++ b/gpu/ipc/common/device_perf_info_mojom_traits.cc
+@@ -6,6 +6,10 @@
+ 
+ #include "build/build_config.h"
+ 
++#if BUILDFLAG(IS_WIN) && !defined(D3D_FEATURE_LEVEL_1_0_GENERIC)
++#define D3D_FEATURE_LEVEL_1_0_GENERIC static_cast<D3D_FEATURE_LEVEL>(0x1001)
++#endif
++
+ namespace mojo {
+ 
+ #if BUILDFLAG(IS_WIN)
+--- a/gpu/ipc/service/BUILD.gn
++++ b/gpu/ipc/service/BUILD.gn
+@@ -100,11 +100,19 @@
+       "gpu_memory_buffer_factory_dxgi.h",
+       "image_transport_surface_win.cc",
+     ]
+-    libs += [
+-      "d3d11.lib",
+-      "dcomp.lib",
+-      "dxguid.lib",
+-    ]
++    if (is_msvc) {
++      libs += [
++        "d3d11",
++        "dcomp",
++        "dxguid.lib",
++      ]
++    } else {
++      libs += [
++        "d3d11",
++        "dcomp",
++        "dxguid",
++      ]
++    }
+   }
+   if (is_apple) {
+     sources += [
+--- a/gpu/ipc/service/gpu_channel.cc
++++ b/gpu/ipc/service/gpu_channel.cc
+@@ -614,9 +614,14 @@
+          CopyToGpuMemoryBufferAsyncCallback callback) {
+         if (!channel) {
+           std::move(callback).Run(false);
++          return;
+         }
++#if BUILDFLAG(IS_MSVC)
+         channel->shared_image_stub()->CopyToGpuMemoryBufferAsync(
+             mailbox, std::move(callback));
++#else
++        std::move(callback).Run(false);
++#endif
+       },
+       gpu_channel_->AsWeakPtr(), mailbox,
+       base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+--- a/gpu/ipc/service/gpu_init.cc
++++ b/gpu/ipc/service/gpu_init.cc
+@@ -54,7 +54,9 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_OZONE)
++#if BUILDFLAG(ENABLE_VULKAN)
+ #include "gpu/vulkan/drm_modifiers_filter_vulkan.h"
++#endif
+ #include "ui/ozone/public/drm_modifiers_filter.h"
+ #include "ui/ozone/public/ozone_platform.h"
+ #include "ui/ozone/public/surface_factory_ozone.h"
+@@ -62,9 +64,9 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "gpu/config/gpu_driver_bug_workarounds.h"
+-#include "ui/gl/direct_composition_support.h"
+ #include "ui/gl/gl_angle_util_win.h"
+ #include "ui/gl/gl_surface_egl.h"
++#include "ui/gl/direct_composition_support.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -198,6 +200,7 @@
+   }
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE) // unused
+ // TODO(crbug.com/40700374): We currently do not handle
+ // VK_ERROR_DEVICE_LOST in in-process-gpu.
+ // Android WebView is allowed for now because it CHECKs on context loss.
+@@ -213,6 +216,7 @@
+     gpu_preferences->gr_context_type = GrContextType::kGL;
+   }
+ }
++#endif
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ // TODO(https://crbug.com/324468229): We currently do not handle Dawn device
+@@ -348,6 +352,16 @@
+ GpuInit::GpuInit() = default;
+ 
+ GpuInit::~GpuInit() {
++#if BUILDFLAG(IS_WIN)
++  if (gl::GetGLImplementation() != gl::kGLImplementationDisabled) {
++    auto *gl_display = gl::init::GetOrInitializeGLOneOffPlatformImplementation(
++        false, false, false, gl::GpuPreference::kDefault);
++    if (gl_display) {
++      gl::init::ShutdownGL(gl_display, false);
++    }
++  }
++#endif // BUILDFLAG(IS_WIN)
++
+   StopForceDiscreteGPU();
+ }
+ 
+@@ -895,9 +909,12 @@
+ #if BUILDFLAG(IS_WIN)
+   {
+     Microsoft::WRL::ComPtr<ID3D11Device> d3d11_device;
++#if BUILDFLAG(USE_DAWN)
+     if (dawn_context_provider_) {
+       d3d11_device = dawn_context_provider_->GetD3D11Device();
+-    } else {
++    } else
++#endif
++    {
+       d3d11_device = gl::QueryD3D11DeviceObjectFromANGLE();
+     }
+     gl::InitializeDirectComposition(std::move(d3d11_device));
+@@ -1066,6 +1083,12 @@
+   }
+ 
+   if (!gl_disabled) {
++    if (!CollectGpuExtraInfo(&gpu_extra_info_, gpu_preferences)) {
++      VLOG(1) << "gpu::CollectGpuExtraInfo failed";
++    }
++  }
++
++  if (!gl_disabled) {
+     if (!gpu_feature_info_.disabled_extensions.empty()) {
+       gl::init::SetDisabledExtensionsPlatform(
+           gpu_feature_info_.disabled_extensions);
+@@ -1134,7 +1157,21 @@
+       std::move(supported_buffer_formats_for_gl_native_pixmap_import);
+ #endif  // BUILDFLAG(IS_OZONE)
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  gpu_info_.gl_implementation_parts = gl::GetGLImplementationParts();
++  if (gpu_feature_info_.status_values[GPU_FEATURE_TYPE_VULKAN] !=
++          kGpuFeatureStatusEnabled ||
++      !InitializeVulkan()) {
++    VLOG(1) << "Vulkan disabled or failed to initialize";
++    gpu_preferences_.use_vulkan = VulkanImplementationName::kNone;
++    gpu_feature_info_.status_values[GPU_FEATURE_TYPE_VULKAN] =
++        kGpuFeatureStatusDisabled;
++    if (gpu_preferences.gr_context_type == GrContextType::kVulkan)
++      gpu_preferences_.gr_context_type = GrContextType::kGL;
++  }
++#else
+   DisableInProcessGpuVulkan(&gpu_feature_info_, &gpu_preferences_);
++#endif
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+   InitializeDawnProcs();
+--- a/gpu/ipc/service/shared_image_stub.cc
++++ b/gpu/ipc/service/shared_image_stub.cc
+@@ -28,7 +28,7 @@
+ #include "ui/gfx/gpu_memory_buffer_handle.h"
+ #include "ui/gl/gl_context.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/gfx/win/d3d_shared_fence.h"
+ #endif
+ 
+@@ -145,7 +145,7 @@
+           std::move(request->get_destroy_shared_image_pool()));
+       break;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+     case mojom::DeferredSharedImageRequest::Tag::kCreateSwapChain:
+       OnCreateSwapChain(std::move(request->get_create_swap_chain()));
+       break;
+@@ -169,7 +169,7 @@
+       OnUnregisterDxgiFence(unregister.mailbox, unregister.dxgi_token);
+       break;
+     }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+   }
+ }
+ 
+@@ -380,7 +380,7 @@
+     return;
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   registered_dxgi_fences_.erase(mailbox);
+ #endif
+ }
+@@ -398,7 +398,7 @@
+   }
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void SharedImageStub::CopyToGpuMemoryBufferAsync(
+     const Mailbox& mailbox,
+     base::OnceCallback<void(bool)> callback) {
+@@ -533,7 +533,7 @@
+   }
+ }
+ 
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+ void SharedImageStub::RegisterSysmemBufferCollection(
+--- a/gpu/ipc/service/shared_image_stub.h
++++ b/gpu/ipc/service/shared_image_stub.h
+@@ -22,7 +22,7 @@
+ #endif
+ 
+ namespace gfx {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ class D3DSharedFence;
+ #endif
+ 
+@@ -79,7 +79,7 @@
+   bool UpdateSharedImage(const Mailbox& mailbox,
+                          gfx::GpuFenceHandle in_fence_handle);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   void CopyToGpuMemoryBufferAsync(const Mailbox& mailbox,
+                                   base::OnceCallback<void(bool)> callback);
+ #endif
+@@ -113,7 +113,7 @@
+   void OnDestroySharedImage(const Mailbox& mailbox);
+   void OnRegisterSharedImageUploadBuffer(base::ReadOnlySharedMemoryRegion shm);
+   void OnCopyToGpuMemoryBuffer(const Mailbox& mailbox);
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   void OnCreateSwapChain(mojom::CreateSwapChainParamsPtr params);
+   void OnPresentSwapChain(const Mailbox& mailbox);
+   void OnRegisterDxgiFence(const Mailbox& mailbox,
+@@ -124,7 +124,7 @@
+                          uint64_t fence_value);
+   void OnUnregisterDxgiFence(const Mailbox& mailbox,
+                              gfx::DXGIHandleToken dxgi_token);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+   void OnCreateSharedImagePool(mojom::CreateSharedImagePoolParamsPtr params);
+   void OnDestroySharedImagePool(mojom::DestroySharedImagePoolParamsPtr params);
+@@ -156,7 +156,7 @@
+   base::ReadOnlySharedMemoryRegion upload_memory_;
+   base::ReadOnlySharedMemoryMapping upload_memory_mapping_;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // Fences held by external processes. Registered and signaled from ipc
+   // channel. Using DXGIHandleToken to identify the fence.
+   using DXGITokenToFenceMap =

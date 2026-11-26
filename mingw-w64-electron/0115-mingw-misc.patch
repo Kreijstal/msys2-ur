@@ -1,0 +1,1323 @@
+--- a/.gn
++++ b/.gn
+@@ -191,3 +191,5 @@
+       "//third_party/electron_node/deps/zstd/unofficial.gni",
+       "//third_party/electron_node/src/inspector/unofficial.gni",
+     ]
++
++exec_script_allowlist += [ "//v8/BUILD.gn" ]
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -650,7 +650,7 @@
+ 
+       # TODO(thakis): Enable this in cross builds, https://crbug.com/799827
+       if (!(is_component_build && is_debug && target_cpu == "x86") &&
+-          host_os == "win") {
++          host_os == "win" && is_msvc) {
+         deps += [ "//chrome/test/mini_installer:mini_installer_tests" ]
+       }
+     }
+@@ -872,7 +872,7 @@
+       "//mojo/public/rust:mojo_rust_unittests",
+     ]
+   }
+-  if (!is_cronet_build) {
++  if (enable_rust_png && !is_cronet_build) {
+     deps += [ "//skia" ]
+   }
+ }
+@@ -943,7 +943,7 @@
+ 
+ # TODO(GYP_GONE): Figure out if we really need this target or if there's
+ # some better way to specify things.
+-if (is_win) {
++if (is_msvc) {
+   group("chrome_official_builder_no_unittests") {
+     deps = [
+       "//chrome/common/win:eventlog_provider",
+@@ -1296,7 +1296,9 @@
+         "//third_party/apache-windows-arm64/",
+         "//third_party/perl/perl/",
+       ]
+-      data_deps += [ "//build/win:copy_cdb_to_output" ]
++      if (is_msvc) {
++        data_deps += [ "//build/win:copy_cdb_to_output" ]
++      }
+     }
+ 
+     if (is_mac || (is_ios && target_environment == "simulator")) {
+@@ -1730,7 +1732,7 @@
+     data_deps += [ "//tools/perf/clear_system_cache" ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     data_deps += [
+       "//chrome/installer/mini_installer",
+       "//components:components_perftests",
+--- a/crypto/BUILD.gn
++++ b/crypto/BUILD.gn
+@@ -125,10 +125,12 @@
+       "unexportable_key_win.h",
+       "user_verifying_key_win.cc",
+     ]
+-    libs = [
+-      "crypt32.lib",
+-      "ncrypt.lib",
+-    ]
++    if (is_mingw) {
++      sources -= [ "user_verifying_key_win.cc" ]
++      libs = [ "ncrypt" ]
++    } else {
++      libs = [ "ncrypt.lib" ]
++    }
+   }
+ 
+   # Some files are built when NSS is used for the platform certificate library.
+--- a/crypto/unexportable_key_win.cc
++++ b/crypto/unexportable_key_win.cc
+@@ -204,6 +204,7 @@
+     return std::nullopt;
+   }
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing NCRYPT_ECC_CURVE_NAME_PROPERTY
+   // Sometimes NCrypt will return a generic dwMagic even when asked for a P-256
+   // key. In that case, do extra validation to make sure that `key` is in fact
+   // a P-256 key.
+@@ -220,6 +221,7 @@
+       return std::nullopt;
+     }
+   }
++#endif
+ 
+   uint8_t x962[1 + 32 + 32];
+   x962[0] = POINT_CONVERSION_UNCOMPRESSED;
+@@ -811,6 +813,7 @@
+       return nullptr;
+     }
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing NCRYPT_USE_VIRTUAL_ISOLATION_FLAG
+     ScopedNCryptKey key;
+     {
+       SCOPED_MAY_LOAD_LIBRARY_AT_BACKGROUND_PRIORITY();
+@@ -852,6 +855,7 @@
+       default:
+         return nullptr;
+     }
++#endif
+   }
+ 
+   std::unique_ptr<VirtualUnexportableSigningKey> FromKeyName(
+--- a/device/base/BUILD.gn
++++ b/device/base/BUILD.gn
+@@ -30,6 +30,10 @@
+       "event_utils_winrt.h",
+     ]
+     public_deps += [ "//third_party/abseil-cpp:absl" ]
+-    libs = [ "setupapi.lib" ]
++    if (is_msvc) {
++      libs = [ "setupapi.lib" ]
++    } else {
++      libs = [ "setupapi" ]
++    }
+   }
+ }
+--- a/device/base/device_base_export.h
++++ b/device/base/device_base_export.h
+@@ -5,7 +5,8 @@
+ #ifndef DEVICE_BASE_DEVICE_BASE_EXPORT_H_
+ #define DEVICE_BASE_DEVICE_BASE_EXPORT_H_
+ 
+-#if defined(COMPONENT_BUILD) && defined(WIN32)
++#if defined(COMPONENT_BUILD)
++#if defined(WIN32)
+ 
+ #if defined(DEVICE_BASE_IMPLEMENTATION)
+ #define DEVICE_BASE_EXPORT __declspec(dllexport)
+@@ -13,10 +14,12 @@
+ #define DEVICE_BASE_EXPORT __declspec(dllimport)
+ #endif
+ 
+-#elif defined(COMPONENT_BUILD) && !defined(WIN32)
++#else // !defined(WIN32)
+ 
+ #define DEVICE_BASE_EXPORT __attribute__((visibility("default")))
+ 
++#endif  // defined(WIN32)
++
+ #else
+ #define DEVICE_BASE_EXPORT
+ #endif
+--- a/device/base/device_info_query_win.cc
++++ b/device/base/device_info_query_win.cc
+@@ -47,7 +47,7 @@
+                                                  std::string* property_buffer) {
+   DEVPROPTYPE property_type;
+   DWORD required_size;
+-  if (SetupDiGetDeviceProperty(device_info_list_, &device_info_data_, &property,
++  if (SetupDiGetDevicePropertyW(device_info_list_, &device_info_data_, &property,
+                                &property_type, nullptr, 0, &required_size, 0) ||
+       GetLastError() != ERROR_INSUFFICIENT_BUFFER ||
+       property_type != DEVPROP_TYPE_STRING) {
+@@ -55,7 +55,7 @@
+   }
+ 
+   std::u16string buffer;
+-  if (!SetupDiGetDeviceProperty(
++  if (!SetupDiGetDevicePropertyW(
+           device_info_list_, &device_info_data_, &property, &property_type,
+           reinterpret_cast<PBYTE>(base::WriteInto(&buffer, required_size)),
+           required_size, nullptr, 0)) {
+--- a/device/bluetooth/BUILD.gn
++++ b/device/bluetooth/BUILD.gn
+@@ -13,7 +13,7 @@
+ }
+ 
+ config("bluetooth_config") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     ldflags = [
+       "/DELAYLOAD:BluetoothApis.dll",
+ 
+@@ -323,13 +323,33 @@
+       "bluetooth_task_manager_win.h",
+       "event_utils_winrt.h",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "bluetooth_adapter_winrt.cc",
++        "bluetooth_adapter_winrt.h",
++        "bluetooth_advertisement_winrt.cc",
++        "bluetooth_advertisement_winrt.h",
++        "bluetooth_device_winrt.cc",
++        "bluetooth_device_winrt.h",
++        "bluetooth_gatt_discoverer_winrt.cc",
++        "bluetooth_gatt_discoverer_winrt.h",
++        "bluetooth_pairing_winrt.cc",
++        "bluetooth_pairing_winrt.h",
++        "bluetooth_remote_gatt_characteristic_winrt.cc",
++        "bluetooth_remote_gatt_characteristic_winrt.h",
++        "bluetooth_remote_gatt_descriptor_winrt.cc",
++        "bluetooth_remote_gatt_descriptor_winrt.h",
++        "bluetooth_remote_gatt_service_winrt.cc",
++        "bluetooth_remote_gatt_service_winrt.h",
++      ]
++    }
+ 
+     libs = [
+       # Bthprops must be listed before BluetoothApis or else delay loading
+       # crashes.
+-      "Bthprops.lib",
+-      "BluetoothApis.lib",
+-      "setupapi.lib",
++      "bthprops",
++      "bluetoothapis",
++      "setupapi",
+     ]
+   }
+ 
+--- a/device/bluetooth/bluetooth_adapter_win.cc
++++ b/device/bluetooth/bluetooth_adapter_win.cc
+@@ -20,7 +20,9 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "device/base/features.h"
++#if defined(COMPILER_MSVC)
+ #include "device/bluetooth/bluetooth_adapter_winrt.h"
++#endif
+ #include "device/bluetooth/bluetooth_classic_win.h"
+ #include "device/bluetooth/bluetooth_device_win.h"
+ #include "device/bluetooth/bluetooth_discovery_session_outcome.h"
+@@ -39,7 +41,11 @@
+ 
+ // static
+ scoped_refptr<BluetoothAdapter> BluetoothAdapterWin::CreateAdapter() {
++#if defined(COMPILER_MSVC)
+   return base::WrapRefCounted(new BluetoothAdapterWinrt());
++#else
++  return CreateClassicAdapter();  // No WinRT adapter on MinGW.
++#endif
+ }
+ 
+ // static
+--- a/device/bluetooth/bluetooth_export.h
++++ b/device/bluetooth/bluetooth_export.h
+@@ -5,7 +5,8 @@
+ #ifndef DEVICE_BLUETOOTH_BLUETOOTH_EXPORT_H_
+ #define DEVICE_BLUETOOTH_BLUETOOTH_EXPORT_H_
+ 
+-#if defined(COMPONENT_BUILD) && defined(WIN32)
++#if defined(COMPONENT_BUILD)
++#if defined(WIN32)
+ 
+ #if defined(DEVICE_BLUETOOTH_IMPLEMENTATION)
+ #define DEVICE_BLUETOOTH_EXPORT __declspec(dllexport)
+@@ -13,10 +14,12 @@
+ #define DEVICE_BLUETOOTH_EXPORT __declspec(dllimport)
+ #endif
+ 
+-#elif defined(COMPONENT_BUILD) && !defined(WIN32)
++#else // !defined(WIN32)
+ 
+ #define DEVICE_BLUETOOTH_EXPORT __attribute__((visibility("default")))
+ 
++#endif  // defined(WIN32)
++
+ #else
+ #define DEVICE_BLUETOOTH_EXPORT
+ #endif
+--- a/device/bluetooth/bluetooth_init_win.cc
++++ b/device/bluetooth/bluetooth_init_win.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/threading/scoped_thread_priority.h"
+ 
++#if defined(COMPILER_MSVC)
+ namespace {
+ 
+ // A frame-based exception handler filter function for a handler for exceptions
+@@ -16,6 +17,7 @@
+ }
+ 
+ }  // namespace
++#endif
+ 
+ namespace device {
+ namespace bluetooth_init_win {
+--- a/device/fido/virtual_ctap2_device.cc
++++ b/device/fido/virtual_ctap2_device.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <cstring>
+ #include <memory>
+ #include <set>
+ #include <string>
+--- a/device/fido/win/util.cc
++++ b/device/fido/win/util.cc
+@@ -37,6 +37,10 @@
+ 
+ void DeviceHasBiometricsAvailableInternal(
+     base::OnceCallback<void(bool)> callback) {
++#if defined(__MINGW32__)
++  std::move(callback).Run(false);
++  return;
++#else
+   SCOPED_MAY_LOAD_LIBRARY_AT_BACKGROUND_PRIORITY();
+   // Lookup requires an asynchronous system API call, so cache the value.
+   static std::atomic<BiometricAvailability> availability =
+@@ -93,6 +97,7 @@
+     std::move(second_split.second).Run(false);
+     return;
+   }
++#endif
+ }
+ 
+ std::optional<bool>& GetBiometricOverride() {
+--- a/device/gamepad/BUILD.gn
++++ b/device/gamepad/BUILD.gn
+@@ -88,8 +88,18 @@
+       "xinput_haptic_gamepad_win.cc",
+       "xinput_haptic_gamepad_win.h",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "wgi_data_fetcher_win.cc",
++        "wgi_data_fetcher_win.h",
++        "wgi_gamepad_device.cc",
++        "wgi_gamepad_device.h",
++      ]
++      libs = [ "hid" ]
++    } else {
++      libs = [ "hid.lib" ]
++    }
+     deps += [ "//device/base" ]
+-    libs = [ "hid.lib" ]
+   }
+ 
+   if (is_linux || is_chromeos) {
+--- a/device/gamepad/gamepad_export.h
++++ b/device/gamepad/gamepad_export.h
+@@ -5,7 +5,8 @@
+ #ifndef DEVICE_GAMEPAD_GAMEPAD_EXPORT_H_
+ #define DEVICE_GAMEPAD_GAMEPAD_EXPORT_H_
+ 
+-#if defined(COMPONENT_BUILD) && defined(WIN32)
++#if defined(COMPONENT_BUILD)
++#if defined(WIN32)
+ 
+ #if defined(DEVICE_GAMEPAD_IMPLEMENTATION)
+ #define DEVICE_GAMEPAD_EXPORT __declspec(dllexport)
+@@ -13,10 +14,12 @@
+ #define DEVICE_GAMEPAD_EXPORT __declspec(dllimport)
+ #endif
+ 
+-#elif defined(COMPONENT_BUILD) && !defined(WIN32)
++#else // !defined(WIN32)
+ 
+ #define DEVICE_GAMEPAD_EXPORT __attribute__((visibility("default")))
+ 
++#endif  // defined(WIN32)
++
+ #else
+ #define DEVICE_GAMEPAD_EXPORT
+ #endif
+--- a/device/gamepad/gamepad_platform_data_fetcher.h
++++ b/device/gamepad/gamepad_platform_data_fetcher.h
+@@ -43,6 +43,7 @@
+ 
+ #elif BUILDFLAG(IS_WIN)
+ 
++#if defined(COMPILER_MSVC)
+   // Windows.Gaming.Input is available in Windows 10.0.10240.0 and later.
+   if (base::FeatureList::IsEnabled(
+           features::kEnableWindowsGamingInputDataFetcher)) {
+@@ -50,6 +51,9 @@
+   } else {
+     manager->AddFactory(new XInputDataFetcherWin::Factory());
+   }
++#else
++  manager->AddFactory(new XInputDataFetcherWin::Factory());
++#endif
+   manager->AddFactory(new NintendoDataFetcher::Factory());
+   manager->AddFactory(new RawInputDataFetcher::Factory());
+ 
+--- a/device/gamepad/wgi_data_fetcher_win.h
++++ b/device/gamepad/wgi_data_fetcher_win.h
+@@ -5,6 +5,8 @@
+ #ifndef DEVICE_GAMEPAD_WGI_DATA_FETCHER_WIN_H_
+ #define DEVICE_GAMEPAD_WGI_DATA_FETCHER_WIN_H_
+ 
++#if defined(COMPILER_MSVC)
++
+ #include <Windows.Gaming.Input.h>
+ #include <wrl/event.h>
+ 
+@@ -130,4 +132,6 @@
+ 
+ }  // namespace device
+ 
++#endif
++
+ #endif  // DEVICE_GAMEPAD_WGI_DATA_FETCHER_WIN_H_
+--- a/device/vr/BUILD.gn
++++ b/device/vr/BUILD.gn
+@@ -240,7 +240,7 @@
+ 
+       if (is_win) {
+         libs = [
+-          "d3d11.lib",
++          "d3d11",
+           "DXGI.lib",
+         ]
+ 
+@@ -355,7 +355,7 @@
+       ]
+ 
+       libs = [
+-        "d3d11.lib",
++        "d3d11",
+         "DXGI.lib",
+       ]
+ 
+@@ -432,7 +432,7 @@
+       if (is_win) {
+         sources += [ "openxr/test/openxr.def" ]
+         libs = [
+-          "d3d11.lib",
++          "d3d11",
+           "DXGI.lib",
+         ]
+       } else if (is_android) {
+--- a/device/vr/vr_export.h
++++ b/device/vr/vr_export.h
+@@ -5,7 +5,8 @@
+ #ifndef DEVICE_VR_VR_EXPORT_H_
+ #define DEVICE_VR_VR_EXPORT_H_
+ 
+-#if defined(COMPONENT_BUILD) && defined(WIN32)
++#if defined(COMPONENT_BUILD)
++#if defined(COMPILER_MSVC)
+ 
+ #if defined(DEVICE_VR_IMPLEMENTATION)
+ #define DEVICE_VR_EXPORT __declspec(dllexport)
+@@ -13,10 +14,12 @@
+ #define DEVICE_VR_EXPORT __declspec(dllimport)
+ #endif
+ 
+-#elif defined(COMPONENT_BUILD) && !defined(WIN32)
++#else // !defined(COMPILER_MSVC)
+ 
+ #define DEVICE_VR_EXPORT __attribute__((visibility("default")))
+ 
++#endif  // defined(COMPILER_MSVC)
++
+ #else
+ #define DEVICE_VR_EXPORT
+ #endif
+--- a/mojo/public/tools/bindings/generators/cpp_templates/interface_definition.tmpl
++++ b/mojo/public/tools/bindings/generators/cpp_templates/interface_definition.tmpl
+@@ -436,11 +436,11 @@
+ 
+ #if DCHECK_IS_ON()
+   static void OnIsConnectedComplete(bool connected) {
+-    DCHECK(!connected)
+-        << "{{class_name}}::{{method.name}}Callback was destroyed without "
+-        << "first either being run or its corresponding binding being closed. "
+-        << "It is an error to drop response callbacks which still correspond "
+-        << "to an open interface pipe.";
++//    DCHECK(!connected)
++//        << "{{class_name}}::{{method.name}}Callback was destroyed without "
++//        << "first either being run or its corresponding binding being closed. "
++//        << "It is an error to drop response callbacks which still correspond "
++//        << "to an open interface pipe.";
+   }
+ #endif
+ 
+--- a/pdf/pdf_view_web_plugin.cc
++++ b/pdf/pdf_view_web_plugin.cc
+@@ -121,7 +121,7 @@
+ #include "ui/gfx/geometry/vector2d_f.h"
+ #include "ui/gfx/range/range.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ #if BUILDFLAG(ENABLE_PDF_INK2)
+ #include "base/memory/raw_ref.h"
+--- a/pdf/pdf_view_web_plugin.h
++++ b/pdf/pdf_view_web_plugin.h
+@@ -52,7 +52,7 @@
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/vector2d_f.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ #if BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+ #include "services/screen_ai/public/mojom/screen_ai_service.mojom-forward.h"
+--- a/pdf/pdfium/pdfium_engine.cc
++++ b/pdf/pdfium/pdfium_engine.cc
+@@ -95,7 +95,7 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/vector2d.h"
+ #include "ui/gfx/geometry/vector2d_conversions.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ #if defined(PDF_ENABLE_XFA)
+ #include "gin/public/cppgc.h"
+--- a/pdf/pdfium/pdfium_engine_client.h
++++ b/pdf/pdfium/pdfium_engine_client.h
+@@ -19,7 +19,7 @@
+ #include "ui/base/cursor/mojom/cursor_type.mojom-forward.h"
+ #include "ui/base/window_open_disposition.h"
+ #include "ui/gfx/geometry/rect.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace gfx {
+ class Vector2d;
+--- a/pdf/pdfium/pdfium_form_filler.cc
++++ b/pdf/pdfium/pdfium_form_filler.cc
+@@ -23,7 +23,7 @@
+ #include "third_party/pdfium/public/fpdf_annot.h"
+ #include "ui/base/window_open_disposition_utils.h"
+ #include "ui/gfx/geometry/rect.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace chrome_pdf {
+ 
+--- a/pdf/pdfium/pdfium_form_filler.h
++++ b/pdf/pdfium/pdfium_form_filler.h
+@@ -13,7 +13,7 @@
+ #include "base/timer/timer.h"
+ #include "third_party/pdfium/public/fpdf_formfill.h"
+ #include "third_party/pdfium/public/fpdfview.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace chrome_pdf {
+ 
+--- a/pdf/pdfium/pdfium_form_filler_unittest.cc
++++ b/pdf/pdfium/pdfium_form_filler_unittest.cc
+@@ -19,7 +19,7 @@
+ #include "third_party/pdfium/public/fpdf_formfill.h"
+ #include "ui/gfx/geometry/point.h"
+ #include "ui/gfx/geometry/size.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace chrome_pdf {
+ 
+--- a/pdf/post_message_receiver.cc
++++ b/pdf/post_message_receiver.cc
+@@ -23,7 +23,7 @@
+ #include "gin/public/wrapper_info.h"
+ #include "gin/wrappable.h"
+ #include "pdf/v8_value_converter.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace chrome_pdf {
+ 
+--- a/pdf/post_message_receiver.h
++++ b/pdf/post_message_receiver.h
+@@ -14,7 +14,7 @@
+ #include "gin/interceptor.h"
+ #include "gin/public/wrapper_info.h"
+ #include "gin/wrappable.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace base {
+ class SequencedTaskRunner;
+--- a/pdf/v8_value_converter.h
++++ b/pdf/v8_value_converter.h
+@@ -7,7 +7,7 @@
+ 
+ #include <memory>
+ 
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace base {
+ class Value;
+--- a/printing/BUILD.gn
++++ b/printing/BUILD.gn
+@@ -186,7 +186,10 @@
+       "emf_win.h",
+     ]
+ 
+-    libs = [ "xpsprint.lib" ]
++    if (!is_mingw) {
++      # MinGW has no xpsprint import lib; win_helper loads it at runtime.
++      libs = [ "xpsprint.lib" ]
++    }
+   }
+ }
+ 
+--- a/printing/common/metafile_utils.cc
++++ b/printing/common/metafile_utils.cc
+@@ -292,6 +292,9 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ sk_sp<SkDocument> MakeXpsDocument(SkWStream* stream) {
++#if defined(__MINGW32__)
++  return nullptr;
++#else
+   IXpsOMObjectFactory* factory = nullptr;
+   HRESULT hr = CoCreateInstance(CLSID_XpsOMObjectFactory, nullptr,
+                                 CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+@@ -302,6 +305,7 @@
+   }
+ 
+   return SkXPS::MakeDocument(stream, factory);
++#endif
+ }
+ #endif
+ 
+--- a/remoting/base/BUILD.gn
++++ b/remoting/base/BUILD.gn
+@@ -186,7 +186,7 @@
+ 
+   if (is_win) {
+     sources += [ "scoped_sc_handle_win.h" ]
+-    libs = [ "crypt32.lib" ]  # For CryptoAPI functions in certificate_helpers
++    libs = [ "crypt32" ]  # For CryptoAPI functions in certificate_helpers
+   } else if (is_linux || is_chromeos) {
+     sources += [
+       "file_path_util_linux.cc",
+--- a/remoting/host/BUILD.gn
++++ b/remoting/host/BUILD.gn
+@@ -701,7 +701,7 @@
+       "touch_injector_win.h",
+       "usage_stats_consent_win.cc",
+     ]
+-    libs += [ "crypt32.lib" ]
++    libs += [ "crypt32" ]
+     deps += [
+       # On Windows, we use //media/gpu/MediaFoundationVideoEncodeAcceleratorWin
+       # to detect whether HW encoder is supported by the system.
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -10,6 +10,7 @@
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/rust/rust_static_library.gni")
+ import("//gpu/vulkan/features.gni")
++import("//skia/skia.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//testing/test.gni")
+ import("//third_party/skia/gn/shared_sources.gni")
+@@ -23,12 +24,17 @@
+ if (current_cpu == "mipsel" || current_cpu == "mips64el") {
+   import("//build/config/mips.gni")
+ }
++if (enable_rust_png) {
++  import("//build/rust/rust_static_library.gni")
++}
+ 
+ buildflag_header("buildflags") {
+   header = "buildflags.h"
+   flags = [
++    "SKIA_BUILD_RUST_PNG=$enable_rust_png",
+     "SKIA_SUPPORT_SKOTTIE=$skia_support_skottie",
+     "SKIA_USE_DAWN=$skia_use_dawn",
++    "SKIA_USE_FONTATIONS=$skia_use_fontations",
+     "SKIA_USE_METAL=$skia_use_metal",
+   ]
+ }
+@@ -37,22 +43,24 @@
+   sources = skia_fontations_path_bridge_sources
+ }
+ 
+-rust_static_library("bridge_rust_side") {
+-  allow_unsafe = true
+-  crate_root = skia_fontations_bridge_root
+-  sources = skia_ports_fontations_bridge_rust_side_sources
+-  cxx_bindings = [ skia_fontations_bridge_root ]
+-  deps = [
+-    ":path_bridge",
+-    "//third_party/rust/font_types/v0_9:lib",
+-    "//third_party/rust/read_fonts/v0_31:lib",
+-    "//third_party/rust/skrifa/v0_33:lib",
+-  ]
+-  configs -= [ "//build/config/compiler:chromium_code" ]
+-  configs += [
+-    ":skia_config",
+-    "//build/config/compiler:no_chromium_code",
+-  ]
++if (skia_use_fontations) {
++  rust_static_library("bridge_rust_side") {
++    allow_unsafe = true
++    crate_root = skia_fontations_bridge_root
++    sources = skia_ports_fontations_bridge_rust_side_sources
++    cxx_bindings = [ skia_fontations_bridge_root ]
++    deps = [
++      ":path_bridge",
++      "//third_party/rust/font_types/v0_10:lib",
++      "//third_party/rust/read_fonts/v0_36:lib",
++      "//third_party/rust/skrifa/v0_39:lib",
++    ]
++    configs -= [ "//build/config/compiler:chromium_code" ]
++    configs += [
++      ":skia_config",
++      "//build/config/compiler:no_chromium_code",
++    ]
++  }
+ }
+ 
+ # External-facing config for dependent code.
+@@ -69,6 +77,13 @@
+     "$root_gen_dir/third_party/skia",
+   ]
+ 
++  # This is a workaround for https://github.com/llvm/llvm-project/issues/95133
++  if (is_win && is_clang && is_qtwebengine) {
++    defines += [
++      "SK_ENABLE_OPTIMIZE_SIZE",
++    ]
++  }
++
+   if (use_blink) {
+     # TODO(kjlubick) make these not necessary
+     defines += [
+@@ -184,7 +199,7 @@
+     defines += [ "SK_CODEC_DECODES_ICO" ]
+   }
+ 
+-  if (use_blink) {
++  if (use_blink && skia_use_fontations) {
+     defines += [ "SK_TYPEFACE_FACTORY_FONTATIONS" ]
+   }
+   if (use_blink && !use_system_freetype) {
+@@ -351,10 +366,8 @@
+   public += skia_utils_chromium
+   public += skia_discardable_memory_chromium
+   public += skia_codec_public
+-  public += skia_codec_rust_png_public
+   public += skia_encode_public
+   public += skia_encode_png_public
+-  public += skia_encode_rust_png_public
+   public += skia_encode_webp_public
+ 
+   # The imported Skia gni source paths are made absolute by gn.
+@@ -365,15 +378,14 @@
+   sources += skia_codec_shared
+   sources += skia_codec_png_base
+   sources += skia_codec_libpng_srcs
+-  sources += skia_codec_rust_png
+   sources += skia_utils_private
+-  sources += skia_xps_sources
++  if (!is_mingw) {
++    sources += skia_xps_sources
++  }
+   sources += skia_encode_srcs
+   sources += skia_encode_png_base
+   sources += skia_encode_libpng_srcs
+-  sources += skia_encode_rust_png_srcs
+   sources += skia_encode_webp_srcs
+-
+   sources += [
+     "//third_party/skia/src/sfnt/SkOTTable_name.cpp",
+     "//third_party/skia/src/sfnt/SkOTUtils.cpp",
+@@ -414,7 +426,9 @@
+     sources -= [ "//third_party/skia/src/utils/SkParsePath.cpp" ]
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    libs = [ "fontsub" ]
++  } else if (is_msvc) {
+     libs = [ "fontsub.lib" ]
+   }
+ 
+@@ -434,14 +448,20 @@
+       public += skia_ports_fontmgr_empty_public
+     }
+     sources += skia_ports_typeface_proxy_sources
+-    sources += skia_ports_typeface_fontations_sources
+-    sources += skia_ports_fontmgr_fontations_sources
+ 
+-    # Fontations Rust/C++ bridge interfaces.
+-    deps += [
+-      ":bridge_rust_side",
+-      ":path_bridge",
+-    ]
++    if (!skia_use_fontations) {
++      # Without Rust: Make_Fontations returns null, callers fall back.
++      sources += [ "ext/fontations_stub.cc" ]
++    }
++    if (skia_use_fontations) {
++      sources += skia_ports_typeface_fontations_sources
++      sources += skia_ports_fontmgr_fontations_sources
++      # Fontations Rust/C++ bridge interfaces.
++      deps += [
++        ":bridge_rust_side",
++        ":path_bridge",
++      ]
++    }
+   }
+ 
+   if (is_win) {
+@@ -496,8 +516,10 @@
+   ]
+   all_dependent_configs = [ ":skia_config" ]
+ 
++  configs -= skia_remove_configs
++  configs += skia_add_configs
++
+   deps += [
+-    ":rust_png_ffi",
+     ":skcms",
+     ":skia_opts",
+     ":skia_switches",
+@@ -643,6 +665,7 @@
+   deps = [ "//base" ]
+ }
+ 
++if (enable_rust_png) {
+ rust_static_library("rust_png_ffi") {
+   visibility = [ ":*" ]
+   allow_unsafe = true  # For FFI
+@@ -667,6 +690,7 @@
+     "//build/config/compiler:no_chromium_code",
+   ]
+ }
++}
+ 
+ # Template for things that are logically part of :skia, but need to be split out
+ # so custom compile flags can be applied.
+@@ -710,11 +734,18 @@
+       configs -= [ "//build/config/compiler:afdo_optimize_size" ]
+     }
+     if (is_win) {
+-      cflags_cc = [
+-        "/wd5041",  # out-of-line definition for constexpr static data member is
+-                    # not needed and is deprecated in C++17
+-      ]
++      if (is_mingw) {
++        cflags_cc = [ "-Wno-missing-field-initializers" ]
++      } else {
++        cflags_cc = [
++          "/wd5041",  # out-of-line definition for constexpr static data member is
++                      # not needed and is deprecated in C++17
++        ]
++      }
+     }
++
++    configs -= skia_remove_configs
++    configs += skia_add_configs
+   }
+ }
+ 
+@@ -738,7 +769,7 @@
+     # skia_core_and_effects rather than the other way around.
+     public_deps = [ "//third_party/dawn/include/dawn:cpp_headers" ]
+   }
+-  if (use_blink) {
++  if (use_blink && skia_use_fontations) {
+     # Fontations Rust/C++ bridge interfaces, needed by SkTypeface.
+     deps += [
+       ":bridge_rust_side",
+@@ -746,13 +777,21 @@
+     ]
+   }
+   visibility = [ ":skia" ]
++
++  if (enable_rust_png) {
++    deps += [ ":rust_png_ffi" ]
++#    public += skia_codec_rust_png_public
++    sources += skia_codec_rust_png
++#    public += skia_encode_rust_png_public
++    sources += skia_encode_rust_png_srcs
++  }
+ }
+ 
+ # Bits that involve special vector-y hardware.
+ if (current_cpu == "x86" || current_cpu == "x64") {
+   skia_source_set("skia_opts_hsw") {
+     sources = skia_opts.hsw_sources
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-mavx2",
+         "-mbmi",
+@@ -829,7 +868,7 @@
+ if (current_cpu == "x64") {
+   skia_source_set("skcms_TransformHsw") {
+     sources = skcms_TransformHsw
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-w",
+         "-mavx2",
+@@ -843,7 +882,7 @@
+   }
+   skia_source_set("skcms_TransformSkx") {
+     sources = skcms_TransformSkx
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-w",
+         "-mavx512f",
+@@ -870,7 +909,7 @@
+ }
+ 
+ source_set("skcms_TransformBaseline_and_public") {
+-  if (!is_win || is_clang) {
++  if (!is_msvc || is_clang) {
+     cflags = [
+       "-w",
+       "-std=c11",
+--- a/skia/ext/fontations_stub.cc
++++ b/skia/ext/fontations_stub.cc
+@@ -0,0 +1,20 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Fontations needs Rust. Builds without it get null typefaces here.
++
++#include "third_party/skia/include/ports/SkTypeface_fontations.h"
++
++#include "third_party/skia/include/core/SkStream.h"
++
++sk_sp<SkTypeface> SkTypeface_Make_Fontations(
++    std::unique_ptr<SkStreamAsset> fontData,
++    const SkFontArguments& args) {
++  return nullptr;
++}
++
++sk_sp<SkTypeface> SkTypeface_Make_Fontations(sk_sp<SkData> fontData,
++                                             const SkFontArguments& args) {
++  return nullptr;
++}
+--- a/skia/features.gni
++++ b/skia/features.gni
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/features.gni")
++import("//build/config/rust.gni")
+ import("//printing/buildflags/buildflags.gni")
+ 
+ declare_args() {
+@@ -17,6 +18,8 @@
+   # Enable experimental Skia Graphite Metal backend. Intended only for debugging
+   # on non-official developer builds on Mac and iOS Blink.
+   skia_use_metal = (is_mac || (is_ios && use_blink)) && !is_official_build
++
++  skia_use_fontations = enable_rust
+ }
+ 
+ # Skia only needs to support GPU rasterization if we use the full Chromium
+--- a/skia/rusty_png_feature.cc
++++ b/skia/rusty_png_feature.cc
+@@ -6,11 +6,16 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/notreached.h"
+-#include "third_party/skia/experimental/rust_png/encoder/SkPngRustEncoder.h"
++#include "skia/buildflags.h"
+ #include "third_party/skia/include/encode/SkPngEncoder.h"
+ 
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
++#include "third_party/skia/experimental/rust_png/encoder/SkPngRustEncoder.h"
++#endif
++
+ namespace skia {
+ 
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+ namespace {
+ 
+ SkPngRustEncoder::Options ConvertToRustOptions(
+@@ -33,6 +38,7 @@
+ }
+ 
+ }  // namespace
++#endif
+ 
+ BASE_FEATURE(kRustyPngFeature, "RustyPng", base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+@@ -40,7 +46,12 @@
+                const SkPixmap& src,
+                const SkPngEncoder::Options& options) {
+   if (IsRustyPngEnabled()) {
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+     return SkPngRustEncoder::Encode(dst, src, ConvertToRustOptions(options));
++#else
++    // The `if` condition guarantees `SKIA_BUILD_RUST_PNG`.
++    NOTREACHED();
++#endif
+   }
+ 
+   return SkPngEncoder::Encode(dst, src, options);
+@@ -51,7 +62,12 @@
+     const SkPixmap& src,
+     const SkPngEncoder::Options& options) {
+   if (IsRustyPngEnabled()) {
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+     return SkPngRustEncoder::Make(dst, src, ConvertToRustOptions(options));
++#else
++    // The `if` condition guarantees `SKIA_BUILD_RUST_PNG`.
++    NOTREACHED();
++#endif
+   }
+ 
+   return SkPngEncoder::Make(dst, src, options);
+--- a/skia/rusty_png_feature.h
++++ b/skia/rusty_png_feature.h
+@@ -9,6 +9,7 @@
+ 
+ #include "base/component_export.h"
+ #include "base/feature_list.h"
++#include "skia/buildflags.h"
+ #include "third_party/skia/include/encode/SkEncoder.h"
+ 
+ class SkPixmap;
+@@ -24,12 +25,19 @@
+ // it on/off, but product code should instead just call `IsRustyPngEnabled`.
+ SK_API BASE_DECLARE_FEATURE(kRustyPngFeature);
+ 
+-// Returns true if Rust should be used for PNG decoding.
++// Returns true if Rust should be used for PNG decoding:
++// 1) the GN-level `enable_rust_png` is true.
++// *and*
++// 2) the `"RustyPng"` base::Feature has been enabled.
+ //
+ // See also  https://crbug.com/40278281 and the "Rollout plan" in
+ // https://docs.google.com/document/d/1glx5ue5JDlCld5WzWgTOGK3wsMErQFnkY5N5Dsbi91Y
+ inline bool IsRustyPngEnabled() {
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+   return base::FeatureList::IsEnabled(kRustyPngFeature);
++#else
++  return false;
++#endif
+ }
+ 
+ // A helper that will encode a PNG image using either the `libpng`-based
+--- a/skia/skia.gni
++++ b/skia/skia.gni
+@@ -0,0 +1,36 @@
++# Copyright 2024 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//build/config/rust.gni")
++import("//build/config/compiler/compiler.gni")
++
++declare_args() {
++  # WIP attempt to replace `libpng` with Rust `png` crate.
++  # See https://crbug.com/40278281 for more details.
++  #
++  # TODO(https://crbug.com/360375227): Either: 1) remove (if/when
++  # shipped) or 2) change back to `false` before branchpoint (if not
++  # ready for Beta/Stable yet).
++  enable_rust_png = true
++}
++
++declare_args() {
++  skia_symbol_level = symbol_level
++}
++
++skia_remove_configs = []
++skia_add_configs = []
++
++if (skia_symbol_level != symbol_level) {
++  skia_remove_configs += [ "//build/config/compiler:default_symbols" ]
++  if (skia_symbol_level == 0) {
++    skia_add_configs += [ "//build/config/compiler:no_symbols" ]
++  } else if (skia_symbol_level == 1) {
++    skia_add_configs += [ "//build/config/compiler:minimal_symbols" ]
++  } else if (skia_symbol_level == 2) {
++    skia_add_configs += [ "//build/config/compiler:symbols" ]
++  } else {
++    assert(false)
++  }
++}
+--- a/sql/sqlite_result_code.cc
++++ b/sql/sqlite_result_code.cc
+@@ -158,7 +158,7 @@
+     {SQLITE_ERROR_SNAPSHOT,
+      static_cast<int>(SqliteLoggedResultCode::kUnusedChrome)},
+ #ifdef SQLITE_ENABLE_SNAPSHOT
+-#error "This code assumes that Chrome does not use sqlite3_snapshot_open()"
++#error This code assumes that Chrome does not use sqlite3_snapshot_open()
+ #endif
+ 
+     // Chrome does not use blocking Posix advisory file lock requests.
+@@ -166,8 +166,8 @@
+      static_cast<int>(SqliteLoggedResultCode::kUnusedChrome)},
+ #ifdef SQLITE_ENABLE_SETLK_TIMEOUT
+ #error \
+-    "This code assumes that Chrome does not use blocking Posix advisory \
+-file lock requests"
++    This code assumes that Chrome does not use blocking Posix advisory \
++file lock requests
+ #endif
+ 
+     {SQLITE_READONLY_ROLLBACK,
+--- a/tools/code_cache_generator/code_cache_generator.cc
++++ b/tools/code_cache_generator/code_cache_generator.cc
+@@ -18,7 +18,7 @@
+ #include "third_party/blink/public/web/blink.h"
+ #include "third_party/blink/public/web/web_bundled_code_cache_generator.h"
+ #include "tools/v8_context_snapshot/buildflags.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/tools/generate_shim_headers/generate_shim_headers.py
++++ b/tools/generate_shim_headers/generate_shim_headers.py
+@@ -18,8 +18,8 @@
+ 
+ 
+ SHIM_TEMPLATE = """
+-#if defined(OFFICIAL_BUILD)
+-#error shim headers must not be used in official builds!
++#if defined(GOOGLE_CHROME_BUILD) && defined(OFFICIAL_BUILD)
++#error shim headers must not be used in official Chrome builds!
+ #endif
+ """
+ 
+--- a/tools/grit/grit/tool/build.py
++++ b/tools/grit/grit/tool/build.py
+@@ -383,6 +383,10 @@
+                        'chrome_messages_json_gzip', 'policy_templates'):
+       return 'utf_8'
+     # TODO(gfeher) modify here to set utf-8 encoding for admx/adml
++    if sys.platform == 'win32' and 'MINGW' in sys.version:
++      # windres cannot handle utf-16 encoding
++      if output_type == 'rc_all':
++        return 'utf_8'
+     return 'utf_16'
+ 
+   def Process(self):
+--- a/tools/json_to_struct/aggregation.py
++++ b/tools/json_to_struct/aggregation.py
+@@ -3,7 +3,7 @@
+ # found in the LICENSE file.
+ from dataclasses import dataclass
+ from enum import Enum
+-from typing import Optional
++from typing import Dict, List, Optional, Tuple
+ 
+ 
+ class AggregationKind(Enum):
+@@ -19,14 +19,14 @@
+   kind: AggregationKind
+   name: Optional[str]
+   export_items: bool
+-  elements: dict[str, str]
++  elements: Dict[str, str]
+   map_key_type: Optional[str]
+ 
+-  def GetSortedArrayElements(self) -> list[str]:
++  def GetSortedArrayElements(self) -> List[str]:
+     """Returns sorted list of names of all elements."""
+     return sorted(self.elements.keys())
+ 
+-  def GetSortedMapElements(self) -> list[tuple[str, str]]:
++  def GetSortedMapElements(self) -> List[Tuple[str, str]]:
+     """Returns sorted mapping of all elements, including aliases."""
+     keys = sorted(self.elements.keys())
+     return [(key, self.elements[key]) for key in keys]
+@@ -134,8 +134,9 @@
+     Returns:
+         str: The generated C++ array aggregation code.
+     """
+-  res = f'\nconst auto {aggregation.name} =\n'
+-  res += f'    std::array<const {type_name}*, {len(aggregation.elements)}>'
++  res = '\nconst '
++  res += f'std::array<const {type_name}*, {len(aggregation.elements)}> '
++  res += f'{aggregation.name} '
+ 
+   res += '({{\n'
+   for element_name in aggregation.elements.values():
+@@ -157,7 +158,10 @@
+     """
+   key_type = aggregation.map_key_type
+ 
+-  res = f'\nconst auto {aggregation.name} =\n'
++  res = '\nconst '
++  res += f'base::fixed_flat_map<{aggregation.map_key_type}, '
++  res += f'const {type_name}*, {len(aggregation.GetSortedMapElements())}> '
++  res += f'{aggregation.name} =\n'
+   res += f'    base::MakeFixedFlatMap<{key_type}, const {type_name}*>'
+ 
+   res += '({\n'
+--- a/tools/metrics/histograms/generate_allowlist_from_histograms_file.py
++++ b/tools/metrics/histograms/generate_allowlist_from_histograms_file.py
+@@ -6,6 +6,7 @@
+ import argparse
+ import os
+ import sys
++sys.path.insert(0, os.path.dirname(__file__))
+ 
+ import extract_histograms
+ import xml.dom.minidom
+--- a/tools/perf/chrome_telemetry_build/BUILD.gn
++++ b/tools/perf/chrome_telemetry_build/BUILD.gn
+@@ -94,6 +94,9 @@
+       "//build/win:copy_cdb_to_output",
+       "//third_party/crashpad/crashpad/tools:crashpad_database_util",
+     ]
++    if (is_mingw) {
++      data_deps -= [ "//build/win:copy_cdb_to_output", ]
++    }
+   }
+ }
+ 
+--- a/tools/protoc_wrapper/protoc_convert.py
++++ b/tools/protoc_wrapper/protoc_convert.py
+@@ -19,8 +19,8 @@
+                       help='Path to output file that will be used as stdout.')
+   args, passthrough_args = parser.parse_known_args()
+ 
+-  stdin = open(args.infile, 'r')
+-  stdout = open(args.outfile, 'w')
++  stdin = open(args.infile, 'r', encoding='utf-8')
++  stdout = open(args.outfile, 'w', encoding='utf-8')
+ 
+   subprocess.check_call([args.protoc] + passthrough_args, stdin=stdin,
+       stdout=stdout)
+--- a/tools/protoc_wrapper/protoc_wrapper.py
++++ b/tools/protoc_wrapper/protoc_wrapper.py
+@@ -76,7 +76,7 @@
+   for filename in headers:
+     include_point_found = False
+     contents = []
+-    with open(filename) as f:
++    with open(filename, 'r', encoding='utf-8') as f:
+       for line in f:
+         stripped_line = line.strip()
+         contents.append(stripped_line)
+@@ -91,11 +91,17 @@
+         raise RuntimeError("Include point not found in header: "
+                            "{0} .".format(filename))
+ 
+-    with open(filename, "w") as f:
++    with open(filename, 'w', encoding='utf-8') as f:
+       for line in contents:
+         print(line, file=f)
+ 
+ 
++def _PluginPath(path):
++  path = os.path.relpath(path)
++  # cmd.exe parses '/' as a switch; MSYS2 Python uses '/' as os.sep.
++  return path.replace('/', '\\') if os.name == 'nt' else path
++
++
+ def main(argv):
+   parser = argparse.ArgumentParser()
+   parser.add_argument("--protoc", required=True,
+@@ -208,7 +214,7 @@
+   if options.plugin_out_dir:
+     plugin_options = FormatGeneratorOptions(options.plugin_options)
+     protoc_cmd += [
+-      "--plugin", "protoc-gen-plugin=" + os.path.relpath(options.plugin),
++      "--plugin", "protoc-gen-plugin=" + _PluginPath(options.plugin),
+       "--plugin_out", plugin_options + options.plugin_out_dir
+     ]
+ 
+--- a/tools/typescript/ts_library.py
++++ b/tools/typescript/ts_library.py
+@@ -228,8 +228,11 @@
+       assert isMappingAllowed(is_ash_target, target_path, mapping_path), \
+           f'Cannot use mapping to Ash-specific folder {mapping_path} from ' \
+           f'non-Ash target {target_path}'
+-      path_mappings[mapping[0]].append(os.path.join('./', mapping[1]))
++      # Avoid 'IndexError: list out of range' error
++      if len(mapping) > 1:
++        path_mappings[mapping[0]].append(os.path.join('./', mapping[1]))
+ 
++  tsconfig['compilerOptions']['baseUrl'] = '.'
+   tsconfig['compilerOptions']['paths'] = path_mappings
+ 
+   tsconfig_file = f'tsconfig_{args.output_suffix}.json'
+--- a/tools/v8_context_snapshot/BUILD.gn
++++ b/tools/v8_context_snapshot/BUILD.gn
+@@ -116,7 +116,7 @@
+   # disable it while taking a V8 snapshot.
+   config("disable_icf") {
+     visibility = [ ":*" ]  # Only targets in this file can depend on this.
+-    if (is_win) {
++    if (is_msvc) {
+       ldflags = [ "/OPT:NOICF" ]  # link.exe, but also lld-link.exe.
+     } else if (is_apple && !use_lld) {
+       ldflags = [ "-Wl,-no_deduplicate" ]  # ld64.
+--- a/tools/v8_context_snapshot/v8_context_snapshot_generator.cc
++++ b/tools/v8_context_snapshot/v8_context_snapshot_generator.cc
+@@ -17,7 +17,7 @@
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/public/web/blink.h"
+ #include "third_party/blink/public/web/web_v8_context_snapshot.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace {
+ 
+--- a/tools/win/DebugVisualizers/BUILD.gn
++++ b/tools/win/DebugVisualizers/BUILD.gn
+@@ -20,11 +20,15 @@
+ config("chrome") {
+   # chrome.natvis listed as an input in //base:base to guarantee relinking on
+   # changes.
+-  ldflags = [ "/NATVIS:" + rebase_path("chrome.natvis", root_build_dir) ]
++  if (is_msvc) {
++    ldflags = [ "/NATVIS:" + rebase_path("chrome.natvis", root_build_dir) ]
++  }
+ }
+ 
+ config("blink") {
+   # blink.natvis listed as an input in
+   # //third_party/blink/renderer/platform/wtf to guarantee relinking on changes.
+-  ldflags = [ "/NATVIS:" + rebase_path("blink.natvis", root_build_dir) ]
++  if (is_msvc) {
++    ldflags = [ "/NATVIS:" + rebase_path("blink.natvis", root_build_dir) ]
++  }
+ }

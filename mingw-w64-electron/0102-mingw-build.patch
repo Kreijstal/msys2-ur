@@ -1,0 +1,3440 @@
+--- a/build/build_config.h
++++ b/build/build_config.h
+@@ -266,6 +266,18 @@
+ #define BUILDFLAG_INTERNAL_IS_WIN() (0)
+ #endif
+ 
++#if defined(OS_WIN) && defined(__GNUC__)
++#define BUILDFLAG_INTERNAL_IS_MINGW() (1)
++#else
++#define BUILDFLAG_INTERNAL_IS_MINGW() (0)
++#endif
++
++#if defined(OS_WIN) && defined(_MSC_VER)
++#define BUILDFLAG_INTERNAL_IS_MSVC() (1)
++#else
++#define BUILDFLAG_INTERNAL_IS_MSVC() (0)
++#endif
++
+ #if defined(USE_OZONE)
+ #define BUILDFLAG_INTERNAL_IS_OZONE() (1)
+ #else
+@@ -420,4 +432,19 @@
+ #endif
+ #endif
+ 
++#if defined(OS_WIN) && defined(COMPILER_GCC)
++#undef __try
++#if defined(__EXCEPTIONS)
++#define __try try
++#else
++#define __try if (true)
++#endif
++#undef __except
++#if defined(__EXCEPTIONS)
++#define __except(x) catch(...)
++#else
++#define __except(x) if (false)
++#endif
++#endif
++
+ #endif  // BUILD_BUILD_CONFIG_H_
+--- a/build/config/BUILD.gn
++++ b/build/config/BUILD.gn
+@@ -152,7 +152,7 @@
+ 
+ # This config defines the default libraries applied to all targets.
+ config("default_libs") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # TODO(brettw) this list of defaults should probably be smaller, and
+     # instead the targets that use the less common ones (e.g. wininet or
+     # winspool) should include those explicitly.
+@@ -196,6 +196,31 @@
+         "ole32.lib",
+       ]
+     }
++  } else if (is_mingw) {
++    libs = [
++      "advapi32",
++      "comdlg32",
++      "dbghelp",
++      "dnsapi",
++      "gdi32",
++      "msimg32",
++      "odbc32",
++      "odbccp32",
++      "oleaut32",
++      "shell32",
++      "shlwapi",
++      "user32",
++      "usp10",
++      "uuid",
++      "version",
++      "wininet",
++      "winmm",
++      "winspool",
++      "ws2_32",
++      "delayimp",
++      "kernel32",
++      "ole32",
++    ]
+   } else if (is_android) {
+     libs = [
+       "dl",
+@@ -338,7 +363,7 @@
+ config("executable_config") {
+   configs = []
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     configs += _windows_linker_configs
+   } else if (is_mac) {
+     configs += [ "//build/config/mac:mac_dynamic_flags" ]
+@@ -405,7 +430,7 @@
+ # Recommend precompiled headers for targets with more than 50 .cc files.
+ config("precompiled_headers") {
+   if (enable_precompiled_headers) {
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       # This is a string rather than a file GN knows about. It has to match
+       # exactly what's in the /FI flag below, and what might appear in the
+       # source code in quotes for an #include directive.
+@@ -418,7 +443,7 @@
+ 
+       # Force include the header.
+       cflags = [ "/FI$precompiled_header" ]
+-    } else if (is_mac || is_linux) {
++    } else if (is_mac || is_linux || is_mingw) {
+       precompiled_source = "//build/precompile.h"
+     }
+   }
+--- a/build/config/BUILDCONFIG.gn
++++ b/build/config/BUILDCONFIG.gn
+@@ -145,6 +145,14 @@
+               current_cpu != "mips" && current_cpu != "mips64" &&
+               current_cpu != "riscv64")
+ 
++  # MinGW port (from Qt WebEngine).
++  is_mingw = false
++  is_msvc = false
++  is_gcc = false
++  is_qtwebengine = false
++  is_qtpdf = false
++  is_gcc_legacy = false # used for gcc 9
++
+   # Allows the path to a custom target toolchain to be injected as a single
+   # argument, and set as the default toolchain.
+   custom_toolchain = ""
+@@ -184,6 +192,20 @@
+       is_debug && current_os != "ios" && current_os != "watchos"
+ }
+ 
++declare_args() {
++  # sdk.gni of a chromium-base SDK and the directory of its import libraries;
++  # the targets it lists link those instead of compiling their sources.
++  chromium_base_sdk_gni = ""
++  chromium_base_sdk_libdir = ""
++
++  # SDK targets to compile anyway, e.g. ones whose thread_locals other local
++  # targets read (TLS can't be imported from a DLL).
++  chromium_base_sdk_keep = []
++}
++if (chromium_base_sdk_gni != "") {
++  import(chromium_base_sdk_gni)
++}
++
+ assert(!(is_debug && is_official_build), "Can't do official debug builds")
+ assert(!(current_os == "ios" && is_component_build),
+        "Can't use component build on iOS")
+@@ -230,16 +252,20 @@
+     # On Windows always use the target CPU for host builds for x86/x64. On the
+     # configurations we support this will always work and it saves build steps.
+     # Windows ARM64 targets require an x64 host for cross build.
+-    if (target_cpu == "x86" || target_cpu == "x64") {
+-      if (is_clang) {
+-        host_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++    if (is_mingw) {
++      host_toolchain = "//build/toolchain/win:mingw_$target_cpu"
++    } else {
++      if (target_cpu == "x86" || target_cpu == "x64") {
++        if (is_clang) {
++          host_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++        } else {
++          host_toolchain = "//build/toolchain/win:$target_cpu"
++        }
++      } else if (is_clang) {
++        host_toolchain = "//build/toolchain/win:win_clang_$host_cpu"
+       } else {
+-        host_toolchain = "//build/toolchain/win:$target_cpu"
++        host_toolchain = "//build/toolchain/win:$host_cpu"
+       }
+-    } else if (is_clang) {
+-      host_toolchain = "//build/toolchain/win:win_clang_$host_cpu"
+-    } else {
+-      host_toolchain = "//build/toolchain/win:$host_cpu"
+     }
+   } else if (host_os == "aix") {
+     host_toolchain = "//build/toolchain/aix:$host_cpu"
+@@ -274,10 +300,14 @@
+ } else if (target_os == "win") {
+   # On Windows, we use the same toolchain for host and target by default.
+   # Beware, win cross builds have some caveats, see docs/win_cross.md
+-  if (is_clang) {
+-    _default_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++  if (is_mingw) {
++    _default_toolchain = "//build/toolchain/win:mingw_$target_cpu"
+   } else {
+-    _default_toolchain = "//build/toolchain/win:$target_cpu"
++    if (is_clang) {
++      _default_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++    } else {
++      _default_toolchain = "//build/toolchain/win:$target_cpu"
++    }
+   }
+ } else if (target_os == "winuwp") {
+   # Only target WinUWP on for a Windows store application and only
+@@ -329,6 +359,7 @@
+ is_fuchsia = current_os == "fuchsia"
+ is_ios = current_os == "ios"
+ is_linux = current_os == "linux"
++is_ohos = current_os == "ohos"
+ is_mac = current_os == "mac"
+ 
+ # TODO(crbug.com/40511454): Remove is_nacl from all build files, then
+@@ -405,6 +436,12 @@
+   default_compiler_configs += [ "//build/config/compiler:enable_arc" ]
+ }
+ 
++if (is_mingw) {
++  default_compiler_configs -= [
++    "//build/config/win:default_crt",
++  ]
++}
++
+ if (is_posix) {
+   if (current_os != "aix") {
+     default_compiler_configs +=
+@@ -573,11 +610,48 @@
+           "static_library",
+         ]) {
+   template(_target_type) {
++    _sdk_hit = false
++    _sdk_implib = ""
++    if (chromium_base_sdk_gni != "" && current_toolchain == default_toolchain &&
++        filter_include(
++            [ get_label_info(":$target_name", "label_no_toolchain") ],
++            chromium_base_sdk_targets) != [] &&
++        filter_include(
++            [ get_label_info(":$target_name", "label_no_toolchain") ],
++            chromium_base_sdk_keep) == []) {
++      _sdk_hit = true
++      foreach(_lib, chromium_base_sdk_implibs) {
++        if (_lib.label ==
++            get_label_info(":$target_name", "label_no_toolchain")) {
++          _sdk_implib = "$chromium_base_sdk_libdir/${_lib.implib}"
++        }
++      }
++    }
+     target(_target_type, target_name) {
+       forward_variables_from(invoker,
+                              "*",
+                              TESTONLY_AND_VISIBILITY + [ "use_clang_modules" ])
+       forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
++      if (_sdk_hit && defined(sources)) {
++        # Compiled into the SDK; keep only headers.
++        _sources = sources
++        sources = []
++        sources = filter_exclude(_sources,
++                                 [
++                                   "*.c",
++                                   "*.cc",
++                                   "*.cpp",
++                                   "*.S",
++                                   "*.asm",
++                                   "*.rc",
++                                 ])
++      }
++      if (_sdk_implib != "") {
++        if (!defined(libs)) {
++          libs = []
++        }
++        libs += [ _sdk_implib ]
++      }
+       if (!defined(inputs)) {
+         inputs = []
+       }
+--- a/build/config/BUILDCONFIG.gn.orig
++++ b/build/config/BUILDCONFIG.gn.orig
+@@ -0,0 +1,891 @@
++# Copyright 2013 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++# =============================================================================
++# WHAT IS THIS FILE?
++# =============================================================================
++#
++# This is the main GN build configuration. This file is loaded after the
++# build args (args.gn) for the build directory and after the toplevel ".gn"
++# file (which points to this file as the build configuration).
++#
++# This file will be executed and the resulting context will be used to execute
++# every other file in the build. So variables declared here (that don't start
++# with an underscore) will be implicitly global.
++
++# =============================================================================
++# PLATFORM SELECTION
++# =============================================================================
++#
++# There are two main things to set: "os" and "cpu". The "toolchain" is the name
++# of the GN thing that encodes combinations of these things.
++#
++# Users typically only set the variables "target_os" and "target_cpu" in "gn
++# args", the rest are set up by our build and internal to GN.
++#
++# There are three different types of each of these things: The "host"
++# represents the computer doing the compile and never changes. The "target"
++# represents the main thing we're trying to build. The "current" represents
++# which configuration is currently being defined, which can be either the
++# host, the target, or something completely different. GN will
++# run the same build file multiple times for the different required
++# configuration in the same build.
++#
++# This gives the following variables:
++#  - host_os, host_cpu, host_toolchain
++#  - target_os, target_cpu, default_toolchain
++#  - current_os, current_cpu, current_toolchain.
++#
++# Note the default_toolchain isn't symmetrical (you would expect
++# target_toolchain). This is because the "default" toolchain is a GN built-in
++# concept, and "target" is something our build sets up that's symmetrical with
++# its GYP counterpart. Potentially the built-in default_toolchain variable
++# could be renamed in the future.
++#
++# When writing build files, to do something only for the host:
++#   if (current_toolchain == host_toolchain) { ...
++
++if (target_os == "") {
++  target_os = host_os
++}
++
++if (target_cpu == "") {
++  if (target_os == "android") {
++    # If we're building for Android, we should assume that we want to
++    # build for ARM by default, not the host_cpu (which is likely x64).
++    # This allows us to not have to specify both target_os and target_cpu
++    # on the command line.
++    target_cpu = "arm"
++  } else {
++    target_cpu = host_cpu
++  }
++}
++
++if (current_cpu == "") {
++  current_cpu = target_cpu
++}
++if (current_os == "") {
++  current_os = target_os
++}
++
++# =============================================================================
++# BUILD FLAGS
++# =============================================================================
++#
++# This block lists input arguments to the build, along with their default
++# values.
++#
++# If a value is specified on the command line, it will overwrite the defaults
++# given in a declare_args block, otherwise the default will be used.
++#
++# YOU SHOULD ALMOST NEVER NEED TO ADD FLAGS TO THIS FILE. GN allows any file in
++# the build to declare build flags. If you need a flag for a single component,
++# you can just declare it in the corresponding BUILD.gn file.
++#
++# - If your feature is a single target, say //components/foo, you can put
++#   a declare_args() block in //components/foo/BUILD.gn and use it there.
++#   Nobody else in the build needs to see the flag.
++#
++# - Defines based on build variables should be implemented via the generated
++#   build flag header system. See //build/buildflag_header.gni. You can put
++#   the buildflag_header target in the same file as the build flag itself. You
++#   should almost never set "defines" directly.
++#
++# - If your flag toggles a target on and off or toggles between different
++#   versions of similar things, write a "group" target that forwards to the
++#   right target (or no target) depending on the value of the build flag. This
++#   group can be in the same BUILD.gn file as the build flag, and targets can
++#   depend unconditionally on the group rather than duplicating flag checks
++#   across many targets.
++#
++# - If a semi-random set of build files REALLY needs to know about a define and
++#   the above pattern for isolating the build logic in a forwarding group
++#   doesn't work, you can put the argument in a .gni file. This should be put
++#   in the lowest level of the build that knows about this feature (which should
++#   almost always be outside of the //build directory!).
++#
++# Other flag advice:
++#
++# - Use boolean values when possible. If you need a default value that expands
++#   to some complex thing in the default case (like the location of the
++#   compiler which would be computed by a script), use a default value of -1 or
++#   the empty string. Outside of the declare_args block, conditionally expand
++#   the default value as necessary.
++#
++# - Use a name like "use_foo" or "is_foo" (whatever is more appropriate for
++#   your feature) rather than just "foo".
++#
++# - Write good comments directly above the declaration with no blank line.
++#   These comments will appear as documentation in "gn args --list".
++#
++# - Don't call exec_script inside declare_args. This will execute the script
++#   even if the value is overridden, which is wasteful. See first bullet.
++
++declare_args() {
++  is_electron_build = false
++  is_mas_build = false
++
++  # Set to enable the official build level of optimization. This has nothing
++  # to do with branding, but enables an additional level of optimization above
++  # release (!is_debug). This might be better expressed as a tri-state
++  # (debug, release, official) but for historical reasons there are two
++  # separate flags.
++  #
++  # IMPORTANT NOTE: (!is_debug) is *not* sufficient to get satisfying
++  # performance. In particular, DCHECK()s are still enabled for release builds,
++  # which can halve overall performance, and do increase memory usage. Always
++  # set "is_official_build" to true for any build intended to ship to end-users.
++  is_official_build = false
++
++  # Set to true when compiling with the Clang compiler.
++  is_clang = current_os != "linux" ||
++             (current_cpu != "s390x" && current_cpu != "s390" &&
++              current_cpu != "ppc64" && current_cpu != "ppc" &&
++              current_cpu != "mips" && current_cpu != "mips64" &&
++              current_cpu != "riscv64")
++
++  # MinGW port (from Qt WebEngine).
++  is_mingw = false
++  is_msvc = false
++  is_gcc = false
++  is_qtwebengine = false
++  is_qtpdf = false
++  is_gcc_legacy = false # used for gcc 9
++
++  # Allows the path to a custom target toolchain to be injected as a single
++  # argument, and set as the default toolchain.
++  custom_toolchain = ""
++
++  # This should not normally be set as a build argument.  It's here so that
++  # every toolchain can pass through the "global" value via toolchain_args().
++  host_toolchain = ""
++
++  # Do not set this directly.
++  # It should be set only by //build/toolchains/android:robolectric_x64.
++  # True when compiling native code for use with robolectric_binary().
++  is_robolectric = false
++
++  # Use explicit Clang header modules for libc++.
++  # This is experimental only (see crbug.com/543704).
++  # For details on the current state of modules in Chromium see
++  # https://chromium.googlesource.com/chromium/src/+/main/docs/modules.md
++  # We explicitly need this flag in this file because it's read by this file.
++  use_clang_modules = false
++
++  # DON'T ADD MORE FLAGS HERE. Read the comment above.
++}
++
++declare_args() {
++  # Debug build. Enabling official builds automatically sets is_debug to false.
++  is_debug = !is_official_build
++}
++
++declare_args() {
++  # Component build. Setting to true compiles targets declared as "components"
++  # as shared libraries loaded dynamically. This speeds up development time.
++  # When false, components will be linked statically.
++  #
++  # For more information see
++  # https://chromium.googlesource.com/chromium/src/+/main/docs/component_build.md
++  is_component_build =
++      is_debug && current_os != "ios" && current_os != "watchos"
++}
++
++assert(!(is_debug && is_official_build), "Can't do official debug builds")
++assert(!(current_os == "ios" && is_component_build),
++       "Can't use component build on iOS")
++assert(!(current_os == "watchos" && is_component_build),
++       "Can't use component build on watchOS")
++
++declare_args() {
++  # Unsafe buffers. Location of file used by plugins to track portions of
++  # the codebase which have been made manifestly safe.
++  clang_unsafe_buffers_paths = ""
++  clang_warning_suppression_file = ""
++}
++
++# ==============================================================================
++# TOOLCHAIN SETUP
++# ==============================================================================
++#
++# Here we set the default toolchain, as well as the variable host_toolchain
++# which will identify the toolchain corresponding to the local system when
++# doing cross-compiles. When not cross-compiling, this will be the same as the
++# default toolchain.
++#
++# We do this before anything else to make sure we complain about any
++# unsupported os/cpu combinations as early as possible.
++
++if (host_toolchain == "") {
++  # This should only happen in the top-level context.
++  # In a specific toolchain context, the toolchain_args()
++  # block should have propagated a value down.
++  # TODO(dpranke): Add some sort of assert here that verifies that
++  # no toolchain omitted host_toolchain from its toolchain_args().
++
++  if (host_os == "linux") {
++    if (target_os != "linux") {
++      host_toolchain = "//build/toolchain/linux:clang_$host_cpu"
++    } else if (is_clang) {
++      host_toolchain = "//build/toolchain/linux:clang_$host_cpu"
++    } else {
++      host_toolchain = "//build/toolchain/linux:$host_cpu"
++    }
++  } else if (host_os == "mac") {
++    host_toolchain = "//build/toolchain/mac:clang_$host_cpu"
++  } else if (host_os == "win") {
++    # On Windows always use the target CPU for host builds for x86/x64. On the
++    # configurations we support this will always work and it saves build steps.
++    # Windows ARM64 targets require an x64 host for cross build.
++    if (is_mingw) {
++      host_toolchain = "//build/toolchain/win:mingw_$target_cpu"
++    } else {
++      if (target_cpu == "x86" || target_cpu == "x64") {
++        if (is_clang) {
++          host_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++        } else {
++          host_toolchain = "//build/toolchain/win:$target_cpu"
++        }
++      } else if (is_clang) {
++        host_toolchain = "//build/toolchain/win:win_clang_$host_cpu"
++      } else {
++        host_toolchain = "//build/toolchain/win:$host_cpu"
++      }
++    }
++  } else if (host_os == "aix") {
++    host_toolchain = "//build/toolchain/aix:$host_cpu"
++  } else if (host_os == "zos") {
++    host_toolchain = "//build/toolchain/zos:$host_cpu"
++  } else {
++    assert(false, "Unsupported host_os: $host_os")
++  }
++}
++
++_default_toolchain = ""
++
++if (target_os == "android") {
++  # Targeting android on Mac is best-effort and not guaranteed to work.
++  assert(host_os == "linux", "Android builds are only supported on Linux.")
++  _default_toolchain = "//build/toolchain/android:android_clang_$target_cpu"
++} else if (target_os == "chromeos" || target_os == "linux") {
++  # See comments in build/toolchain/cros/BUILD.gn about board compiles.
++  if (is_clang) {
++    _default_toolchain = "//build/toolchain/linux:clang_$target_cpu"
++  } else {
++    _default_toolchain = "//build/toolchain/linux:$target_cpu"
++  }
++} else if (target_os == "fuchsia") {
++  _default_toolchain = "//build/toolchain/fuchsia:$target_cpu"
++} else if (target_os == "ios") {
++  _default_toolchain = "//build/toolchain/ios:ios_clang_$target_cpu"
++} else if (target_os == "mac") {
++  assert(host_os == "mac" || host_os == "linux",
++         "Mac cross-compiles are unsupported.")
++  _default_toolchain = "//build/toolchain/mac:clang_$target_cpu"
++} else if (target_os == "win") {
++  # On Windows, we use the same toolchain for host and target by default.
++  # Beware, win cross builds have some caveats, see docs/win_cross.md
++  if (is_mingw) {
++    _default_toolchain = "//build/toolchain/win:mingw_$target_cpu"
++  } else {
++    if (is_clang) {
++      _default_toolchain = "//build/toolchain/win:win_clang_$target_cpu"
++    } else {
++      _default_toolchain = "//build/toolchain/win:$target_cpu"
++    }
++  }
++} else if (target_os == "winuwp") {
++  # Only target WinUWP on for a Windows store application and only
++  # x86, x64 and arm are supported target CPUs.
++  assert(target_cpu == "x86" || target_cpu == "x64" || target_cpu == "arm" ||
++         target_cpu == "arm64")
++  _default_toolchain = "//build/toolchain/win:uwp_$target_cpu"
++} else if (target_os == "aix") {
++  _default_toolchain = "//build/toolchain/aix:$target_cpu"
++} else if (target_os == "zos") {
++  _default_toolchain = "//build/toolchain/zos:$target_cpu"
++} else if (target_os == "emscripten") {
++  # Because it's too hard to remove all targets from //BUILD.gn that do not work with it.
++  assert(
++      false,
++      "emscripten is not a supported target_os. It is available only as secondary toolchain.")
++} else {
++  assert(false, "Unsupported target_os: $target_os")
++}
++
++# If a custom toolchain has been set in the args, set it as default. Otherwise,
++# set the default toolchain for the platform (if any).
++if (custom_toolchain != "") {
++  set_default_toolchain(custom_toolchain)
++} else if (_default_toolchain != "") {
++  set_default_toolchain(_default_toolchain)
++}
++
++# =============================================================================
++# OS DEFINITIONS
++# =============================================================================
++#
++# We set these various is_FOO booleans for convenience in writing OS-based
++# conditions.
++#
++# - is_android, is_chromeos, is_ios, and is_win should be obvious.
++# - is_mac is set only for desktop Mac. It is not set on iOS.
++# - is_posix is true for mac and any Unix-like system (basically everything
++#   except Fuchsia and Windows).
++# - is_linux is true for desktop Linux, but not for ChromeOS nor Android (which
++#   is generally too different despite being based on the Linux kernel).
++#
++# Do not add more is_* variants here for random lesser-used Unix systems like
++# aix or one of the BSDs. If you need to check these, just check the
++# current_os value directly.
++
++is_android = current_os == "android"
++is_chromeos = current_os == "chromeos"
++is_fuchsia = current_os == "fuchsia"
++is_ios = current_os == "ios"
++is_linux = current_os == "linux"
++is_mac = current_os == "mac"
++
++# TODO(crbug.com/40511454): Remove is_nacl from all build files, then
++#                           remove the is_nacl variable.
++assert(current_os != "nacl")
++is_nacl = false
++
++is_wasm = current_os == "emscripten"
++is_watchos = current_os == "watchos"
++is_win = current_os == "win" || current_os == "winuwp"
++
++is_apple = is_ios || is_mac || is_watchos
++is_posix = !is_win && !is_fuchsia
++
++# =============================================================================
++# TARGET DEFAULTS
++# =============================================================================
++#
++# Set up the default configuration for every build target of the given type.
++# The values configured here will be automatically set on the scope of the
++# corresponding target. Target definitions can add or remove to the settings
++# here as needed.
++#
++# WHAT GOES HERE?
++#
++# Other than the main compiler and linker configs, the only reason for a config
++# to be in this list is if some targets need to explicitly override that config
++# by removing it. This is how targets opt-out of flags. If you don't have that
++# requirement and just need to add a config everywhere, reference it as a
++# sub-config of an existing one, most commonly the main "compiler" one.
++
++# Holds all configs used for running the compiler.
++default_compiler_configs = [
++  "//build/config/compiler/pgo:default_pgo_flags",
++  "//build/config/compiler:afdo",
++  "//build/config/compiler:afdo_optimize_size",
++  "//build/config/compiler:cet_shadow_stack",
++  "//build/config/compiler:chromium_code",
++  "//build/config/compiler:compiler",
++  "//build/config/compiler:compiler_arm_fpu",
++  "//build/config/compiler:compiler_arm_thumb",
++  "//build/config/compiler:default_include_dirs",
++  "//build/config/compiler:default_init_stack_vars",
++  "//build/config/compiler:default_optimization",
++  "//build/config/compiler:default_stack_frames",
++  "//build/config/compiler:default_symbols",
++  "//build/config/compiler:disallow_unstable_features",
++  "//build/config/compiler:libcxx_hardening",
++  "//build/config/compiler:libcxx_module",
++  "//build/config/compiler:no_exceptions",
++  "//build/config/compiler:no_rtti",
++  "//build/config/compiler:no_unresolved_symbols",
++  "//build/config/compiler:runtime_library",
++  "//build/config/compiler:thin_archive",
++  "//build/config/compiler:thinlto_optimize_default",
++  "//build/config/compiler:tot_warnings",
++  "//build/config/coverage:default_coverage",
++  "//build/config/sanitizers:default_sanitizer_flags",
++  "//build/config:feature_flags",
++]
++
++if (is_win) {
++  default_compiler_configs += [
++    "//build/config/win:default_cfg_compiler",
++    "//build/config/win:default_crt",
++    "//build/config/win:lean_and_mean",
++    "//build/config/win:nominmax",
++    "//build/config/win:unicode",
++    "//build/config/win:winver",
++  ]
++}
++
++if (is_apple) {
++  default_compiler_configs += [ "//build/config/compiler:enable_arc" ]
++}
++
++if (is_posix) {
++  if (current_os != "aix") {
++    default_compiler_configs +=
++        [ "//build/config/gcc:symbol_visibility_hidden" ]
++  }
++}
++
++if (is_fuchsia) {
++  default_compiler_configs += [ "//build/config/gcc:symbol_visibility_hidden" ]
++}
++
++if (is_android) {
++  default_compiler_configs +=
++      [ "//build/config/android:default_orderfile_instrumentation" ]
++}
++
++if (is_clang && !is_nacl) {
++  default_compiler_configs += [
++    "//build/config/clang:extra_warnings",
++    "//build/config/clang:find_bad_constructs",
++    "//build/config/clang:unsafe_buffers",
++  ]
++}
++
++# Debug/release-related defines.
++if (is_debug) {
++  default_compiler_configs += [ "//build/config:debug" ]
++} else {
++  default_compiler_configs += [ "//build/config:release" ]
++}
++
++# Static libraries and source sets use only the compiler ones.
++set_defaults("static_library") {
++  configs = default_compiler_configs
++}
++set_defaults("source_set") {
++  configs = default_compiler_configs
++}
++set_defaults("rust_library") {
++  configs = default_compiler_configs
++}
++
++# Compute the set of configs common to all linked targets (shared libraries,
++# loadable modules, executables) to avoid duplication below.
++if (is_win) {
++  # Many targets remove these configs, so they are not contained within
++  # //build/config:executable_config for easy removal.
++  _linker_configs = [
++    "//build/config/win:default_incremental_linking",
++
++    # Default to console-mode apps. Most of our targets are tests and such
++    # that shouldn't use the windows subsystem.
++    "//build/config/win:console",
++  ]
++} else if (is_apple) {
++  _linker_configs = [ "//build/config/apple:strip_all" ]
++} else if (is_android) {
++  # Warn whenever linking code that could unintentionally switch off
++  # branch target identification (BTI) on Arm systems.
++  _linker_configs = [
++    "//build/config/android:lld_branch_target_hardening",
++    "//build/config/android:default_relr_relocations",
++  ]
++} else {
++  _linker_configs = []
++}
++
++# Executable defaults.
++default_executable_configs = default_compiler_configs + [
++                               "//build/config/compiler:export_dynamic",
++                               "//build/config:default_libs",
++                               "//build/config:executable_config",
++                             ] + _linker_configs
++
++if (is_win) {
++  # Turn on linker CFI for executables, and position it so it can be removed
++  # if needed.
++  default_executable_configs += [ "//build/config/win:cfi_linker" ]
++}
++if (is_fuchsia) {
++  # Sometimes executables are linked by rustc passing a command line to
++  # clang++. It includes "-pie" which is pointless on Fuchsia. Suppress the
++  # resulting (fatal) warning. Unfortunately there's no way to do this only
++  # for binaries linked by rustc; gn does not make the distinction.
++  default_executable_configs +=
++      [ "//build/config/fuchsia:rustc_no_pie_warning" ]
++}
++
++set_defaults("executable") {
++  configs = default_executable_configs
++}
++
++# Shared library and loadable module defaults (also for components in component
++# mode).
++default_shared_library_configs = default_compiler_configs + [
++                                   "//build/config:default_libs",
++                                   "//build/config:shared_library_config",
++                                 ] + _linker_configs
++if (is_win) {
++  # Turn on linker CFI for DLLs, and position it so it can be removed if needed.
++  default_shared_library_configs += [ "//build/config/win:cfi_linker" ]
++}
++
++if (is_android) {
++  # Strip native JNI exports from shared libraries by default. Binaries that
++  # want this can remove this config.
++  default_shared_library_configs +=
++      [ "//build/config/android:hide_all_but_jni_onload" ]
++}
++if (is_fuchsia) {
++  # Sometimes shared libraries are linked by rustc passing a command line to
++  # clang++. It includes "-pie" which is pointless on Fuchsia. Suppress the
++  # resulting (fatal) warning. Unfortunately there's no way to do this only
++  # for binaries linked by rustc; gn does not make the distinction.
++  default_shared_library_configs +=
++      [ "//build/config/fuchsia:rustc_no_pie_warning" ]
++}
++set_defaults("shared_library") {
++  configs = default_shared_library_configs
++}
++set_defaults("loadable_module") {
++  configs = default_shared_library_configs
++
++  # loadable_modules are generally used by other libs, not just via JNI.
++  if (is_android) {
++    configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
++  }
++}
++
++default_rust_proc_macro_configs =
++    default_shared_library_configs + [ "//build/rust:proc_macro_extern" ] +
++    # Rust proc macros don't support (Thin)LTO, so always remove it.
++    [
++      "//build/config/compiler:thinlto_optimize_default",
++      "//build/config/compiler:thinlto_optimize_max",
++    ] -
++    [
++      "//build/config/compiler:thinlto_optimize_default",
++      "//build/config/compiler:thinlto_optimize_max",
++    ]
++
++set_defaults("rust_proc_macro") {
++  configs = default_rust_proc_macro_configs
++}
++
++# A helper for forwarding testonly and visibility.
++# Forwarding "*" does not include variables from outer scopes (to avoid copying
++# all globals into each template invocation), so it will not pick up
++# file-scoped or outer-template-scoped variables. Normally this behavior is
++# desired, but "visibility" and "testonly" are commonly defined in outer scopes.
++# Explicitly forwarding them in forward_variables_from() works around this
++# nuance. See //build/docs/writing_gn_templates.md#using-forward_variables_from
++TESTONLY_AND_VISIBILITY = [
++  "testonly",
++  "visibility",
++]
++
++# Sets default dependencies for static_library and source_set targets.
++#
++# Variables
++#   use_libcxx_modules: If true, libc++'s modules are added to deps.
++#       This is true by default.
++foreach(_target_type,
++        [
++          "source_set",
++          "static_library",
++        ]) {
++  template(_target_type) {
++    target(_target_type, target_name) {
++      forward_variables_from(invoker,
++                             "*",
++                             TESTONLY_AND_VISIBILITY + [ "use_clang_modules" ])
++      forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
++      if (!defined(inputs)) {
++        inputs = []
++      }
++      if (!defined(deps)) {
++        deps = []
++      }
++
++      if (!defined(public_deps)) {
++        public_deps = []
++      }
++
++      if (use_clang_modules) {
++        # When Clang modules are used, libc++ headers must be copied (to the gen
++        # directory) regardless of whether the libc++ module is used in this
++        # target.
++        public_deps += [
++          "//buildtools/third_party/libc++:copy_custom_headers",
++          "//buildtools/third_party/libc++:copy_libcxx_headers",
++        ]
++      }
++
++      if (!defined(use_libcxx_modules)) {
++        use_libcxx_modules = use_clang_modules
++      }
++
++      if (filter_include(
++              configs,
++              [
++                # TODO(https://github.com/llvm/llvm-project/pull/145654):
++                # Remove mac_no_default_new_delete_symbols after clang roll.
++                ":mac_no_default_new_delete_symbols",
++                "//build/config/compiler:exceptions",
++                "//build/config/compiler:rtti",
++              ]) != [] ||
++          filter_include(configs,
++                         [ "//build/config/compiler:no_exceptions" ]) == []) {
++        # Exceptions (i.e. if the 'no_exceptions' config is not used) and RTTI
++        # flags are incompatible with libc++ modules build. So disable modules
++        # build for such targets.
++        use_libcxx_modules = false
++      }
++
++      if (use_libcxx_modules) {
++        # This is necessary for Clang modules builds.
++        deps += [ "//buildtools/third_party/libc++:all_modules" ]
++        if (!defined(defines)) {
++          defines = []
++        }
++        defines += [ "USE_LIBCXX_MODULES" ]
++      } else if (filter_include(configs,
++                                [ "//build/config/compiler:libcxx_module" ]) !=
++                 []) {
++        configs -= [ "//build/config/compiler:libcxx_module" ]
++      }
++
++      # Consumed by the unsafe-buffers plugin during compile.
++      #
++      # TODO(crbug.com/326584510): Reclient doesn't respect this variable, see
++      # rbe_bug_326584510_missing_inputs in //build/config/clang/clang.gni
++      _uses_cflags = false
++      if (defined(sources)) {
++        foreach(f, sources) {
++          if (string_replace(f + ".END", ".cc.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".c.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".mm.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".m.END", "") != f + ".END") {
++            _uses_cflags = true
++          }
++        }
++      }
++      if (_uses_cflags && clang_unsafe_buffers_paths != "") {
++        inputs += [ clang_unsafe_buffers_paths ]
++      }
++    }
++  }
++}
++
++# Sets default dependencies for executable and shared_library targets.
++#
++# Variables
++#   no_default_deps: If true, no standard dependencies will be added.
++#       Targets that set this usually also want to remove
++#       "//build/config/compiler:runtime_library" from configs (to remove
++#       its subconfig "//build/config/c++:runtime_library").
++#   use_libcxx_modules: If true, libc++'s modules are added to deps.
++#       This is true by default.
++foreach(_target_type,
++        [
++          "executable",
++          "loadable_module",
++          "shared_library",
++        ]) {
++  template(_target_type) {
++    # Alias "target_name" because it is clobbered by forward_variables_from().
++    _target_name = target_name
++    target(_target_type, _target_name) {
++      forward_variables_from(invoker,
++                             "*",
++                             TESTONLY_AND_VISIBILITY + [
++                                   "no_default_deps",
++                                   "use_clang_modules",
++                                 ])
++      forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
++      if (!defined(inputs)) {
++        inputs = []
++      }
++
++      # Consumed by the unsafe-buffers plugin during compile.
++      #
++      # TODO(crbug.com/326584510): Reclient doesn't respect this variable, see
++      # rbe_bug_326584510_missing_inputs in //build/config/clang/clang.gni
++      _uses_cflags = false
++      if (defined(sources)) {
++        foreach(f, sources) {
++          if (string_replace(f + ".END", ".cc.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".c.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".mm.END", "") != f + ".END" ||
++              string_replace(f + ".END", ".m.END", "") != f + ".END") {
++            _uses_cflags = true
++          }
++        }
++      }
++      if (_uses_cflags && clang_unsafe_buffers_paths != "") {
++        inputs += [ clang_unsafe_buffers_paths ]
++      }
++
++      if (!defined(deps)) {
++        deps = []
++      }
++      if (!defined(invoker.no_default_deps) || !invoker.no_default_deps) {
++        # This pulls in one of:
++        # //build/config:executable_deps
++        # //build/config:loadable_module_deps
++        # //build/config:shared_library_deps
++        # (This explicit list is so that grepping for these configs finds where
++        # they are used.)
++        deps += [ "//build/config:${_target_type}_deps" ]
++      }
++
++      if (!defined(public_deps)) {
++        public_deps = []
++      }
++
++      if (use_clang_modules) {
++        # When Clang modules are used, libc++ headers must be copied (to the gen
++        # directory) regardless of whether the libc++ module is used in this
++        # target.
++        public_deps += [
++          "//buildtools/third_party/libc++:copy_custom_headers",
++          "//buildtools/third_party/libc++:copy_libcxx_headers",
++        ]
++      }
++
++      if (!defined(use_libcxx_modules)) {
++        use_libcxx_modules = use_clang_modules
++      }
++
++      if (filter_include(
++              configs,
++              [
++                # TODO(https://github.com/llvm/llvm-project/pull/145654):
++                # Remove mac_no_default_new_delete_symbols after clang roll.
++                ":mac_no_default_new_delete_symbols",
++                "//build/config/compiler:exceptions",
++                "//build/config/compiler:rtti",
++              ]) != [] ||
++          filter_include(configs,
++                         [ "//build/config/compiler:no_exceptions" ]) == []) {
++        # Exceptions (i.e. if the 'no_exceptions' config is not used) and RTTI
++        # flags are incompatible with libc++ modules build. So disable modules
++        # build for such targets.
++        use_libcxx_modules = false
++      }
++
++      if (use_libcxx_modules) {
++        # These are necessary for Clang modules builds.
++        deps += [ "//buildtools/third_party/libc++:all_modules" ]
++        if (!defined(defines)) {
++          defines = []
++        }
++        defines += [ "USE_LIBCXX_MODULES" ]
++      } else if (filter_include(configs,
++                                [ "//build/config/compiler:libcxx_module" ]) !=
++                 []) {
++        configs -= [ "//build/config/compiler:libcxx_module" ]
++      }
++
++      # On Android, write shared library output file to metadata. We will use
++      # this information to, for instance, collect all shared libraries that
++      # should be packaged into an APK.
++      if (!defined(invoker.metadata) && (is_android || is_robolectric) &&
++          (_target_type == "shared_library" ||
++           _target_type == "loadable_module")) {
++        _output_name = _target_name
++        if (defined(invoker.output_name)) {
++          _output_name = invoker.output_name
++        }
++
++        # Remove 'lib' prefix from output name if it exists.
++        _magic_prefix = "$0x01$0x01"
++        _output_name = string_replace("${_magic_prefix}${_output_name}",
++                                      "${_magic_prefix}lib",
++                                      _magic_prefix,
++                                      1)
++        _output_name = string_replace(_output_name, _magic_prefix, "", 1)
++
++        if (defined(output_extension)) {
++          _shlib_extension = ".$output_extension"
++        } else {
++          _shlib_extension = ".so"
++        }
++
++        metadata = {
++          shared_libraries =
++              [ "$root_out_dir/lib${_output_name}${_shlib_extension}" ]
++        }
++      }
++    }
++  }
++}
++
++# ==============================================================================
++# COMPONENT SETUP
++# ==============================================================================
++
++# Defines a component, which equates to a shared_library when
++# is_component_build == true and a static_library otherwise.
++#
++# Use static libraries for the static build rather than source sets because
++# many of of our test binaries link many large dependencies but often don't
++# use large portions of them. The static libraries are much more efficient to
++# link in this situation since only the necessary object files are linked.
++#
++# The invoker can override the type of the target in the non-component-build
++# case by setting static_component_type to either "source_set" or
++# "static_library". If unset, the default will be used.
++template("component") {
++  if (is_component_build) {
++    _component_mode = "shared_library"
++
++    # Generate a unique output_name for a shared library if not set by invoker.
++    if (!defined(invoker.output_name)) {
++      _output_name = get_label_info(":$target_name", "label_no_toolchain")
++      _output_name =
++          string_replace(_output_name, "$target_name:$target_name", target_name)
++      _output_name = string_replace(_output_name, "//", "")
++      _output_name = string_replace(_output_name, "/", "_")
++      _output_name = string_replace(_output_name, ":", "_")
++    }
++  } else if (defined(invoker.static_component_type)) {
++    assert(invoker.static_component_type == "static_library" ||
++           invoker.static_component_type == "source_set")
++    _component_mode = invoker.static_component_type
++  } else if (!defined(invoker.sources) || invoker.sources == []) {
++    # When there are no sources defined, use a source set to avoid creating
++    # an empty static library (which generally don't work).
++    _component_mode = "source_set"
++  } else {
++    _component_mode = "static_library"
++  }
++  target(_component_mode, target_name) {
++    if (defined(_output_name)) {
++      output_name = _output_name
++    }
++    if (is_component_build && is_android) {
++      # By appending .cr, we prevent name collisions with libraries already
++      # loaded by the Android zygote.
++      output_extension = "cr.so"
++    }
++    forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
++    forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
++  }
++}
++
++# Component defaults
++# Set a variable since we also want to make this available
++# to mixed_component.gni
++if (is_component_build) {
++  default_component_configs = default_shared_library_configs
++  if (is_android) {
++    default_component_configs -=
++        [ "//build/config/android:hide_all_but_jni_onload" ]
++  }
++  if (is_win) {
++    # We don't want component dlls to statically load OS dlls that aren't
++    # loaded normally.
++    default_component_configs += [ "//build/config/win:delayloads" ]
++  }
++} else {
++  default_component_configs = default_compiler_configs
++}
++
++set_defaults("component") {
++  configs = default_component_configs
++}
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -281,9 +281,10 @@
+ # source root and might have conflicting versions of some headers) can remove
+ # this and specify their own include paths.
+ config("default_include_dirs") {
++  # Generated shims for system libraries must win over bundled headers.
+   include_dirs = [
+-    "//",
+     root_gen_dir,
++    "//",
+   ]
+ }
+ 
+@@ -322,7 +323,7 @@
+   # System-specific flags. If your compiler flags apply to one of the
+   # categories here, add it to the associated file to keep this shared config
+   # smaller.
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     configs += [ "//build/config/win:compiler" ]
+   } else if (is_android) {
+     configs += [ "//build/config/android:compiler" ]
+@@ -376,7 +377,7 @@
+   # This avoids risking miscompilations and security bugs on overflow.
+   # When UBSan is enabled, we want to continue flagging overflows as a bug.
+   if (!is_ubsan && (!is_win || is_clang)) {
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       cflags += [ "/clang:-fno-strict-overflow" ]
+     } else {
+       cflags += [ "-fno-strict-overflow" ]
+@@ -386,7 +387,7 @@
+   # Don't emit the GCC version ident directives, they just end up in the
+   # .comment section or debug info taking up binary size, and makes comparing
+   # .o files built with different compiler versions harder.
+-  if (!is_win || is_clang) {
++  if (!is_win || is_clang || is_mingw) {
+     cflags += [ "-fno-ident" ]
+   }
+ 
+@@ -398,15 +399,15 @@
+   # optimizations. This flag must be consistently set for both module
+   # precompilation and normal source compilation, which means it's enabled for
+   # some targets even in debug builds.
+-  if (is_win && is_clang) {
++  if (is_win && is_clang && !is_mingw) {
+     cflags += [ "/clang:-fno-math-errno" ]
+-  } else if (!is_win) {
++  } else if (!is_win || is_mingw) {
+     cflags += [ "-fno-math-errno" ]
+   }
+ 
+   # In general, Windows is totally different, but all the other builds share
+   # some common compiler and linker configuration.
+-  if (!is_win) {
++  if (!is_win || is_mingw) {
+     # Common POSIX compiler flags setup.
+     # --------------------------------
+     cflags += [ "-fno-strict-aliasing" ]  # See http://crbug.com/32204
+@@ -462,6 +463,61 @@
+     }
+   }
+ 
++  # Compiler warning setup for Qt and MinGW builds.
++  if (is_qtwebengine || is_mingw) {
++    if (is_clang) {
++      cflags += [
++        "-Wno-unknown-argument",
++        "-Wno-unknown-attributes",
++        "-Wno-unknown-warning-option",
++        "-Wno-ignored-attributes",
++        "-Wno-predefined-identifier-outside-function",
++        "-Wno-self-assign",
++        "-Wno-gnu-line-marker",
++      ]
++      cflags_cc += [
++        "-Wno-parentheses-equality",
++        "-Wno-tautological-compare",
++        "-Wno-thread-safety-attributes",
++      ]
++    }
++
++    # NOT MSVC
++    if (!is_win || is_clang) {
++      cflags += [ "-Wno-unknown-pragmas" ]
++    }
++
++    # GCC
++    if (!is_win && !is_clang || is_mingw) {
++      cflags += [
++        "-Wno-address",
++        "-Wno-parentheses",
++        "-Wno-sign-compare", # fido
++        "-Wno-stringop-overflow", # skia, libaom, protobuf, icu
++        "-Wno-stringop-overread", # libaom
++        "-Wno-psabi", # skia
++        "-Wno-multichar", # crashpad
++        "-Wno-format-zero-length", # user_agent.cc
++      ]
++      cflags_cc += [
++        "-Wno-changes-meaning",
++        "-Wno-deprecated-copy",
++        "-Wno-expansion-to-defined",
++      ]
++    }
++  }
++
++  if (is_clang && is_qtwebengine) {
++    # Allow comparing the address of references and 'this' against 0
++    # in debug builds. Technically, these can never be null in
++    # well-defined C/C++ and Clang can optimize such checks away in
++    # release builds, but they may be used in asserts in debug builds.
++    cflags_cc += [
++      "-Wno-undefined-bool-conversion",
++      "-Wno-tautological-undefined-compare",
++    ]
++  }
++
+   # Non-Apple Posix and Fuchsia compiler flags setup.
+   # -----------------------------------
+   if ((is_posix && !is_apple) || is_fuchsia) {
+@@ -486,7 +542,7 @@
+       # compute, so only use it in the official build to avoid slowing down
+       # links.
+       ldflags += [ "-Wl,--build-id=sha1" ]
+-    } else if (current_os != "aix" && current_os != "zos") {
++    } else if (!is_mingw && current_os != "aix" && current_os != "zos") {
+       if (use_lld) {
+         ldflags += [ "-Wl,--build-id=fast" ]
+       } else {
+@@ -608,7 +664,7 @@
+     cflags += [ "-fmerge-all-constants" ]
+ 
+     if (!use_sized_deallocation) {
+-      if (is_win) {
++      if (is_win && !is_mingw) {
+         cflags += [ "/Zc:sizedDealloc-" ]
+       } else {
+         cflags += [ "-fno-sized-deallocation" ]
+@@ -701,7 +757,7 @@
+ 
+   # C11/C++11 compiler flags setup.
+   # ---------------------------
+-  if (is_linux || is_chromeos || is_android || current_os == "aix") {
++  if (is_linux || is_mingw || is_chromeos || is_android || current_os == "aix") {
+     if (is_clang) {
+       standard_prefix = "c"
+ 
+@@ -733,7 +789,7 @@
+       # support "c++20"/"gnu++20".
+       cflags_cc += [ "-std=${standard_prefix}++2a" ]
+     }
+-  } else if (is_win) {
++  } else if (is_win && !is_mingw) {
+     cflags_c += [ "/std:c11" ]
+     if (defined(use_cxx17) && use_cxx17) {
+       assert(!use_cxx23)
+@@ -853,7 +909,7 @@
+     # [2]: https://ci.chromium.org/ui/p/chromium/builders/try/android-binary-size/1848442
+     import_instr_limit = 30
+ 
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       ldflags += [
+         "/opt:lldltojobs=all",
+         "-mllvm:-import-instr-limit=$import_instr_limit",
+@@ -927,7 +983,7 @@
+         rustflags += [ "-Cembed-bitcode=no" ]
+       }
+ 
+-      if (!is_win) {
++      if (!is_win || is_mingw) {
+         ldflags += [ "-fwhole-program-vtables" ]
+       }
+     }
+@@ -948,7 +1004,7 @@
+       if (use_lld && is_mac) {
+         ldflags += [ "-Wl,--time-trace" ]
+       }
+-    } else if (is_win) {
++    } else if (is_msvc) {
+       cflags += [
+         # "Documented" here:
+         # http://aras-p.info/blog/2017/10/23/Best-unknown-MSVC-flag-d2cgsummary/
+@@ -978,7 +1034,7 @@
+   # jumps. Turn it off by default and enable selectively for targets where it's
+   # beneficial.
+   if (use_lld && !enable_call_graph_profile_sort) {
+-    if (is_win) {
++    if (is_msvc) {
+       ldflags += [ "/call-graph-profile-sort:no" ]
+     } else if (!is_wasm) {
+       # Emscripten compiler does not support this linker flag.
+@@ -986,7 +1042,7 @@
+     }
+   }
+ 
+-  if (is_clang && show_includes) {
++  if (is_clang && !is_mingw && show_includes) {
+     if (is_win) {
+       cflags += [
+         "/clang:-H",
+@@ -1210,7 +1266,7 @@
+   if (!is_debug && use_thin_lto && is_a_target_toolchain) {
+     lto_opt_level = 0
+ 
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       ldflags = [ "/opt:lldlto=" + lto_opt_level ]
+     } else {
+       ldflags = [ "-Wl,--lto-O" + lto_opt_level ]
+@@ -1244,7 +1300,7 @@
+       lto_opt_level = 0
+     }
+ 
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       ldflags = [ "/opt:lldlto=" + lto_opt_level ]
+     } else {
+       ldflags = [ "-Wl,--lto-O" + lto_opt_level ]
+@@ -1632,7 +1688,7 @@
+   # Eliminate build metadata (__DATE__, __TIME__ and __TIMESTAMP__) for
+   # deterministic build.  See https://crbug.com/314403
+   if (!is_official_build) {
+-    if (is_win && !is_clang) {
++    if (is_win && !is_clang && !is_mingw) {
+       cflags += [
+         "/wd4117",  # Trying to define or undefine a predefined macro.
+         "/D__DATE__=",
+@@ -1672,7 +1728,7 @@
+       asmflags = [ "-Wa,-fdebug-compilation-dir,." ]
+     }
+ 
+-    if (is_win && use_lld) {
++    if (is_win && !is_mingw && use_lld) {
+       if (symbol_level == 2 || (is_clang && using_sanitizer)) {
+         # Absolutize source file paths for PDB. Pass the real build directory
+         # if the pdb contains source-level debug information and if linker
+@@ -1969,7 +2025,7 @@
+ # is broken out separately so nocompile tests can force-enable this setting
+ # independently of the default warning flags.
+ config("treat_warnings_as_errors") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     cflags = [ "/WX" ]
+   } else {
+     cflags = [ "-Werror" ]
+@@ -2022,7 +2078,7 @@
+   ldflags = []
+   configs = []
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     if (fatal_linker_warnings) {
+       arflags = [ "/WX" ]
+       ldflags = [ "/WX" ]
+@@ -2098,10 +2154,64 @@
+       # files.
+       cflags += [ "-Wno-packed-not-aligned" ]
+     }
++
++    if (is_mingw) {
++      cflags += [
++        "-Wno-array-parameter",
++        "-Wno-attributes",
++        "-Wno-format",
++        "-Wno-missing-braces",
++        "-Wno-parentheses",
++        "-Wno-unknown-pragmas",
++      ]
++      cflags_cc += [
++        "-Wno-deprecated",
++        "-Wno-missing-field-initializers",
++        "-Wno-pessimizing-move",
++        "-Wno-return-type",
++        "-Wno-shadow",
++        "-Wno-sign-compare",
++        "-Wno-unused",
++        "-Wno-unused-const-variable",
++      ]
++
++      if (is_clang) {
++        cflags += [
++          "-Wno-constant-conversion",
++          "-Wno-deprecated-builtins",
++          "-Wno-deprecated-declarations",
++          "-Wno-macro-redefined",
++        ]
++        cflags_cc += [
++          "-Wno-invalid-offsetof",
++          "-Wno-unused-local-typedef",
++          "-Wno-unused-private-field",
++        ]
++      } else {
++        cflags += [
++          "-Wno-array-bounds",
++          "-Wno-builtin-macro-redefined",
++          "-Wno-dangling-pointer",
++          "-Wno-stringop-truncation",
++          "-Wno-unused-but-set-variable",
++        ]
++        cflags_cc += [
++          "-Wno-conversion-null",
++          "-Wno-dangling-reference",
++          "-Wno-free-nonheap-object",
++          "-Wno-misleading-indentation",
++          "-Wno-non-virtual-dtor",
++          "-Wno-overloaded-virtual",
++          "-Wno-pointer-arith",
++          "-Wno-template-id-cdtor",
++          "-Wno-uninitialized",
++        ]
++      }
++    }
+   }
+ 
+   # Common Clang and GCC warning setup.
+-  if (!is_win || is_clang) {
++  if (!is_msvc || is_clang) {
+     cflags += [
+       # Disables.
+       "-Wno-missing-field-initializers",  # "struct foo f = {0};"
+@@ -2282,7 +2392,7 @@
+ # part of Chromium.
+ 
+ config("chromium_code") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     if (is_clang) {
+       cflags = [ "/W4" ]  # Warning level 4.
+ 
+@@ -2291,7 +2401,7 @@
+     }
+   } else {
+     cflags = [ "-Wall" ]
+-    if (is_clang) {
++    if (is_clang && !is_mingw) {
+       # Enable extra warnings for chromium_code when we control the compiler.
+       cflags += [ "-Wextra" ]
+     }
+@@ -2306,7 +2416,7 @@
+     if (!is_debug && !using_sanitizer && current_cpu != "s390x" &&
+         current_cpu != "s390" && current_cpu != "ppc64" &&
+         current_cpu != "mips" && current_cpu != "mips64" &&
+-        current_cpu != "riscv64" && current_cpu != "loong64") {
++        current_cpu != "riscv64" && current_cpu != "loong64" && !is_mingw) {
+       # Non-chromium code is not guaranteed to compile cleanly with
+       # _FORTIFY_SOURCE. Also, fortified build may fail when optimizations are
+       # disabled, so only do that for Release build.
+@@ -2337,7 +2447,7 @@
+     }
+   }
+ 
+-  if (is_clang) {
++  if (is_clang && !is_mingw) {
+     cflags += [
+       # Warn on missing break statements at the end of switch cases.
+       # For intentional fallthrough, use [[fallthrough]].
+@@ -2390,7 +2500,7 @@
+   cflags_cc = []
+   defines = []
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     if (is_clang) {
+       cflags += [ "/W3" ]  # Warning level 3.
+     }
+@@ -2445,7 +2555,7 @@
+ # Allows turning Run-Time Type Identification on or off.
+ 
+ config("rtti") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     cflags_cc = [ "/GR" ]
+   } else {
+     cflags_cc = [ "-frtti" ]
+@@ -2455,7 +2565,7 @@
+ config("no_rtti") {
+   # Some sanitizer configs may require RTTI to be left enabled globally
+   if (!use_rtti) {
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       cflags_cc = [ "/GR-" ]
+     } else {
+       cflags_cc = [ "-fno-rtti" ]
+@@ -2518,12 +2628,15 @@
+ # Note: exceptions are disallowed in Google code.
+ 
+ config("exceptions") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Enables exceptions in the STL.
+     if (!use_custom_libcxx) {
+       defines = [ "_HAS_EXCEPTIONS=1" ]
+     }
+     cflags_cc = [ "/EHsc" ]
++  } else if (is_mingw) {
++    cflags_cc = []
++    cflags_objcc = cflags_cc
+   } else {
+     cflags_cc = [ "-fexceptions" ]
+     cflags_objcc = cflags_cc
+@@ -2531,7 +2644,7 @@
+ }
+ 
+ config("no_exceptions") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Disables exceptions in the STL.
+     # libc++ uses the __has_feature macro to control whether to use exceptions,
+     # so defining this macro is unnecessary. Defining _HAS_EXCEPTIONS to 0 also
+@@ -2541,6 +2654,9 @@
+     if (!use_custom_libcxx) {
+       defines = [ "_HAS_EXCEPTIONS=0" ]
+     }
++  } else if (is_mingw) {
++    cflags_cc = []
++    cflags_objcc = cflags_cc
+   } else {
+     cflags_cc = [ "-fno-exceptions" ]
+     cflags_objcc = cflags_cc
+@@ -2593,7 +2709,7 @@
+ # the gcc 4.9 toolchains.
+ config("no_incompatible_pointer_warnings") {
+   cflags = []
+-  if (is_clang) {
++  if (is_clang || is_mingw) {
+     cflags += [ "-Wno-incompatible-pointer-types" ]
+   } else if (current_cpu == "mipsel" || current_cpu == "mips64el") {
+     cflags += [ "-w" ]
+@@ -2616,7 +2732,7 @@
+ 
+ # Shared settings for both "optimize" and "optimize_max" configs.
+ # IMPORTANT: On Windows "/O1" and "/O2" must go before the common flags.
+-if (is_win) {
++if (is_win && !is_mingw) {
+   common_optimize_on_cflags = [
+     "/Oy-",  # Disable omitting frame pointers, must be after /O2.
+     "/Zc:inline",  # Remove unreferenced COMDAT (faster links).
+@@ -2666,7 +2782,7 @@
+         "-Wl,-no_function_starts",
+       ]
+     }
+-  } else if (current_os != "aix" && current_os != "zos") {
++  } else if (!is_mingw && current_os != "aix" && current_os != "zos") {
+     # Non-Mac Posix flags.
+     # Aix does not support these.
+ 
+@@ -2696,7 +2812,7 @@
+ }
+ 
+ config("default_stack_frames") {
+-  if (!is_win) {
++  if (!is_msvc) {
+     if (enable_frame_pointers) {
+       cflags = [ "-fno-omit-frame-pointer" ]
+ 
+@@ -2737,7 +2853,7 @@
+ # [1]: https://pinpoint-dot-chromeperf.appspot.com/job/132bc772be0000
+ # [2]: https://crrev.com/c/5447532
+ config("optimize") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # clang-cl's /O2 corresponds to clang's -O3, and really want -O2 for
+     # consistency with the other platforms.
+     cflags = [
+@@ -2745,6 +2861,11 @@
+                "/clang:-O2",
+              ] + common_optimize_on_cflags
+ 
++    if (is_msvc) {
++      cflags = [ "/O2" ] + common_optimize_on_cflags
++    } else {
++      cflags = [ "/O2", "/clang:-O2" ] + common_optimize_on_cflags
++    }
+     # The `-O3` for clang turns on extra optimizations compared to the standard
+     # `-O2`. But for rust, `-Copt-level=3` is the default and is thus reliable
+     # to use.
+@@ -2786,7 +2907,7 @@
+ 
+ # Turn off optimizations.
+ config("no_optimize") {
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [
+       "/Od",  # Disable optimization.
+       "/Ob0",  # Disable all inlining (on by default).
+@@ -2817,12 +2938,21 @@
+   }
+ }
+ 
++config("optimize_size_only") {
++  ldflags = common_optimize_on_ldflags
++  if (is_win && !is_mingw) {
++    cflags = [ "/O1" ]
++  } else {
++    cflags = [ "-Os" ]
++  }
++}
++
+ # Turns up the optimization level. Used to explicitly enable -O2 instead of
+ # -Os for select targets on platforms that use optimize_for_size. No-op
+ # elsewhere.
+ config("optimize_max") {
+   ldflags = common_optimize_on_ldflags
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Favor speed over size, /O2 must be before the common flags.
+     # /O2 implies /Ot, /Oi, and /GF.
+     cflags = [ "/O2" ] + common_optimize_on_cflags
+@@ -2843,7 +2973,7 @@
+ # so that we don't need this disclaimer.
+ config("optimize_speed") {
+   ldflags = common_optimize_on_ldflags
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Favor speed over size, /O2 must be before the common flags.
+     # /O2 implies /Ot, /Oi, and /GF.
+     cflags = [ "/O2" ] + common_optimize_on_cflags
+@@ -2988,7 +3118,7 @@
+ config("symbols") {
+   rustflags = []
+   configs = []
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     if (is_clang) {
+       cflags = [
+         # Debug information in the .obj files.
+@@ -3036,7 +3166,7 @@
+ 
+     # On aix -gdwarf causes linker failures due to thread_local variables.
+     # On zos -gdwarf causes INSUFFICIENT ABOVE THE LINE STORAGE WAS AVAILABLE.
+-    if (current_os != "aix" && current_os != "zos") {
++    if (!is_mingw && current_os != "aix" && current_os != "zos") {
+       if (use_dwarf5) {
+         cflags += [ "-gdwarf-5" ]
+         rustflags += [ "-Zdwarf-version=5" ]
+@@ -3143,7 +3273,7 @@
+ # when crash happens in unittests running on buildbot.
+ config("minimal_symbols") {
+   rustflags = []
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Functions, files, and line tables only.
+     cflags = []
+ 
+@@ -3218,7 +3348,7 @@
+ # told to not generate debug information and the linker then just puts function
+ # names in the final debug information.
+ config("no_symbols") {
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     ldflags = [ "/DEBUG" ]
+ 
+     # All configs using /DEBUG should include this:
+@@ -3229,6 +3359,19 @@
+   }
+ }
+ 
++# Needed for WebEngine MSVC builds using Rust. Fully suppresses PDB file generation
++config("no_symbols_or_function_names") {
++  if (is_win && !is_mingw) {
++    ldflags = [ "/DEBUG:NONE" ]
++
++    # All configs using /DEBUG should include this:
++    configs = [ ":win_pdbaltpath" ]
++  } else {
++    cflags = [ "-g0" ]
++    asmflags = cflags
++  }
++}
++
+ # Default symbols.
+ config("default_symbols") {
+   if (symbol_level == 0) {
+@@ -3336,7 +3479,7 @@
+ }
+ 
+ config("cet_shadow_stack") {
+-  if (enable_cet_shadow_stack && is_win) {
++  if (enable_cet_shadow_stack && is_win && !is_mingw) {
+     assert(target_cpu == "x64")
+     ldflags = [ "/CETCOMPAT" ]
+   }
+--- a/build/config/gcc/BUILD.gn
++++ b/build/config/gcc/BUILD.gn
+@@ -31,7 +31,9 @@
+ #
+ # See http://gcc.gnu.org/wiki/Visibility
+ config("symbol_visibility_hidden") {
+-  cflags = [ "-fvisibility=hidden" ]
++  if (!is_mingw) {
++    cflags = [ "-fvisibility=hidden" ]
++  }
+   rustflags = [ "-Zdefault-visibility=hidden" ]
+ 
+   # Visibility attribute is not supported on AIX.
+@@ -64,7 +66,7 @@
+ #    configs += [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
+ #  }
+ config("rpath_for_built_shared_libraries") {
+-  if (!is_android && current_os != "aix" && !is_castos) {
++  if (!is_android && !is_mingw && current_os != "aix" && !is_castos) {
+     # Note: Android, Aix don't support rpath. Chromecast has its own logic for
+     # setting the rpath in //build/config/chromecast.
+     if (current_toolchain != default_toolchain || gcc_target_rpath == "") {
+@@ -93,7 +95,9 @@
+ # Settings for executables.
+ config("executable_config") {
+   configs = executable_and_shared_library_configs_
+-  ldflags = [ "-pie" ]
++  if (!is_mingw) {
++    ldflags = [ "-pie" ]
++  }
+   if (is_android) {
+     ldflags += [
+       "-Bdynamic",
+@@ -101,7 +105,7 @@
+     ]
+   }
+ 
+-  if (!is_android && current_os != "aix") {
++  if (!is_android && !is_mingw && current_os != "aix") {
+     ldflags += [
+       # TODO(GYP): Do we need a check on the binutils version here?
+       #
+--- a/build/config/gclient_args.gni
++++ b/build/config/gclient_args.gni
+@@ -13,4 +13,4 @@
+ checkout_clusterfuzz_data = false
+ cros_boards = ""
+ cros_boards_with_qemu_images = ""
+-generate_location_tags = true
+\ Kein Zeilenumbruch am Dateiende.
++generate_location_tags = false
+--- a/build/config/jumbo.gni
++++ b/build/config/jumbo.gni
+@@ -0,0 +1,286 @@
++# Copyright 2017 The Chromium Authors. All rights reserved.
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++declare_args() {
++  # If true, use a jumbo build (files compiled together) to speed up
++  # compilation.
++  use_jumbo_build = false
++
++  # A list of build targets to exclude from jumbo builds, for optimal
++  # round trip time when frequently changing a set of cpp files. The
++  # targets can be just the short name (in which case it matches any
++  # target with that name), a directory prefixed with the root
++  # specifier //, or a full build target label.
++  #
++  # Example:
++  # These would all exclude the "browser" target in a file
++  # content/browser/BUILD.gn, and potentially more.
++  #
++  # jumbo_build_excluded = [ "browser" ]
++  # jumbo_build_excluded = [ "//content/browser" ]
++  # jumbo_build_excluded = [ "//content/browser:browser" ]
++  jumbo_build_excluded = []
++
++  # How many files to group on average. Smaller numbers give more
++  # parallellism, higher numbers give less total CPU usage. Higher
++  # numbers also give longer single-file recompilation times.
++  #
++  # Recommendations:
++  # Higher numbers than 100 does not reduce wall clock compile times
++  # even for 4 cores or less so no reason to go higher than 100.
++  # Going from 50 to 100 with a 4 core CPU saves about 3% CPU time and
++  # 3% wall clock time in a tree with blink, v8 and content
++  # jumbofied. At the same time it increases the compile time for the
++  # largest jumbo chunks by 10-20% and reduces the chance to use all
++  # available CPU cores. So set the default to 50 to balance between
++  # high and low-core build performance. -1 means do the default which
++  # varies depending on whether goma is enabled.
++  jumbo_file_merge_limit = -1
++}
++
++# Normal builds benefit from lots of jumbification
++jumbo_file_merge_default = 50
++
++# Goma builds benefit from more parallelism
++jumbo_file_merge_goma = 8
++
++# Use one of the targets jumbo_source_set, jumbo_static_library, or
++# jumbo_component to generate a target which merges sources if possible to
++# compile much faster.
++#
++# Special values.
++#
++#   target_type
++#      The kind of target to build. For example the string
++#      "static_library".
++#
++#   always_build_jumbo
++#      If set and set to true, then use jumbo compile even when it is
++#      globally disabled. Otherwise it has no effect.
++#
++#   never_build_jumbo
++#      If set and set to true, then do not jumbo compile even if it is
++#      globally enabled. Otherwise it has no effect.
++#
++#   jumbo_excluded_sources
++#      If set to a list of files, those files will not be merged with
++#      the rest. This can be necessary if merging the files causes
++#      compilation issues and fixing the issues is impractical.
++template("internal_jumbo_target") {
++  use_jumbo_build_for_target = use_jumbo_build
++  if (defined(invoker.always_build_jumbo) && invoker.always_build_jumbo) {
++    use_jumbo_build_for_target = true
++  }
++  if (defined(invoker.never_build_jumbo) && invoker.never_build_jumbo) {
++    use_jumbo_build_for_target = false
++  }
++
++  foreach(excluded_target, jumbo_build_excluded) {
++    if (excluded_target == target_name ||
++        excluded_target == get_label_info(":" + target_name, "dir") ||
++        excluded_target ==
++        get_label_info(":" + target_name, "label_no_toolchain")) {
++      use_jumbo_build_for_target = false
++    }
++  }
++
++  excluded_sources = []
++  if (defined(invoker.jumbo_excluded_sources)) {
++    excluded_sources = invoker.jumbo_excluded_sources
++  }
++
++  if (defined(invoker.sources)) {
++    invoker_sources = invoker.sources
++  } else {
++    invoker_sources = []
++  }
++
++  gen_target_dir = invoker.target_gen_dir
++
++  not_needed([ "gen_target_dir" ])  # Prevent "unused variable".
++
++  if (use_jumbo_build_for_target) {
++    jumbo_files = []
++
++    # Split the sources list into chunks that are not excessively large
++    current_file_index = 0
++    next_chunk_start = 0
++    next_chunk_number = 1
++    merge_limit = jumbo_file_merge_limit
++    if (merge_limit == -1) {
++      merge_limit = jumbo_file_merge_default
++    }
++    has_c_file = false
++    has_objective_c_file = false
++    sources_in_jumbo_files = []
++    assert(merge_limit > 0)
++    foreach(source_file, invoker_sources) {
++      source_ext = get_path_info(source_file, "extension")
++      is_source_file = true
++      if (source_ext == "c") {
++        has_c_file = true
++      } else if (source_ext == "mm") {
++        has_objective_c_file = true
++      } else if (source_ext == "cc" || source_ext == "cpp") {
++        if (current_file_index == next_chunk_start) {
++          jumbo_files += [ "$gen_target_dir/" + target_name + "_jumbo_" +
++                           next_chunk_number + ".cc" ]
++          next_chunk_number += 1
++          next_chunk_start += merge_limit
++        }
++        current_file_index += 1
++      } else {
++        is_source_file = false
++      }
++      if (is_source_file) {
++        sources_in_jumbo_files += [ source_file ]
++      }
++    }
++
++    if (jumbo_files == [] || current_file_index == 1) {
++      # Empty sources list or a sources list with only header files or
++      # at most one non-header file.
++      use_jumbo_build_for_target = false
++      not_needed([
++                   "sources_in_jumbo_files",
++                   "current_file_index",
++                   "next_chunk_start",
++                   "next_chunk_number",
++                 ])
++    }
++
++    if (has_c_file) {
++      jumbo_files += [ "$gen_target_dir/" + target_name + "_jumbo_c.c" ]
++    }
++    if (has_objective_c_file) {
++      jumbo_files += [ "$gen_target_dir/" + target_name + "_jumbo_mm.mm" ]
++    }
++  }
++
++  if (use_jumbo_build_for_target) {
++    merge_action_name = target_name + "__jumbo_merge"
++    sources_in_jumbo_files -= excluded_sources
++
++    # Create an action that calls a script that merges all the source files.
++    action(merge_action_name) {
++      script = "//build/config/merge_for_jumbo.py"
++      response_file_contents = [ "--inputs" ]
++      response_file_contents += rebase_path(sources_in_jumbo_files, root_build_dir)
++      response_file_contents += [ "--outputs" ]
++      outputs = jumbo_files
++      response_file_contents += rebase_path(outputs, root_build_dir)
++      args = [ "--param-list={{response_file_name}}" ]
++
++
++      # For the "gn analyze" step to work, gn needs to know about the
++      # original source files. They can't be in |sources| because then
++      # they will be compiled, so they have to be somewhere else where
++      # gn analyze looks. One alternative is the |data| list but that
++      # will affect test packaging with known bad effects on
++      # distributed testing. Putting them in this action's input list
++      # is the least bad place.
++      inputs = []
++      foreach(f, invoker_sources - excluded_sources) {
++        # Avoid generated files and non non-source files.
++        in_source_tree = string_replace(rebase_path(f),
++                                        rebase_path(root_out_dir),
++                                        "dummy") == rebase_path(f)
++        is_source_file = get_path_info(f, "extension") == "cc" ||
++                         get_path_info(f, "extension") == "cpp" ||
++                         get_path_info(f, "extension") == "c" ||
++                         get_path_info(f, "extension") == "mm"
++        if (in_source_tree && is_source_file) {
++          inputs += [ f ]
++        }
++      }
++    }
++  } else {
++    # If the list subtraction triggers a gn error,
++    # jumbo_excluded_sources lists a file that is not in sources.
++    sources_after_exclusion = invoker_sources - excluded_sources
++    not_needed([ "sources_after_exclusion" ])
++  }
++
++  target_type = invoker.target_type
++
++  # Perform the actual operation, either on the original sources or
++  # the sources post-jumbo merging.
++  target(target_type, target_name) {
++    deps = []
++    if (defined(invoker.deps)) {
++      deps += invoker.deps
++    }
++
++    # Take everything else not handled above from the invoker.
++    variables_to_not_forward = [ "deps" ]
++    if (use_jumbo_build_for_target) {
++      deps += [ ":" + merge_action_name ]
++      variables_to_not_forward += [ "sources" ]
++      assert(jumbo_files != [])
++      sources = invoker_sources - sources_in_jumbo_files + jumbo_files
++
++      # Change include_dirs to make sure that the jumbo file can find its
++      # #included files.
++      variables_to_not_forward += [ "include_dirs" ]
++      include_dirs = []
++      if (defined(invoker.include_dirs)) {
++        include_dirs = invoker.include_dirs
++      }
++      include_dirs += [ root_build_dir ]
++    }
++    forward_variables_from(invoker, "*", variables_to_not_forward)
++  }
++}
++
++# See documentation above by "internal_jumbo_target".
++template("jumbo_source_set") {
++  internal_jumbo_target(target_name) {
++    target_type = "source_set"
++    forward_variables_from(invoker, "*")
++  }
++}
++
++set_defaults("jumbo_source_set") {
++  # This sets the default list of configs when the jumbo_source_set target
++  # is defined. The default_compiler_configs comes from BUILDCONFIG.gn and
++  # is the list normally applied to static libraries and source sets.
++  configs = default_compiler_configs
++}
++
++# See documentation above by "internal_jumbo_target".
++template("jumbo_static_library") {
++  internal_jumbo_target(target_name) {
++    target_type = "static_library"
++    forward_variables_from(invoker, "*")
++  }
++}
++
++set_defaults("jumbo_static_library") {
++  # This sets the default list of configs when the jumbo_static_library target
++  # is defined. The default_compiler_configs comes from BUILDCONFIG.gn and
++  # is the list normally applied to static libraries and source sets.
++  configs = default_compiler_configs
++}
++
++# See documentation above by "internal_jumbo_target".
++template("jumbo_component") {
++  internal_jumbo_target(target_name) {
++    target_type = "component"
++    forward_variables_from(invoker, "*")
++  }
++}
++
++set_defaults("jumbo_component") {
++  # This sets the default list of configs when the jumbo_component
++  # target is defined. This code is a clone of set_defaults for the
++  # ordinary "component" template.
++  if (is_component_build) {
++    configs = default_shared_library_configs
++    if (is_android) {
++      configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
++    }
++  } else {
++    configs = default_compiler_configs
++  }
++}
+--- a/build/config/linux/pkg-config.py
++++ b/build/config/linux/pkg-config.py
+@@ -108,7 +108,7 @@
+   # If this is run on non-Linux platforms, just return nothing and indicate
+   # success. This allows us to "kind of emulate" a Linux build from other
+   # platforms.
+-  if "linux" not in sys.platform:
++  if sys.platform not in ["linux", "darwin", "win32"]:
+     print("[[],[],[],[],[]]")
+     return 0
+ 
+--- a/build/config/mac/BUILD.gn
++++ b/build/config/mac/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/rust.gni")
+ import("//build/config/apple/symbols.gni")
+ import("//build/config/c++/c++.gni")
+ import("//build/config/mac/mac_sdk.gni")
+@@ -50,6 +51,10 @@
+   if (export_libcxxabi_from_executables) {
+     ldflags += [ "-Wl,-undefined,dynamic_lookup" ]
+   }
++
++  if (enable_rust) {
++    ldflags += [ "-Wl,-no_compact_unwind" ]
++  }
+ }
+ 
+ # This is included by reference in the //build/config/compiler:runtime_library
+--- a/build/config/merge_for_jumbo.py
++++ b/build/config/merge_for_jumbo.py
+@@ -0,0 +1,155 @@
++#!/usr/bin/env python
++#
++# Copyright 2016 The Chromium Authors. All rights reserved.
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++"""This script creates a "jumbo" file which merges all incoming files
++for compiling.
++
++"""
++
++from __future__ import print_function
++from __future__ import unicode_literals
++
++import argparse
++import hashlib
++import io
++import os
++
++def cut_ranges(boundaries):
++  # Given an increasing sequence of boundary indices, generate a sequence of
++  # non-overlapping ranges. The total range is inclusive of the first index
++  # and exclusive of the last index from the given sequence.
++  for start, stop in zip(boundaries, boundaries[1:]):
++    yield range(start, stop)
++
++
++def generate_chunk_stops(inputs, output_count, smart_merge=True):
++  # Note: In the comments below, unique numeric labels are assigned to files.
++  #       Consider them as the sorted rank of the hash of each file path.
++  # Simple jumbo chunking generates uniformly sized chunks with the ceiling of:
++  # (output_index + 1) * input_count / output_count
++  input_count = len(inputs)
++  stops = [((i + 1) * input_count + output_count - 1) // output_count
++           for i in range(output_count)]
++  # This is disruptive at times because file insertions and removals can
++  # invalidate many chunks as all files are offset by one.
++  # For example, say we have 12 files in 4 uniformly sized chunks:
++  # 9, 4, 0; 7,  1, 11;  5, 10, 2; 6, 3, 8
++  # If we delete the first file we get:
++  # 4, 0, 7; 1, 11,  5; 10,  2, 6; 3, 8
++  # All of the chunks have new sets of inputs.
++
++  # With path-aware chunking, we start with the uniformly sized chunks:
++  # 9, 4, 0; 7,  1, 11;  5, 10, 2; 6, 3, 8
++  # First we find the smallest rank in each of the chunks. Their indices are
++  # stored in the |centers| list and in this example the ranks would be:
++  # 0, 1, 2, 3
++  # Then we find the largest rank between the centers. Their indices are stored
++  # in the |stops| list and in this example the ranks would be:
++  # 7, 11, 6
++  # These files mark the boundaries between chunks and these boundary files are
++  # often maintained even as files are added or deleted.
++  # In this example, 7, 11, and 6 are the first files in each chunk:
++  # 9, 4, 0; 7,  1; 11,  5, 10, 2; 6, 3, 8
++  # If we delete the first file and repeat the process we get:
++  # 4, 0; 7, 1; 11,  5, 10,  2; 6, 3, 8
++  # Only the first chunk has a new set of inputs.
++  if smart_merge:
++    # Starting with the simple chunks, every file is assigned a rank.
++    # This requires a hash function that is stable across runs.
++    hasher = lambda n: hashlib.md5(inputs[n].encode()).hexdigest()
++    # In each chunk there is a key file with lowest rank; mark them.
++    # Note that they will not easily change.
++    centers = [min(indices, key=hasher) for indices in cut_ranges([0] + stops)]
++    # Between each pair of key files there is a file with highest rank.
++    # Mark these to be used as border files. They also will not easily change.
++    # Forget the inital chunks and create new chunks by splitting the list at
++    # every border file.
++    stops = [max(indices, key=hasher) for indices in cut_ranges(centers)]
++    stops.append(input_count)
++  return stops
++
++
++def write_jumbo_files(inputs, outputs, written_input_set, written_output_set):
++  chunk_stops = generate_chunk_stops(inputs, len(outputs), len(inputs) > len(outputs))
++
++  written_inputs = 0
++  for output_index, output_file in enumerate(outputs):
++    written_output_set.add(output_file)
++    if os.path.isfile(output_file):
++      with open(output_file, "r") as current:
++        current_jumbo_file = current.read()
++    else:
++      current_jumbo_file = None
++
++    out = io.StringIO()
++    out.write("/* This is a Jumbo file. Don't edit. */\n\n")
++    out.write("/* Generated with merge_for_jumbo.py. */\n\n")
++    input_limit = chunk_stops[output_index]
++    while written_inputs < input_limit:
++      filename = inputs[written_inputs]
++      written_inputs += 1
++      out.write("#include \"%s\"\n" % filename)
++      written_input_set.add(filename)
++    new_jumbo_file = out.getvalue()
++    out.close()
++
++    if new_jumbo_file != current_jumbo_file:
++      with open(output_file, "w") as out:
++        out.write(new_jumbo_file)
++
++
++def main():
++  parser = argparse.ArgumentParser()
++  parser.add_argument("--param-list", required=True)
++  parser.add_argument("--verbose", action="store_true")
++  args = parser.parse_args()
++
++  lines = []
++  # If written with gn |write_file| each file is on its own line.
++  with open(args.param_list) as file_list_file:
++    lines = [line.strip() for line in file_list_file if line.strip()]
++  # If written with gn |response_file_contents| the files are space separated.
++  all_inputs = []
++  all_outputs = []
++  output_mode = False
++  for line in lines:
++    for element in line.split():
++      if element == "--inputs":
++        output_mode = False
++        continue
++      if element == "--outputs":
++        output_mode = True
++        continue
++      if output_mode:
++        all_outputs.append(element)
++      else:
++        all_inputs.append(element)
++
++  written_output_set = set()  # Just for double checking
++  written_input_set = set()  # Just for double checking
++  for language_ext in (".cc", ".c", ".mm",):
++    if language_ext == ".cc":
++      ext_pattern = (".cc", ".cpp")
++    else:
++      ext_pattern = tuple([language_ext])
++
++    outputs = [x for x in all_outputs if x.endswith(ext_pattern)]
++    inputs = [x for x in all_inputs if x.endswith(ext_pattern)]
++
++    if not outputs:
++      assert not inputs
++      continue
++
++    write_jumbo_files(inputs, outputs, written_input_set, written_output_set)
++
++  assert set(all_outputs) == written_output_set, "Did not fill all outputs"
++  assert set(all_inputs) == written_input_set, "Did not use all inputs"
++  if args.verbose:
++    print("Generated %s (%d files) based on %s" % (
++      str(args.outputs), len(written_input_set), args.file_list))
++
++if __name__ == "__main__":
++  main()
+--- a/build/config/qtwebengine_private_paths.gni
++++ b/build/config/qtwebengine_private_paths.gni
+@@ -0,0 +1,4 @@
++declare_args() {
++  qtwebengine_private_chromium_include_dir = ""
++  qtwebengine_private_tool_dir = ""
++}
+--- a/build/config/rust.gni
++++ b/build/config/rust.gni
+@@ -32,6 +32,11 @@
+   # * `enable_rust` should *not* be consulted in other Chromium directories
+   #   (including `//base`, `//net`, etc.)
+   enable_rust = build_with_chromium
++}
++
++declare_args() {
++  # Are we using an bleeding-edge rust?
++  enable_tetanus = enable_rust
+ 
+   # The chromium prelude crate provides the `chromium::import!` macro which
+   # is needed to depend on first-party rust libraries. Third-party libraries
+@@ -43,9 +48,7 @@
+   # specify a globally unique `crate_name` in their rust library GN rules
+   # instead. Note that using a `crate_name` is strongly discouraged inside
+   # Chromium, and is also discouraged for downstream projects when possible.
+-  #
+-  # We do not support disabling this flag in Chromium code.
+-  enable_chromium_prelude = build_with_chromium
++  enable_chromium_prelude = build_with_chromium && enable_rust
+ 
+   # Chromium provides a Rust toolchain in //third_party/rust-toolchain.
+   #
+@@ -280,7 +283,7 @@
+     rust_abi_target = "x86_64-unknown-fuchsia"
+     cargo_target_abi = ""
+   } else {
+-    assert(false, "Architecture not supported")
++    assert(!enable_rust, "Architecture not supported")
+   }
+ } else if (is_ios) {
+   if (current_cpu == "arm64e") {
+@@ -342,7 +345,7 @@
+   } else if (current_cpu == "x86") {
+     rust_abi_target = "i386-apple-ios"
+   } else {
+-    assert(false, "Architecture not supported")
++    assert(!enable_rust, "Architecture not supported")
+   }
+ } else if (is_mac) {
+   if (current_cpu == "arm64") {
+@@ -352,7 +355,7 @@
+     rust_abi_target = "x86_64-apple-darwin"
+     cargo_target_abi = ""
+   } else {
+-    assert(false, "Architecture not supported")
++    assert(!enable_rust, "Architecture not supported")
+   }
+ } else if (is_win) {
+   if (current_cpu == "arm64") {
+@@ -365,7 +368,7 @@
+     rust_abi_target = "i686-pc-windows-msvc"
+     cargo_target_abi = ""
+   } else {
+-    assert(false, "Architecture not supported")
++    assert(!enable_rust, "Architecture not supported")
+   }
+ }
+ 
+--- a/build/config/sanitizers/BUILD.gn
++++ b/build/config/sanitizers/BUILD.gn
+@@ -252,7 +252,7 @@
+         }
+       }
+     }
+-  } else if (is_win) {
++  } else if (is_msvc) {
+     # Windows directly calls link.exe instead of the compiler driver when
+     # linking.  Hence, pass the runtime libraries instead of -fsanitize=address
+     # or -fsanitize=fuzzer.
+@@ -379,7 +379,7 @@
+ 
+     if (use_cfi_diag) {
+       cflags += [ "-fno-sanitize-trap=cfi" ]
+-      if (is_win) {
++      if (is_msvc) {
+         cflags += [
+           "/Oy-",
+           "/Ob0",
+--- a/build/config/win/BUILD.gn
++++ b/build/config/win/BUILD.gn
+@@ -9,7 +9,9 @@
+ import("//build/config/rust.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/config/win/control_flow_guard.gni")
+-import("//build/config/win/visual_studio_version.gni")
++if(is_win && !is_mingw && !is_robolectric) {
++  import("//build/config/win/visual_studio_version.gni")
++}
+ import("//build/timestamp.gni")
+ import("//build/toolchain/rbe.gni")
+ import("//build/toolchain/toolchain.gni")
+@@ -48,6 +50,12 @@
+ # is applied to all targets. It is here to separate out the logic that is
+ # Windows-only.
+ config("compiler") {
++  if (is_mingw) {
++    cflags = [ "-Wa,-mbig-obj" ]
++    if (current_cpu == "x86" || current_cpu == "x64") {
++      cflags += [ "-msse3" ]
++    }
++  } else {
+   if (current_cpu == "x86") {
+     asmflags = [
+       # When /safeseh is specified, the linker will only produce an image if it
+@@ -82,13 +90,24 @@
+   # modes.
+   cflags_c = [ "/TC" ]
+ 
++  cflags_cc = [ "/TP" ]
++  if (is_msvc && !is_clang) {
++    cflags += [
++      "/Zc:preprocessor",
++      "/wd5105",
++      "/Zc:__cplusplus",
++    ]
++  }
++
+   if (is_clang) {
+     # Required to make the 19041 SDK compatible with clang-cl.
+     # See https://crbug.com/1089996 issue #2 for details.
+     cflags += [ "/D__WRL_ENABLE_FUNCTION_STATICS__" ]
+ 
+     # Tell clang which version of MSVC to emulate.
+-    cflags += [ "-fmsc-version=1934" ]
++    if (is_mingw || is_robolectric) {
++      cflags += [ "-fmsc-version=1934" ]
++    }
+ 
+     if (is_component_build) {
+       cflags += [
+@@ -175,8 +194,9 @@
+   } else {
+     ldflags += [ "/pdbpagesize:8192" ]
+   }
++  }
+ 
+-  if (!is_debug && !is_component_build) {
++  if (!is_debug && !is_component_build && !is_mingw) {
+     # Enable standard linker optimizations like GC (/OPT:REF) and ICF in static
+     # release builds.
+     # Release builds always want these optimizations, so enable them explicitly.
+@@ -205,13 +225,15 @@
+   # set for executable and shared library targets so arflags must be set
+   # elsewhere. Since this is relatively contained, we just apply them in this
+   # more general config and they will only have an effect on static libraries.
+-  arflags = [
+-    # "No public symbols found; archive member will be inaccessible." This
+-    # means that one or more object files in the library can never be
+-    # pulled in to targets that link to this library. It's just a warning that
+-    # the source file is a no-op.
+-    "/ignore:4221",
+-  ]
++  if(!is_mingw) {
++    arflags = [
++      # "No public symbols found; archive member will be inaccessible." This
++      # means that one or more object files in the library can never be
++      # pulled in to targets that link to this library. It's just a warning that
++      # the source file is a no-op.
++      "/ignore:4221",
++    ]
++  }
+ }
+ 
+ # This is included by reference in the //build/config/compiler:runtime_library
+@@ -300,7 +322,7 @@
+ 
+ # Linker flags for Windows SDK setup, this is applied only to EXEs and DLLs.
+ config("sdk_link") {
+-  if (current_cpu == "x86") {
++  if (is_msvc && current_cpu == "x86") {
+     ldflags = [
+       "/SAFESEH",  # Not compatible with x64 so use only for x86.
+       "/largeaddressaware",
+@@ -312,6 +334,13 @@
+ # targets who want different library configurations can remove this and specify
+ # their own.
+ config("common_linker_setup") {
++  if (is_mingw) {
++    # Enable DEP and ASLR
++    ldflags = [
++      "-Wl,-dynamicbase",
++      "-Wl,-nxcompat",
++    ]
++  } else {
+   ldflags = [
+     "/FIXED:NO",
+     "/ignore:4199",
+@@ -326,6 +355,7 @@
+       "/verbose:incr",
+     ]
+   }
++  }
+ }
+ 
+ config("default_cfg_compiler") {
+@@ -334,12 +364,16 @@
+   # with CFG enabled, such as system libraries.
+   # The CFG guards are only emitted if |win_enable_cfg_guards| is enabled.
+   if (win_enable_cfg_guards) {
+-    if (is_clang) {
++    if (is_clang && !is_mingw) {
+       cflags = [ "/guard:cf" ]
++    } else if (is_mingw) {
++      if (current_cpu != "arm64") {
++        cflags = [ "-fcf-protection" ]
++      }
+     }
+     rustflags = [ "-Ccontrol-flow-guard" ]
+   } else {
+-    if (is_clang) {
++    if (is_clang && is_msvc) {
+       cflags = [ "/guard:cf,nochecks" ]
+     }
+     rustflags = [ "-Ccontrol-flow-guard=nochecks" ]
+@@ -352,7 +386,7 @@
+   # Emit table of address-taken functions for Control-Flow Guard (CFG).
+   # This is needed to allow functions to be called by code that is built
+   # with CFG enabled, such as system libraries.
+-  if (is_clang) {
++  if (is_clang && is_msvc) {
+     cflags = [ "/guard:cf,nochecks" ]
+   }
+   rustflags = [ "-Ccontrol-flow-guard=nochecks" ]
+@@ -366,7 +400,7 @@
+   # ASan and CFG leads to slow process startup. Chromium's test runner uses
+   # lots of child processes, so this means things are really slow. Disable CFG
+   # for now. https://crbug.com/846966
+-  if (!is_debug && !is_asan) {
++  if (!is_debug && !is_asan && !is_mingw) {
+     # Turn on CFG bitmap generation and CFG load config.
+     ldflags = [ "/guard:cf" ]
+   }
+@@ -402,6 +436,7 @@
+ # This config should also be used for any test binary whose goal is to run
+ # tests with the full browser.
+ config("delayloads") {
++  if (is_msvc) {
+   ldflags = [
+     "/DELAYLOAD:api-ms-win-core-synch-l1-2-0.dll",
+     "/DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll",
+@@ -452,11 +487,13 @@
+     "/DELAYLOAD:wsock32.dll",
+     "/DELAYLOAD:wtsapi32.dll",
+   ]
++  }
+ }
+ 
+ # This config (along with `:delayloads`) applies to chrome.exe & chrome_elf.dll.
+ # Entries should not appear in both configs.
+ config("delayloads_not_for_child_dll") {
++  if (is_msvc) {
+   ldflags = [
+     "/DELAYLOAD:crypt32.dll",
+     "/DELAYLOAD:dbghelp.dll",
+@@ -472,18 +509,19 @@
+     "/DELAYLOAD:wintrust.dll",
+     "/DELAYLOAD:ws2_32.dll",
+   ]
++  }
+ }
+ 
+ # ACLs are placed on the filesystem in order to allow chrome to launch
+ # sandboxed processes in an app container when run from the out directory.
+ group("maybe_set_appcontainer_acls") {
+   # Exclude setting ACLs when build is not happening on chromium, or with a different toolchain.
+-  if (build_with_chromium && current_cpu == target_cpu && host_os == "win") {
++  if (build_with_chromium && current_cpu == target_cpu && is_msvc) {
+     deps = [ ":set_appcontainer_acls" ]
+   }
+ }
+ 
+-if (build_with_chromium && current_cpu == target_cpu && host_os == "win") {
++if (build_with_chromium && current_cpu == target_cpu && is_msvc) {
+   action("set_appcontainer_acls") {
+     script = "//build/win/set_appcontainer_acls.py"
+     stamp_file = "$target_out_dir/acls.stamp"
+@@ -526,7 +564,7 @@
+ # when the debug CRT is part of the bottleneck. This also avoids *implicitly*
+ # defining _DEBUG.
+ config("release_crt") {
+-  if (is_component_build) {
++  if (is_msvc && is_component_build) {
+     cflags = [ "/MD" ]
+ 
+     # /MD specifies msvcrt.lib as the CRT library, which is the dynamic+release
+@@ -538,7 +576,7 @@
+       # standard library, which libc++ needs for exception_ptr internals.
+       ldflags = [ "/DEFAULTLIB:msvcprt.lib" ]
+     }
+-  } else {
++  } else if (!is_mingw) {
+     cflags = [ "/MT" ]
+ 
+     # /MT specifies libcmt.lib as the CRT library, which is the static+release
+@@ -553,7 +591,7 @@
+ }
+ 
+ config("dynamic_crt") {
+-  if (is_debug) {
++  if (is_msvc && is_debug) {
+     # This pulls in the DLL debug CRT and defines _DEBUG
+     cflags = [ "/MDd" ]
+ 
+@@ -569,7 +607,7 @@
+     if (use_custom_libcxx) {
+       ldflags = [ "/DEFAULTLIB:msvcprtd.lib" ]
+     }
+-  } else {
++  } else if (!is_mingw) {
+     cflags = [ "/MD" ]
+ 
+     # /MD specifies msvcrt.lib as the CRT library, which is the dynamic+release
+@@ -583,7 +621,7 @@
+ }
+ 
+ config("static_crt") {
+-  if (is_debug) {
++  if (is_msvc && is_debug) {
+     # This pulls in the static debug CRT and defines _DEBUG
+     cflags = [ "/MTd" ]
+ 
+@@ -600,7 +638,7 @@
+     if (use_custom_libcxx) {
+       ldflags = [ "/DEFAULTLIB:libcpmtd.lib" ]
+     }
+-  } else {
++  } else if (!is_mingw) {
+     cflags = [ "/MT" ]
+ 
+     # /MT specifies libcmt.lib as the CRT library, which is the static+release
+@@ -619,13 +657,27 @@
+ # This is appended to the subsystem to specify a minimum version.
+ # The number after the comma is the minimum required OS version.
+ # Set to 10.0 since we only support >= Win10 since M110.
+-subsystem_version_suffix = ",10.0"
++if (is_mingw && current_cpu == "x64") {
++    subsystem_version_suffix = "5.02"
++} else if (is_mingw && current_cpu == "arm64") {
++    subsystem_version_suffix = "6.02"
++} else {
++    subsystem_version_suffix = "10.0"
++}
+ 
+ config("console") {
+-  ldflags = [ "/SUBSYSTEM:CONSOLE$subsystem_version_suffix" ]
++  if (is_mingw) {
++    ldflags = [ "-Wl,--subsystem,console:$subsystem_version_suffix"]
++  } else {
++    ldflags = [ "/SUBSYSTEM:CONSOLE,$subsystem_version_suffix" ]
++  }
+ }
+ config("windowed") {
+-  ldflags = [ "/SUBSYSTEM:WINDOWS$subsystem_version_suffix" ]
++  if (is_mingw) {
++    ldflags = [ "-Wl,--subsystem,windows:$subsystem_version_suffix"]
++  } else {
++    ldflags = [ "/SUBSYSTEM:WINDOWS,$subsystem_version_suffix" ]
++  }
+ }
+ 
+ # Incremental linking ----------------------------------------------------------
+@@ -635,23 +687,25 @@
+   # Enable incremental linking for debug builds and all component builds - any
+   # builds where performance is not job one.
+   # TODO(thakis): Always turn this on with lld, no reason not to.
+-  if (is_debug || is_component_build) {
+-    ldflags = [ "/INCREMENTAL" ]
+-    if (use_lld) {
+-      # lld doesn't use ilk files and doesn't really have an incremental link
+-      # mode; the only effect of the flag is that the .lib file timestamp isn't
+-      # updated if the .lib doesn't change.
+-      # TODO(thakis): Why pass /OPT:NOREF for lld, but not otherwise?
+-      # TODO(thakis): /INCREMENTAL is on by default in link.exe, but not in
+-      # lld.
+-      ldflags += [ "/OPT:NOREF" ]
+-
+-      # TODO(crbug.com/40267564): Mixing incrememntal and icf produces an error
+-      # in lld-link.
+-      ldflags += [ "/OPT:NOICF" ]
++  if (!is_mingw) {
++    if (is_debug || is_component_build) {
++      ldflags = [ "/INCREMENTAL" ]
++      if (use_lld) {
++        # lld doesn't use ilk files and doesn't really have an incremental link
++        # mode; the only effect of the flag is that the .lib file timestamp isn't
++        # updated if the .lib doesn't change.
++        # TODO(thakis): Why pass /OPT:NOREF for lld, but not otherwise?
++        # TODO(thakis): /INCREMENTAL is on by default in link.exe, but not in
++        # lld.
++        ldflags += [ "/OPT:NOREF" ]
++
++        # TODO(crbug.com/40267564): Mixing incrememntal and icf produces an error
++        # in lld-link.
++        ldflags += [ "/OPT:NOICF" ]
++      }
++    } else {
++      ldflags = [ "/INCREMENTAL:NO" ]
+     }
+-  } else {
+-    ldflags = [ "/INCREMENTAL:NO" ]
+   }
+ }
+ 
+--- a/build/config/win/manifest.gni
++++ b/build/config/win/manifest.gni
+@@ -72,7 +72,7 @@
+ #     ...
+ #   }
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   template("windows_manifest") {
+     config_name = "${target_name}__config"
+ 
+@@ -113,6 +113,7 @@
+       assert(invoker.sources != "")
+       assert(!defined(invoker.deps) || invoker.deps != "")
+       assert(!defined(invoker.visibility) || invoker.visibility != "")
++      forward_variables_from(invoker, [ "public_deps" ])
+     }
+   }
+ }
+--- a/build/config/win/visual_studio_version.gni
++++ b/build/config/win/visual_studio_version.gni
+@@ -24,7 +24,7 @@
+   windows_sdk_version = ""
+ }
+ 
+-if (visual_studio_path == "") {
++if (visual_studio_path == "" && !is_mingw) {
+   toolchain_data =
+       exec_script("../../vs_toolchain.py", [ "get_toolchain_dir" ], "scope")
+   visual_studio_path = toolchain_data.vs_path
+@@ -33,7 +33,7 @@
+   visual_studio_version = toolchain_data.vs_version
+   wdk_path = toolchain_data.wdk_dir
+   visual_studio_runtime_dirs = toolchain_data.runtime_dirs
+-} else {
++} else if (!is_mingw && target_os != "android") {
+   assert(visual_studio_version != "",
+          "You must set the visual_studio_version if you set the path")
+   assert(windows_sdk_version != "",
+--- a/build/gn_logs.gni
++++ b/build/gn_logs.gni
+@@ -38,7 +38,7 @@
+   build_gn_logs += [ "" ]
+ }
+ 
+-if (target_os == "win") {
++if (target_os == "win" && !is_mingw) {
+   import("//build/config/win/visual_studio_version.gni")
+   build_gn_logs +=
+       [ "### visual_studio_version.gni ###" ] + visual_studio_version_logs
+--- a/build/gn_run_binary.py
++++ b/build/gn_run_binary.py
+@@ -20,8 +20,24 @@
+ if not os.path.isabs(path):
+   path = './' + path
+ 
++def _NormalizeNasmPathArg(arg):
++  if arg.startswith('-I') and len(arg) > 2:
++    include = arg[2:]
++    trailing_slash = '/' if include.endswith(('/', '\\')) else ''
++    include = include.rstrip('/\\')
++    if include and not os.path.isabs(include):
++      include = os.path.abspath(include)
++    return '-I' + include.replace('\\', '/') + trailing_slash
++
++  if arg.endswith('.asm') and not os.path.isabs(arg):
++    return os.path.abspath(arg).replace('\\', '/')
++
++  return arg
++
+ # The rest of the arguments are passed directly to the executable.
+ args = [path] + sys.argv[2:]
++if os.path.basename(path).lower() == 'nasm.exe':
++  args = [path] + [_NormalizeNasmPathArg(arg) for arg in sys.argv[2:]]
+ 
+ ret = subprocess.call(args)
+ if ret != 0:
+--- a/build/nocompile.gni
++++ b/build/nocompile.gni
+@@ -50,7 +50,7 @@
+ #   http://dev.chromium.org/developers/testing/no-compile-tests
+ #
+ import("//build/config/clang/clang.gni")
+-if (is_win) {
++if (is_win && !is_mingw && !is_qtpdf) {
+   import("//build/toolchain/win/win_toolchain_data.gni")
+ }
+ 
+@@ -98,7 +98,7 @@
+       rebased_depfile_path = rebase_path(depfile, root_build_dir)
+       outputs = [ result_path ]
+ 
+-      if (is_win) {
++      if (is_win && !is_mingw) {
+         if (host_os == "win") {
+           cxx = "clang-cl.exe"
+         } else {
+@@ -154,7 +154,7 @@
+         "-Werror",
+       ]
+ 
+-      if (!is_win) {
++      if (!is_msvc) {
+         args += [
+           # On non-Windows platforms, clang can generate the depfile.
+           "-MMD",
+--- a/build/rust/cargo_crate.gni
++++ b/build/rust/cargo_crate.gni
+@@ -1,3 +1,4 @@
++import("//build/config/rust.gni")
+ # Copyright 2021 The Chromium Authors
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+@@ -98,6 +99,13 @@
+ #    command line tool help)
+ 
+ template("cargo_crate") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   _orig_target_name = target_name
+ 
+   _crate_name = _orig_target_name
+@@ -582,6 +590,7 @@
+                  "_orig_target_name",
+                ])
+   }
++  }
+ }
+ 
+ set_defaults("cargo_crate") {
+--- a/build/rust/rs_bindings_from_cc.gni
++++ b/build/rust/rs_bindings_from_cc.gni
+@@ -107,6 +107,13 @@
+ #   `rs_bindings_from_cc`).
+ #
+ template("rs_bindings_from_cc") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   # Mandatory parameter: bindings_target.
+   assert(defined(invoker.bindings_target),
+          "Must specify the C target to make bindings for.")
+@@ -294,4 +301,5 @@
+       "-fparse-all-comments",
+     ]
+   }
++  }
+ }
+--- a/build/rust/rust_bindgen.gni
++++ b/build/rust/rust_bindgen.gni
+@@ -8,7 +8,7 @@
+ import("//build/rust/rust_bindgen_generator.gni")
+ import("//build/rust/rust_static_library.gni")
+ 
+-if (is_win) {
++if (is_win && !is_mingw && !is_robolectric) {
+   import("//build/toolchain/win/win_toolchain_data.gni")
+ }
+ 
+@@ -69,6 +69,13 @@
+ # * C header: //build/rust/tests/bindgen_test
+ # * C++ header: //build/rust/tests/bindgen_cpp_test
+ template("rust_bindgen") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   # "_generator" will be added to the rust_bindgen_generator target.
+   _rust_bindgen_generator_name = target_name + "_generator"
+   _wrap_static_fns = false
+@@ -135,4 +142,5 @@
+     no_allocator_crate = true
+     no_chromium_prelude = true
+   }
++  }
+ }
+--- a/build/rust/rust_bindgen_generator.gni
++++ b/build/rust/rust_bindgen_generator.gni
+@@ -7,7 +7,7 @@
+ import("//build/config/sysroot.gni")
+ import("//build/rust/rust_static_library.gni")
+ 
+-if (is_win) {
++if (is_win && !is_mingw && !is_robolectric) {
+   import("//build/toolchain/win/win_toolchain_data.gni")
+ }
+ 
+--- a/build/rust/rust_executable.gni
++++ b/build/rust/rust_executable.gni
+@@ -1,3 +1,4 @@
++import("//build/config/rust.gni")
+ # Copyright 2021 The Chromium Authors
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+@@ -52,6 +53,13 @@
+ # This template is intended to serve the same purpose as 'rustc_library'
+ # in Fuchsia.
+ template("rust_executable") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   rust_target(target_name) {
+     forward_variables_from(invoker,
+                            "*",
+@@ -69,6 +77,7 @@
+       crate_name = target_name
+     }
+   }
++  }
+ }
+ 
+ set_defaults("rust_executable") {
+--- a/build/rust/rust_macro.gni
++++ b/build/rust/rust_macro.gni
+@@ -9,6 +9,13 @@
+ # dynamic library that is loaded during compilation and used to generate Rust
+ # code for compilation.
+ template("rust_macro") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   rust_target(target_name) {
+     forward_variables_from(invoker,
+                            "*",
+@@ -20,6 +27,7 @@
+     # Macros are loaded by rustc and shouldn't use chrome's allocation routines.
+     no_allocator_crate = true
+   }
++  }
+ }
+ 
+ set_defaults("rust_macro") {
+--- a/build/rust/rust_static_library.gni
++++ b/build/rust/rust_static_library.gni
+@@ -1,3 +1,4 @@
++import("//build/config/rust.gni")
+ # Copyright 2021 The Chromium Authors
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+@@ -146,6 +147,13 @@
+ # This template is intended to serve the same purpose as 'rustc_library'
+ # in Fuchsia.
+ template("rust_static_library") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   _target_name = target_name
+ 
+   _configs = []
+@@ -220,6 +228,7 @@
+     all_dependent_configs = _all_dependent_configs
+     target_type = "rust_library"
+   }
++  }
+ }
+ 
+ set_defaults("rust_static_library") {
+--- a/build/rust/rust_unit_test.gni
++++ b/build/rust/rust_unit_test.gni
+@@ -41,6 +41,13 @@
+ # import loop).
+ 
+ template("rust_unit_test") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   assert(can_build_rust_unit_tests)
+   if (defined(invoker.crate_name)) {
+     _crate_name = invoker.crate_name
+@@ -136,6 +143,7 @@
+       }
+     }
+   }
++  }
+ }
+ 
+ set_defaults("rust_unit_test") {
+--- a/build/rust/rust_unit_tests_group.gni
++++ b/build/rust/rust_unit_tests_group.gni
+@@ -1,3 +1,4 @@
++import("//build/config/rust.gni")
+ # Copyright 2021 The Chromium Authors
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+@@ -35,6 +36,13 @@
+ #   }
+ 
+ template("rust_unit_tests_group") {
++  if (!enable_rust) {
++    # Rust is off (MinGW GCC): keep the label so GN resolves dependents.
++    group(target_name) {
++      forward_variables_from(invoker, [ "testonly", "visibility" ])
++      not_needed(invoker, "*")
++    }
++  } else {
+   assert(defined(invoker.deps), "deps must be listed")
+ 
+   # As noted in the top-level comment of //testing/buildbot/gn_isolate_map.pyl
+@@ -90,4 +98,5 @@
+       args += [ "--make-bat" ]
+     }
+   }
++  }
+ }
+--- a/build/shim_headers.gni
++++ b/build/shim_headers.gni
+@@ -5,7 +5,7 @@
+ template("shim_headers") {
+   action_name = "gen_${target_name}"
+   config_name = "${target_name}_config"
+-  shim_headers_path = "${root_gen_dir}/shim_headers/${target_name}"
++  shim_headers_path = "${root_gen_dir}"
+ 
+   config(config_name) {
+     include_dirs = [ shim_headers_path ]
+@@ -28,11 +28,11 @@
+     }
+     args += invoker.headers
+ 
+-    outputs = []
+-    foreach(h, invoker.headers) {
+-      outputs += [ shim_headers_path + "/" +
+-                   rebase_path(invoker.root_path, "//") + "/" + h ]
+-    }
++    output_pattern = "$target_gen_dir/" + invoker.root_path + "/{{source_file_part}}"
++    outputs = process_file_template(invoker.headers,output_pattern)
++
++    input_pattern = "{{source_dir}}/" + invoker.root_path + "/{{source_file_part}}"
++    inputs = process_file_template(invoker.headers, input_pattern)
+   }
+ 
+   group(target_name) {
+--- a/build/toolchain/gcc_link_wrapper.py
++++ b/build/toolchain/gcc_link_wrapper.py
+@@ -12,6 +12,7 @@
+ 
+ import argparse
+ import os
++import re
+ import subprocess
+ import sys
+ 
+@@ -53,6 +54,9 @@
+   parser.add_argument('command', nargs='+',
+                       help='Linking command')
+   args = parser.parse_args()
++  if sys.platform == 'win32':
++    # MinGW: BUILD files shared with MSVC name libs as foo.lib.
++    args.command = [re.sub(r'^-l(.+)\.lib$', r'-l\1', a) for a in args.command]
+ 
+   # Work-around for gold being slow-by-default. http://crbug.com/632230
+   fast_env = dict(os.environ)
+--- a/build/toolchain/gcc_solink_wrapper.py
++++ b/build/toolchain/gcc_solink_wrapper.py
+@@ -24,6 +24,9 @@
+   # TODO(crbug.com/40797404): Come up with a way to get this info without having
+   # to bundle readelf in the toolchain package.
+   toc = ''
++  # MinGW's readelf doesn't work on PE files
++  if sys.platform == 'win32' and 'MINGW' in sys.version:
++    return 0, toc
+   readelf = subprocess.Popen(wrapper_utils.CommandToRun(
+       [args.readelf, '-d', args.sofile]),
+                              stdout=subprocess.PIPE,
+@@ -38,6 +41,9 @@
+ def CollectDynSym(args):
+   """Replaces: nm --format=posix -g -D -p $sofile | cut -f1-2 -d' '"""
+   toc = ''
++  # MinGW's nm doesn't work on PE/COFF files
++  if sys.platform == 'win32' and 'MINGW' in sys.version:
++    return 0, toc
+   nm = subprocess.Popen(wrapper_utils.CommandToRun(
+       [args.nm, '--format=posix', '-g', '-D', '-p', args.sofile]),
+                         stdout=subprocess.PIPE,
+@@ -103,6 +109,9 @@
+                       help='The strip binary to run',
+                       metavar='PATH')
+   parser.add_argument('--dwp', help='The dwp binary to run', metavar='PATH')
++  parser.add_argument('--objcopy',
++                      help='The objcopy binary to run',
++                      metavar='PATH')
+   parser.add_argument('--sofile',
+                       required=True,
+                       help='Shared object file produced by linking command',
+@@ -194,9 +203,19 @@
+ 
+     # Finally, strip the linked shared object file (if desired).
+     if args.strip:
++      if args.objcopy:
++        result = subprocess.call(wrapper_utils.CommandToRun(
++            [args.objcopy, '--only-keep-debug', args.sofile, args.output + '.debug']))
++        if result != 0:
++          return result
+       result = subprocess.call(
+           wrapper_utils.CommandToRun(
+               [args.strip, '-o', args.output, args.sofile]))
++    if result != 0:
++      return result
++    if args.objcopy:
++      result = subprocess.call(wrapper_utils.CommandToRun(
++          [args.objcopy, '--add-gnu-debuglink', args.output + '.debug',args.output]))
+ 
+   if dwp_proc:
+     dwp_result = dwp_proc.wait()
+--- a/build/toolchain/gcc_toolchain.gni
++++ b/build/toolchain/gcc_toolchain.gni
+@@ -57,6 +57,7 @@
+ #  - cc
+ #  - cxx
+ #  - ld
++#  - rc (mingw only)
+ #
+ # Optional parameters that control the tools:
+ #
+@@ -167,6 +168,12 @@
+       toolchain_uses_reclient = use_reclient
+     }
+ 
++    if (defined(toolchain_args.is_mingw)) {
++      toolchain_is_mingw = toolchain_args.is_mingw
++    } else {
++      toolchain_is_mingw = is_mingw
++    }
++
+     if (defined(toolchain_args.cc_wrapper)) {
+       toolchain_cc_wrapper = toolchain_args.cc_wrapper
+     } else {
+@@ -264,6 +271,11 @@
+     } else {
+       nm = "nm"
+     }
++    if (defined(invoker.rc)) {
++      rc = invoker.rc
++    } else {
++      rc = "windres"
++    }
+     if (defined(invoker.dwp)) {
+       dwp_switch = " --dwp=\"${invoker.dwp}\""
+     } else {
+@@ -285,7 +297,11 @@
+     if (defined(invoker.executable_extension)) {
+       default_executable_extension = invoker.executable_extension
+     } else {
+-      default_executable_extension = ""
++      if (toolchain_is_mingw) {
++        default_executable_extension = ".exe"
++      } else {
++        default_executable_extension = ""
++      }
+     }
+ 
+     # Bring these into our scope for string interpolation with default values.
+@@ -364,6 +380,14 @@
+       outputs = [ "$object_subdir/{{source_name_part}}.pcm" ]
+     }
+ 
++    tool("rc") {
++      depfile = "{{output}}.d"
++      command = "$rc -i {{source}} -o {{output}} {{include_dirs}} -O coff"
++      depsformat = "gcc"
++      description = "RC {{output}}"
++      outputs = [ "$object_subdir/{{source_name_part}}.rc.o" ]
++    }
++
+     tool("asm") {
+       # For GCC we can just use the C compiler to compile assembly.
+       depfile = "{{output}}.d"
+@@ -389,7 +413,11 @@
+       if (host_os == "win") {
+         tool_wrapper_path =
+             rebase_path("//build/toolchain/win/tool_wrapper.py", root_build_dir)
++        if (toolchain_is_mingw) {
++          command = "\"$python_path\" $tool_wrapper_path delete-file-and-run {{output}} $ar {{arflags}} -r -c -D {{output}} @\"$rspfile\""
++        } else {
+         command = "cmd /s /c \"\"$python_path\" $tool_wrapper_path delete-file {{output}} && $command\""
++        }
+       } else {
+         command = "rm -f {{output}} && $command"
+       }
+@@ -426,9 +454,12 @@
+       tocfile = sofile + ".TOC"
+ 
+       soname_flag = ""
+-      if (current_os != "aix") {
++      if (current_os != "aix" && current_os != "win") {
+         # -soname flag is not available on aix ld
+         soname_flag = "-Wl,-soname=\"$soname\""
++      } else if (current_os == "win") {
++        # Have MinGW linker generate an import library
++        soname_flag = "-Wl,--out-implib=lib\"$soname\".a"
+       }
+       link_command = "$ld -shared $soname_flag {{ldflags}}${extra_ldflags} -o \"$unstripped_sofile\" @\"$rspfile\" {{rlibs}}"
+ 
+@@ -464,6 +495,8 @@
+ 
+       if (target_cpu == "mipsel" && is_component_build && is_android) {
+         rspfile_content = "-Wl,--start-group -Wl,--whole-archive {{inputs}} {{solibs}} -Wl,--no-whole-archive {{libs}} -Wl,--end-group"
++      } else if (current_os == "win") {
++        rspfile_content = "-Wl,--whole-archive {{inputs}} {{solibs}} -Wl,--no-whole-archive -Wl,--start-group {{libs}} -Wl,--end-group"
+       } else if (current_os == "aix") {
+         # --whole-archive, --no-whole-archive flags are not available on the aix
+         # ld.
+@@ -481,7 +514,11 @@
+ 
+       default_output_dir = "{{root_out_dir}}${default_shlib_subdir}"
+ 
+-      output_prefix = "lib"
++      if (toolchain_is_mingw) {
++        output_prefix = ""
++      } else {
++        output_prefix = "lib"
++      }
+ 
+       # Since the above commands only updates the .TOC file when it changes, ask
+       # Ninja to check if the timestamp actually changed to know if downstream
+--- a/build/toolchain/win/BUILD.gn
++++ b/build/toolchain/win/BUILD.gn
+@@ -6,6 +6,7 @@
+ import("//build/toolchain/win/toolchain.gni")
+ 
+ assert(is_win, "Should only be running on Windows")
++assert((is_msvc && !is_qtwebengine) || is_mingw)
+ 
+ # Setup the Visual Studio state.
+ #
+@@ -15,7 +16,7 @@
+ 
+ # Copy the VS runtime DLL for the default toolchain to the root build directory
+ # so things will run.
+-if (current_toolchain == default_toolchain) {
++if (is_msvc && current_toolchain == default_toolchain) {
+   if (is_debug) {
+     configuration_name = "Debug"
+   } else {
+@@ -30,7 +31,7 @@
+               ])
+ }
+ 
+-if (target_cpu == "x86" || target_cpu == "x64") {
++if (is_msvc && (target_cpu == "x86" || target_cpu == "x64")) {
+   win_toolchains("x86") {
+     toolchain_arch = "x86"
+   }
+@@ -39,7 +40,7 @@
+   }
+ }
+ 
+-if (target_cpu == "arm64") {
++if (is_msvc && target_cpu == "arm64") {
+   win_toolchains("arm64") {
+     toolchain_arch = "arm64"
+   }
+@@ -80,3 +81,17 @@
+     }
+   }
+ }
++
++if (is_mingw) {
++  mingw_toolchain("x86") {
++    toolchain_arch = "x86"
++  }
++
++  mingw_toolchain("x64") {
++    toolchain_arch = "x64"
++  }
++
++  mingw_toolchain("arm64") {
++    toolchain_arch = "arm64"
++  }
++}
+--- a/build/toolchain/win/midl.gni
++++ b/build/toolchain/win/midl.gni
+@@ -4,8 +4,9 @@
+ 
+ assert(is_win)
+ 
+-import("//build/config/win/visual_studio_version.gni")
+-
++if(!is_mingw) {
++  import("//build/config/win/visual_studio_version.gni")
++}
+ # This template defines a rule to invoke the MS IDL compiler. The generated
+ # source code will be compiled and linked into targets that depend on this.
+ #
+--- a/build/toolchain/win/midl.py
++++ b/build/toolchain/win/midl.py
+@@ -420,6 +420,12 @@
+     # IDL file.
+     generate_idl_from_template(idl_template, dynamic_guids_bytes, idl)
+ 
++  # Unless you have an exact copy of the Google machine were the
++  # files were generated, we have to stop here as well.
++  # FIXME: Just use the generated files instead of the prebuilt ones,
++  # and do no pointless diff comparison.
++  return 0
++
+   # On Windows, run midl.exe on the input and check that its outputs are
+   # identical to the checked-in outputs (after replacing guids if
+   # |dynamic_guids| is specified).
+--- a/build/toolchain/win/tool_wrapper.py
++++ b/build/toolchain/win/tool_wrapper.py
+@@ -86,6 +86,11 @@
+     if os.path.exists(path):
+       os.unlink(path)
+ 
++  def ExecDeleteFileAndRun(self, path, *args):
++    """Delete a file before running another tool."""
++    self.ExecDeleteFile(path)
++    return subprocess.call(args, shell=False)
++
+   def ExecRecursiveMirror(self, source, dest):
+     """Emulation of rm -rf out && cp -af in out."""
+     if os.path.exists(dest):
+--- a/build/toolchain/win/toolchain.gni
++++ b/build/toolchain/win/toolchain.gni
+@@ -10,7 +10,12 @@
+ import("//build/toolchain/cc_wrapper.gni")
+ import("//build/toolchain/rbe.gni")
+ import("//build/toolchain/toolchain.gni")
+-import("//build/toolchain/win/win_toolchain_data.gni")
++
++if (is_mingw) {
++  import("//build/toolchain/gcc_toolchain.gni")
++} else {
++  import("//build/toolchain/win/win_toolchain_data.gni")
++}
+ 
+ assert(is_win, "Should only be running on Windows")
+ 
+@@ -875,3 +880,28 @@
+     }
+   }
+ }
++
++if (is_mingw) {
++  template("mingw_toolchain") {
++    gcc_toolchain("mingw_" + target_name) {
++      forward_variables_from(invoker, "*")
++      if (is_clang) {
++        cc = "clang"
++        cxx = "clang++"
++      } else {
++        cc = "gcc"
++        cxx = "g++"
++      }
++      ld = cxx
++      nm = "nm"
++      ar = "ar"
++      rc = "windres"
++      strip = "strip"
++      enable_linker_map = false
++      toolchain_args = {
++        current_os = "win"
++        current_cpu = toolchain_arch
++      }
++    }
++  }
++}
+--- a/build/util/LASTCHANGE
++++ b/build/util/LASTCHANGE
+@@ -1,2 +1 @@
+-LASTCHANGE=17230b545fd18b35aad49122e5af97a463bc7a9c-refs/branch-heads/7339@{#2364}
+-LASTCHANGE_YEAR=2025
++LASTCHANGE=51dd6cfc5c0bb8a297725ae9270ca43fb0fcc8e2-refs/tags/140.0.7339.249
+--- a/build/util/LASTCHANGE.committime
++++ b/build/util/LASTCHANGE.committime
+@@ -1 +1 @@
+-1758568889
+\ Kein Zeilenumbruch am Dateiende.
++1760390757
+\ Kein Zeilenumbruch am Dateiende.
+--- a/build/util/chromium_base_mojom_salt
++++ b/build/util/chromium_base_mojom_salt
+@@ -0,0 +1,4 @@
++MAJOR=140
++MINOR=0
++BUILD=7339
++PATCH=225
+--- a/build/util/lastchange.py
++++ b/build/util/lastchange.py
+@@ -236,6 +236,8 @@
+   Returns:
+     The output of "git rev-parse --show-toplevel" as a string
+   """
++  if sys.platform == 'win32' and 'MINGW' in sys.version:
++    return subprocess.check_output(["cygpath", "-w", directory]).strip(b"\n").decode()
+   return _RunGitCommand(source_dir, ['rev-parse', '--show-toplevel'])
+ 
+ 
+--- a/build/win/BUILD.gn
++++ b/build/win/BUILD.gn
+@@ -16,7 +16,7 @@
+   ]
+ }
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   assert(host_os != "mac" || target_cpu != "x86",
+          "Windows cross-builds from Mac must be 64-bit.")
+ 
+@@ -78,4 +78,8 @@
+       }
+     }
+   }
++} else {
++  group("runtime_libs") {
++    data = []
++  }
+ }
+--- a/build/win/message_compiler.py
++++ b/build/win/message_compiler.py
+@@ -50,6 +50,12 @@
+   if sys.platform != 'win32':
+     return
+ 
++  # Unless you have an exact copy of the Google machine were the
++  # files were generated, we have to stop here as well.
++  # FIXME: Just use the generated files instead of the prebuilt ones,
++  # and do no pointless diff comparison.
++  return
++
+   # On Windows, run mc.exe on the input and check that its outputs are
+   # identical to the checked-in outputs.
+ 

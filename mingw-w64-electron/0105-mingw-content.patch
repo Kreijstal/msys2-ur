@@ -1,0 +1,2660 @@
+--- a/content/app/content_main.cc
++++ b/content/app/content_main.cc
+@@ -59,7 +59,9 @@
+ #include "base/win/process_startup_helper.h"
+ #include "base/win/win_util.h"
+ #include "base/win/windows_version.h"
++#if defined(COMPILER_MSVC)
+ #include "ui/base/win/atl_module.h"
++#endif
+ #include "ui/gfx/switches.h"
+ #endif
+ 
+@@ -241,7 +243,9 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+     base::win::RegisterInvalidParamHandler();
++#if defined(COMPILER_MSVC)
+     ui::win::CreateATLModuleIfNeeded();
++#endif
+ #endif  // BUILDFLAG(IS_WIN)
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -3093,6 +3093,25 @@
+       "speech/tts_win_utils.cc",
+       "speech/tts_win_utils.h",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "renderer_host/legacy_render_widget_host_win.cc",
++        "installedapp/fetch_related_win_apps_task.cc",
++        "installedapp/fetch_related_win_apps_task.h",
++        "installedapp/native_win_app_fetcher.h",
++        "installedapp/native_win_app_fetcher_impl.cc",
++        "installedapp/native_win_app_fetcher_impl.h",
++        "renderer_host/direct_manipulation_event_handler_win.cc",
++        "renderer_host/direct_manipulation_event_handler_win.h",
++        "renderer_host/direct_manipulation_helper_win.cc",
++        "renderer_host/direct_manipulation_helper_win.h",
++        "renderer_host/input/stylus_handwriting_callback_sink_win.cc",
++        "renderer_host/input/stylus_handwriting_callback_sink_win.h",
++        "renderer_host/input/stylus_handwriting_controller_win.cc",
++        "renderer_host/input/stylus_handwriting_controller_win.h",
++        "speech/tts_win.cc",
++      ]
++    }
+     deps += [
+       "//components/app_launch_prefetch",
+       "//content/utility:delegate_data",
+@@ -3101,17 +3120,35 @@
+       "//third_party/isimpledom",
+       "//third_party/wtl",
+     ]
+-    libs += [
+-      "comctl32.lib",
+-      "dinput8.lib",
+-      "dwmapi.lib",
+-      "dxguid.lib",
+-      "imm32.lib",
+-      "oleacc.lib",
+-      "portabledeviceguids.lib",
+-      "uiautomationcore.lib",
+-      "wtsapi32.lib",
+-    ]
++    if (is_msvc) {
++      libs += [
++        "comctl32.lib",
++        "dinput8.lib",
++        "dwmapi.lib",
++        "dxguid.lib",
++        "imm32.lib",
++        "oleacc.lib",
++        "portabledeviceguids.lib",
++        "uiautomationcore.lib",
++        "wtsapi32.lib",
++      ]
++    } else {
++      libs += [
++        "comctl32",
++        "dinput8",
++        "dwmapi",
++        "dxguid",
++        "imm32",
++        "oleacc",
++        "portabledeviceguids",
++        "uiautomationcore",
++        "wtsapi32",
++      ]
++    }
++
++    if (is_qtwebengine) {
++       sources -= [ "accessibility/browser_accessibility_state_impl_win.cc" ]
++    }
+   }
+ 
+   if (is_win || is_mac) {
+--- a/content/browser/accessibility/browser_accessibility_state_impl_win.cc
++++ b/content/browser/accessibility/browser_accessibility_state_impl_win.cc
+@@ -16,6 +16,7 @@
+ #include "base/debug/crash_logging.h"
+ #include "base/feature_list.h"
+ #include "base/files/file_path.h"
++#include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+@@ -26,7 +27,6 @@
+ #include "content/public/browser/scoped_accessibility_mode.h"
+ #include "ui/accessibility/accessibility_features.h"
+ #include "ui/accessibility/platform/ax_platform.h"
+-#include "ui/accessibility/platform/ax_platform_node_win.h"
+ #include "ui/gfx/animation/animation.h"
+ #include "ui/gfx/win/singleton_hwnd_observer.h"
+ 
+--- a/content/browser/browser_context.cc
++++ b/content/browser/browser_context.cc
+@@ -30,6 +30,7 @@
+ #include "build/build_config.h"
+ #include "components/download/public/common/in_progress_download_manager.h"
+ #include "components/services/storage/privileged/mojom/indexed_db_control.mojom.h"
++#include "content/public/browser/webid/identity_request_dialog_controller.h"
+ #include "content/browser/blob_storage/chrome_blob_storage_context.h"
+ #include "content/browser/browser_context_impl.h"
+ #include "content/browser/browsing_data/browsing_data_remover_impl.h"
+--- a/content/browser/browser_context_impl.cc
++++ b/content/browser/browser_context_impl.cc
+@@ -16,6 +16,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "components/content_settings/core/common/features.h"
++#include "content/public/browser/webid/identity_request_dialog_controller.h"
+ #include "content/browser/background_sync/background_sync_scheduler.h"
+ #include "content/browser/browsing_data/browsing_data_remover_impl.h"
+ #include "content/browser/btm/btm_service_impl.h"
+--- a/content/browser/browser_main_loop.cc
++++ b/content/browser/browser_main_loop.cc
+@@ -1220,7 +1220,7 @@
+ // On windows, the monitor needs to be destroyed on the same thread
+ // as they were created. On Linux, the monitor will be deleted when IO thread
+ // goes away.
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   system_message_window_.reset();
+ #endif
+ 
+@@ -1393,7 +1393,7 @@
+ #endif
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   if (!base::FeatureList::IsEnabled(
+           video_capture::features::kWinCameraMonitoringInVideoCaptureService)) {
+     system_message_window_ = std::make_unique<media::SystemMessageWindowWin>();
+--- a/content/browser/devtools/devtools_http_handler.cc
++++ b/content/browser/devtools/devtools_http_handler.cc
+@@ -58,7 +58,7 @@
+ #include "net/server/http_server_response_info.h"
+ #include "net/socket/server_socket.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+-#include "v8/include/v8-version-string.h"
++#include "v8-version-string.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/build_info.h"
+--- a/content/browser/devtools/devtools_pipe_handler.cc
++++ b/content/browser/devtools/devtools_pipe_handler.cc
+@@ -96,7 +96,7 @@
+   base::AtomicFlag shutting_down_;
+ };
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ // Temporary CRT parameter validation error handler override that allows
+ //  _get_osfhandle() to return INVALID_HANDLE_VALUE instead of crashing.
+ class ScopedInvalidParameterHandlerOverride {
+@@ -128,7 +128,7 @@
+   const _invalid_parameter_handler prev_invalid_parameter_handler_;
+ };
+ 
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ }  // namespace
+ 
+@@ -140,7 +140,9 @@
+         devtools_handler_(std::move(devtools_handler)),
+         read_fd_(read_fd) {
+ #if BUILDFLAG(IS_WIN)
++#if defined(COMPILER_MSVC)
+     ScopedInvalidParameterHandlerOverride invalid_parameter_handler_override;
++#endif
+     read_handle_ = reinterpret_cast<HANDLE>(_get_osfhandle(read_fd));
+ #endif
+   }
+@@ -157,7 +159,9 @@
+ #if BUILDFLAG(IS_WIN)
+     // Cancel pending synchronous read.
+     CancelIoEx(read_handle_, nullptr);
++#if defined(COMPILER_MSVC)
+     ScopedInvalidParameterHandlerOverride invalid_parameter_handler_override;
++#endif
+     _close(read_fd_);
+     read_handle_ = INVALID_HANDLE_VALUE;
+ #else
+@@ -225,7 +229,9 @@
+   explicit PipeWriterBase(int write_fd)
+       : PipeIOBase("DevToolsPipeHandlerWriteThread"), write_fd_(write_fd) {
+ #if BUILDFLAG(IS_WIN)
++#if defined(COMPILER_MSVC)
+     ScopedInvalidParameterHandlerOverride invalid_parameter_handler_override;
++#endif
+     write_handle_ = reinterpret_cast<HANDLE>(_get_osfhandle(write_fd));
+ #endif
+   }
+@@ -241,7 +247,9 @@
+  protected:
+   void ClosePipe() override {
+ #if BUILDFLAG(IS_WIN)
++#if defined(COMPILER_MSVC)
+     ScopedInvalidParameterHandlerOverride invalid_parameter_handler_override;
++#endif
+     _close(write_fd_);
+     write_handle_ = INVALID_HANDLE_VALUE;
+ #else
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -43,7 +43,7 @@
+ #include "net/base/filename_util.h"
+ #include "third_party/blink/public/common/permissions/permission_utils.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-version-string.h"
++#include "v8-version-string.h"
+ 
+ using blink::PermissionType;
+ 
+--- a/content/browser/in_memory_federated_permission_context.cc
++++ b/content/browser/in_memory_federated_permission_context.cc
+@@ -10,6 +10,7 @@
+ #include "base/containers/contains.h"
+ #include "base/feature_list.h"
+ #include "base/functional/callback_helpers.h"
++#include "content/public/browser/webid/identity_request_dialog_controller.h"
+ #include "content/browser/webid/flags.h"
+ #include "content/public/browser/webid/constants.h"
+ #include "content/public/common/content_features.h"
+--- a/content/browser/indexed_db/indexed_db_data_format_version.cc
++++ b/content/browser/indexed_db/indexed_db_data_format_version.cc
+@@ -5,7 +5,7 @@
+ #include "content/browser/indexed_db/indexed_db_data_format_version.h"
+ 
+ #include "third_party/blink/public/web/web_serialized_script_value_version.h"
+-#include "v8/include/v8-value-serializer-version.h"
++#include "v8-value-serializer-version.h"
+ 
+ namespace content::indexed_db {
+ 
+--- a/content/browser/installedapp/installed_app_provider_impl.cc
++++ b/content/browser/installedapp/installed_app_provider_impl.cc
+@@ -26,32 +26,32 @@
+ #include "mojo/public/cpp/bindings/clone_traits.h"
+ #include "third_party/blink/public/mojom/installedapp/related_application.mojom.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "content/browser/installedapp/fetch_related_win_apps_task.h"
+ #include "content/browser/installedapp/native_win_app_fetcher.h"
+ #include "content/browser/installedapp/native_win_app_fetcher_impl.h"
+-#endif
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ namespace content {
+ 
+ namespace {
+ constexpr int kMaxNumberOfQueriedApps = 10;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ std::unique_ptr<NativeWinAppFetcher> CreateNativeWinAppFetcher() {
+   return std::make_unique<NativeWinAppFetcherImpl>();
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ }
+ 
+ InstalledAppProviderImpl::InstalledAppProviderImpl(
+     RenderFrameHost& render_frame_host,
+     mojo::PendingReceiver<blink::mojom::InstalledAppProvider> pending_receiver)
+     : DocumentService(render_frame_host, std::move(pending_receiver)) {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   native_win_app_fetcher_factory_ =
+       base::BindRepeating(&CreateNativeWinAppFetcher);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ }
+ 
+ InstalledAppProviderImpl::~InstalledAppProviderImpl() = default;
+@@ -91,13 +91,13 @@
+ 
+   base::ConcurrentCallbacks<FetchRelatedAppsTaskResult> concurrent;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   if (base::FeatureList::IsEnabled(features::kFilterInstalledAppsWinMatching)) {
+     StartTask(std::make_unique<FetchRelatedWinAppsTask>(
+                   native_win_app_fetcher_factory_.Run()),
+               related_apps, concurrent.CreateCallback());
+   }
+-#endif
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   if (base::FeatureList::IsEnabled(
+@@ -158,14 +158,14 @@
+   return std::move(callback).Run(mojo::Clone(matched_apps));
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void InstalledAppProviderImpl::SetNativeWinAppFetcherFactoryForTesting(
+     base::RepeatingCallback<std::unique_ptr<NativeWinAppFetcher>()> factory) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   CHECK_IS_TEST();
+   native_win_app_fetcher_factory_ = std::move(factory);
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ // static
+ void InstalledAppProviderImpl::Create(
+--- a/content/browser/media/capture/desktop_capture_device.cc
++++ b/content/browser/media/capture/desktop_capture_device.cc
+@@ -886,7 +886,7 @@
+   std::unique_ptr<webrtc::DesktopCapturer> capturer;
+   std::unique_ptr<media::VideoCaptureDevice> result;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   options.set_allow_cropping_window_capturer(true);
+ 
+   // We prefer to allow the WGC and DXGI capturers to embed the cursor when
+--- a/content/browser/media/key_system_support_win.cc
++++ b/content/browser/media/key_system_support_win.cc
+@@ -67,6 +67,7 @@
+     media::CdmCapabilityCB cdm_capability_cb) {
+   DVLOG(3) << __func__ << ": key_system=" << key_system
+            << ", is_hw_secure=" << is_hw_secure;
++#if defined(COMPILER_MSVC)
+   if (!media::MediaFoundationCdm::IsAvailable()) {
+     DVLOG(1) << "MediaFoundationCdm not available!";
+     std::move(cdm_capability_cb)
+@@ -89,6 +90,13 @@
+                   media::CdmCapabilityQueryStatus::kDisconnectionError),
+               base::unexpected(
+                   media::CdmCapabilityQueryStatus::kDisconnectionError))));
++#else
++  DVLOG(1) << "MediaFoundationCdm not available!";
++  std::move(cdm_capability_cb)
++      .Run(base::unexpected(
++          media::CdmCapabilityQueryStatus::kMediaFoundationCdmNotSupported));
++  return;
++#endif
+ }
+ 
+ }  // namespace content
+--- a/content/browser/renderer_host/dwrite_font_proxy_impl_win.cc
++++ b/content/browser/renderer_host/dwrite_font_proxy_impl_win.cc
+@@ -38,7 +38,9 @@
+ #include "third_party/blink/public/common/font_unique_name_lookup/font_unique_name_table.pb.h"
+ #include "third_party/blink/public/common/font_unique_name_lookup/icu_fold_case_util.h"
+ #include "ui/gfx/win/direct_write.h"
++#if defined(COMPILER_MSVC)
+ #include "ui/gfx/win/text_analysis_source.h"
++#endif
+ 
+ namespace mswr = Microsoft::WRL;
+ 
+@@ -111,6 +113,7 @@
+   return true;
+ }
+ 
++#if defined(COMPILER_MSVC)
+ HRESULT GetLocalFontCollection(mswr::ComPtr<IDWriteFactory3>& factory,
+                                IDWriteFontCollection** collection) {
+   if (!g_sideloaded_fonts) {
+@@ -177,6 +180,7 @@
+   hr = collection1->QueryInterface(collection);
+   return hr;
+ }
++#endif
+ 
+ }  // namespace
+ 
+@@ -367,6 +371,7 @@
+     }
+   }
+ 
++#if defined(COMPILER_MSVC)
+   mswr::ComPtr<IDWriteFont> mapped_font;
+ 
+   mswr::ComPtr<IDWriteNumberSubstitution> number_substitution;
+@@ -448,6 +453,7 @@
+   // Could not find a matching family
+   DCHECK_EQ(result->family_index, UINT32_MAX);
+   DCHECK_GT(result->mapped_length, 0u);
++#endif
+ }
+ 
+ void DWriteFontProxyImpl::MatchUniqueFont(
+@@ -572,7 +578,11 @@
+ 
+   // Normally identical to factory_->GetSystemFontCollection() unless a
+   // sideloaded font has been added using SideLoadFontForTesting().
++#if defined(COMPILER_MSVC)
+   HRESULT hr = GetLocalFontCollection(factory3_, &collection_);
++#else
++  HRESULT hr = factory_->GetSystemFontCollection(&collection_);
++#endif
+   DCHECK(SUCCEEDED(hr));
+ 
+   if (!collection_) {
+--- a/content/browser/renderer_host/input/stylus_handwriting_controller_win.h
++++ b/content/browser/renderer_host/input/stylus_handwriting_controller_win.h
+@@ -5,7 +5,9 @@
+ #ifndef CONTENT_BROWSER_RENDERER_HOST_INPUT_STYLUS_HANDWRITING_CONTROLLER_WIN_H_
+ #define CONTENT_BROWSER_RENDERER_HOST_INPUT_STYLUS_HANDWRITING_CONTROLLER_WIN_H_
+ 
++#if defined(COMPILER_MSVC)
+ #include <ShellHandwriting.h>
++#endif
+ #include <msctf.h>
+ #include <winerror.h>
+ #include <wrl/client.h>
+--- a/content/browser/renderer_host/legacy_render_widget_host_win.h
++++ b/content/browser/renderer_host/legacy_render_widget_host_win.h
+@@ -5,6 +5,31 @@
+ #ifndef CONTENT_BROWSER_RENDERER_HOST_LEGACY_RENDER_WIDGET_HOST_WIN_H_
+ #define CONTENT_BROWSER_RENDERER_HOST_LEGACY_RENDER_WIDGET_HOST_WIN_H_
+ 
++#if defined(__MINGW32__)
++// No ATL: no legacy child HWND. Create() fails, which callers handle.
++#include <oleacc.h>
++#include <windows.h>
++
++#include "ui/gfx/geometry/rect.h"
++
++namespace content {
++class RenderWidgetHostViewAura;
++class LegacyRenderWidgetHostHWND {
++ public:
++  static LegacyRenderWidgetHostHWND* Create(HWND, RenderWidgetHostViewAura*) {
++    return nullptr;
++  }
++  void Destroy() {}
++  HWND hwnd() { return nullptr; }
++  void UpdateParent(HWND) {}
++  IAccessible* window_accessible() { return nullptr; }
++  void Show() {}
++  void Hide() {}
++  void SetBounds(const gfx::Rect&) {}
++};
++}  // namespace content
++#else
++
+ // clang-format off
+ // This needs to be included before ATL headers.
+ #include "base/win/atl.h"
+@@ -220,4 +245,6 @@
+ 
+ }  // namespace content
+ 
++#endif  // defined(__MINGW32__)
++
+ #endif  // CONTENT_BROWSER_RENDERER_HOST_LEGACY_RENDER_WIDGET_HOST_WIN_H_
+--- a/content/browser/renderer_host/media/media_stream_manager.cc
++++ b/content/browser/renderer_host/media/media_stream_manager.cc
+@@ -1612,6 +1612,7 @@
+ 
+   DCHECK(audio_system_);
+ 
++#if !BUILDFLAG(IS_MINGW)
+   if (!video_capture_provider) {
+     scoped_refptr<base::SingleThreadTaskRunner> device_task_runner;
+ 
+@@ -1654,6 +1655,7 @@
+             std::move(device_task_runner)));
+   }
+   InitializeMaybeAsync(std::move(video_capture_provider));
++#endif
+ 
+   audio_service_listener_ = std::make_unique<AudioServiceListener>();
+ 
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -109,14 +109,20 @@
+ #if BUILDFLAG(IS_WIN)
+ #include "base/time/time.h"
+ #include "components/stylus_handwriting/win/features.h"
++#if !defined(__MINGW32__)
+ #include "content/browser/renderer_host/input/stylus_handwriting_controller_win.h"
++#endif
+ #include "content/browser/renderer_host/legacy_render_widget_host_win.h"
++#if !defined(__MINGW32__)
+ #include "ui/accessibility/platform/ax_fragment_root_win.h"
+ #include "ui/accessibility/platform/browser_accessibility_manager_win.h"
+ #include "ui/accessibility/platform/browser_accessibility_win.h"
++#endif
+ #include "ui/base/ime/virtual_keyboard_controller.h"
+ #include "ui/base/ime/virtual_keyboard_controller_observer.h"
++#if !defined(__MINGW32__)
+ #include "ui/base/ime/win/tsf_input_scope.h"
++#endif
+ #include "ui/base/win/hidden_window.h"
+ #include "ui/display/win/screen_win.h"
+ #include "ui/gfx/gdi_util.h"
+@@ -150,6 +156,20 @@
+ 
+ namespace content {
+ 
++#if BUILDFLAG(IS_WIN) && defined(__MINGW32__)
++// MinGW has no WRL, so the Windows Shell Handwriting controller is not built.
++class StylusHandwritingControllerWin {
++ public:
++  static void Initialize() {}
++  static bool IsHandwritingAPIAvailable() { return false; }
++  static StylusHandwritingControllerWin* GetInstance() { return nullptr; }
++  template <typename... Args>
++  void OnStartStylusWriting(Args&&...) {}
++  void OnFocusHandled(ui::TextInputClient&) {}
++  void OnFocusFailed(ui::TextInputClient&) {}
++};
++#endif
++
+ namespace {
+ // Guards CHECKing that the UI compositor LSI is only ever invalid when
+ // `RenderWidgetHost` is hidden.
+@@ -338,12 +358,14 @@
+   // We want to set input scope once after the window is created
+   // and before any focus change happens. We want to set it only
+   // once for each hwnd.
++#if !defined(__MINGW32__)  // TSF sources are not built on MinGW.
+   if (window_->GetHost() && GetInputMethod()) {
+     InputScope input_scope = ShouldDoLearning() ? IS_DEFAULT : IS_PRIVATE;
+     ui::tsf_inputscope::SetInputScope(
+         RenderWidgetHostViewAura::GetHostWindowHWND(), input_scope);
+   }
+ #endif
++#endif
+ }
+ 
+ void RenderWidgetHostViewAura::InitAsPopup(
+@@ -468,7 +490,10 @@
+ #endif
+ 
+ gfx::NativeViewAccessible RenderWidgetHostViewAura::GetNativeViewAccessible() {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(__MINGW32__)
++  // No native accessibility without ATL.
++  return static_cast<gfx::NativeViewAccessible>(NULL);
++#elif BUILDFLAG(IS_WIN)
+   aura::WindowTreeHost* window_host = window_->GetHost();
+   if (!window_host)
+     return static_cast<gfx::NativeViewAccessible>(NULL);
+@@ -2042,6 +2067,7 @@
+     const gfx::Range& range,
+     const std::u16string& active_composition_text,
+     bool is_composition_committed) {
++#if !defined(__MINGW32__)
+   ui::BrowserAccessibilityManager* manager =
+       host()->GetRootBrowserAccessibilityManager();
+   if (manager) {
+@@ -2054,6 +2080,7 @@
+                                       is_composition_committed);
+     }
+   }
++#endif
+ }
+ #endif
+ 
+@@ -2079,9 +2106,11 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ void RenderWidgetHostViewAura::NotifyOnFrameFocusChanged() {
++#if BUILDFLAG(IS_MSVC)
+   if (GetInputMethod()) {
+     GetInputMethod()->OnUrlChanged();
+   }
++#endif
+ }
+ #endif
+ 
+@@ -2451,8 +2480,12 @@
+       event->type() == ui::EventType::kTouchPressed) {
+     // The raw pointer and stroke id will be later used during the stylus
+     // handwriting request in OnStartStylusWriting().
++#if defined(__MINGW32__)
++    last_stylus_handwriting_properties_ = std::nullopt;
++#else
+     last_stylus_handwriting_properties_ =
+         ui::GetStylusHandwritingProperties(*event);
++#endif
+     TRACE_EVENT2(
+         "ime", "RenderWidgetHostViewAura::OnTouchEvent",
+         "handwriting_pointer_id",
+--- a/content/browser/speech/tts_platform_impl.cc
++++ b/content/browser/speech/tts_platform_impl.cc
+@@ -21,7 +21,7 @@
+     return result;
+ #endif
+ 
+-#if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_MINGW)
+   // On Chrome OS, the platform TTS definition is provided by the content
+   // client.
+   //
+--- a/content/browser/tracing/traces_internals/traces_internals_handler.cc
++++ b/content/browser/tracing/traces_internals/traces_internals_handler.cc
+@@ -26,7 +26,7 @@
+ #include "third_party/perfetto/protos/perfetto/config/trace_config.gen.h"
+ #include "third_party/snappy/src/snappy.h"
+ #include "third_party/webrtc_overrides/init_webrtc.h"
+-#include "v8/include/v8-trace-categories.h"
++#include "v8-trace-categories.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "base/functional/bind.h"
+--- a/content/browser/tracing/tracing_controller_impl.cc
++++ b/content/browser/tracing/tracing_controller_impl.cc
+@@ -65,8 +65,8 @@
+ #include "third_party/perfetto/protos/perfetto/trace/extension_descriptor.pbzero.h"
+ #include "third_party/perfetto/protos/perfetto/trace/trace_packet.pbzero.h"
+ #include "third_party/webrtc_overrides/init_webrtc.h"
+-#include "v8/include/v8-trace-categories.h"
+-#include "v8/include/v8-version-string.h"
++#include "v8-trace-categories.h"
++#include "v8-version-string.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "chromeos/ash/components/system/statistics_provider.h"
+--- a/content/child/BUILD.gn
++++ b/content/child/BUILD.gn
+@@ -135,7 +135,17 @@
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    sources += [
++      "child_process_sandbox_support_impl_win.cc",
++      "child_process_sandbox_support_impl_win.h",
++      "font_warmup_win.cc",
++      "font_warmup_win.h",
++    ]
++    libs = [ "dwrite" ]
++  }
++
++  if (is_msvc) {
+     sources += [
+       "child_process_sandbox_support_impl_win.cc",
+       "child_process_sandbox_support_impl_win.h",
+--- a/content/gpu/gpu_main.cc
++++ b/content/gpu/gpu_main.cc
+@@ -243,7 +243,7 @@
+ 
+   base::TimeTicks start_time = base::TimeTicks::Now();
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   base::win::EnableHighDPISupport();
+ 
+   // Prevent Windows from displaying a modal dialog on failures like not being
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -10,6 +10,7 @@
+ import("//services/video_effects/args.gni")
+ import("//third_party/protobuf/proto_library.gni")
+ import("//third_party/webrtc/webrtc.gni")
++import("//ui/base/ui_features.gni")
+ 
+ if (is_android) {
+   import("//build/config/android/rules.gni")
+@@ -688,7 +689,7 @@
+     sources += [ "ax_inspect_factory_fuchsia.cc" ]
+   }
+ 
+-  if (is_win) {
++  if (is_win && has_platform_accessibility_support) {
+     sources += [ "ax_inspect_factory_win.cc" ]
+   }
+ 
+--- a/content/public/browser/tracing_delegate.cc
++++ b/content/public/browser/tracing_delegate.cc
+@@ -10,6 +10,7 @@
+ #include <utility>
+ 
+ #include "base/functional/callback.h"
++#include "components/tracing/common/background_tracing_state_manager.h"
+ #endif  // BUILDFLAG(IS_WIN)
+ 
+ namespace content {
+--- a/content/public/renderer/chrome_object_extensions_utils.cc
++++ b/content/public/renderer/chrome_object_extensions_utils.cc
+@@ -5,8 +5,8 @@
+ #include "content/public/renderer/chrome_object_extensions_utils.h"
+ 
+ #include "gin/converter.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-object.h"
++#include "v8-context.h"
++#include "v8-object.h"
+ 
+ namespace content {
+ 
+--- a/content/public/renderer/chrome_object_extensions_utils.h
++++ b/content/public/renderer/chrome_object_extensions_utils.h
+@@ -6,7 +6,7 @@
+ #define CONTENT_PUBLIC_RENDERER_CHROME_OBJECT_EXTENSIONS_UTILS_H_
+ 
+ #include "content/common/content_export.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-local-handle.h"
+ 
+ #include <string>
+ 
+--- a/content/public/renderer/content_renderer_client.cc
++++ b/content/public/renderer/content_renderer_client.cc
+@@ -20,7 +20,7 @@
+ #include "ui/gfx/icc_profile.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-initialization.h"
++#include "v8-initialization.h"
+ 
+ namespace content {
+ 
+--- a/content/public/renderer/content_renderer_client.h
++++ b/content/public/renderer/content_renderer_client.h
+@@ -36,7 +36,7 @@
+ #include "third_party/blink/public/web/web_navigation_policy.h"
+ #include "third_party/blink/public/web/web_navigation_type.h"
+ #include "ui/base/page_transition_types.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "media/base/speech_recognition_client.h"
+--- a/content/public/renderer/render_frame_observer.h
++++ b/content/public/renderer/render_frame_observer.h
+@@ -32,7 +32,7 @@
+ #include "third_party/blink/public/web/web_performance_metrics_for_reporting.h"
+ #include "ui/accessibility/ax_mode.h"
+ #include "ui/base/page_transition_types.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class GURL;
+ 
+--- a/content/public/renderer/v8_value_converter.h
++++ b/content/public/renderer/v8_value_converter.h
+@@ -10,7 +10,7 @@
+ #include "base/functional/callback.h"
+ #include "content/common/content_export.h"
+ #include "third_party/blink/public/platform/web_v8_value_converter.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace base {
+ class Value;
+--- a/content/renderer/browser_exposed_renderer_interfaces.cc
++++ b/content/renderer/browser_exposed_renderer_interfaces.cc
+@@ -32,8 +32,8 @@
+ #include "mojo/public/cpp/bindings/binder_map.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-statistics.h"
++#include "v8-isolate.h"
++#include "v8-statistics.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/dom_automation_controller.cc
++++ b/content/renderer/dom_automation_controller.cc
+@@ -13,9 +13,9 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/dom_automation_controller.h
++++ b/content/renderer/dom_automation_controller.h
+@@ -11,8 +11,8 @@
+ #include "content/public/renderer/render_frame_observer.h"
+ #include "gin/wrappable.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/persistent.h"
++#include "cppgc/prefinalizer.h"
+ 
+ namespace blink {
+ class WebLocalFrame;
+--- a/content/renderer/gin_browsertest.cc
++++ b/content/renderer/gin_browsertest.cc
+@@ -12,9 +12,9 @@
+ #include "third_party/blink/public/common/switches.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_view.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/gpu_benchmarking_extension.cc
++++ b/content/renderer/gpu_benchmarking_extension.cc
+@@ -72,15 +72,15 @@
+ #include "ui/events/base_event_utils.h"
+ #include "ui/gfx/ca_layer_result.h"
+ #include "ui/gfx/geometry/size_f.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-primitive.h"
++#include "cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
++#include "v8-exception.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
++#include "v8-object.h"
++#include "v8-persistent-handle.h"
++#include "v8-primitive.h"
+ 
+ #if BUILDFLAG(IS_WIN) && !defined(NDEBUG)
+ // XpsObjectModel.h indirectly includes <wincrypt.h> which is
+--- a/content/renderer/java/gin_java_bridge_object.cc
++++ b/content/renderer/java/gin_java_bridge_object.cc
+@@ -12,9 +12,9 @@
+ #include "gin/function_template.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-local-handle.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/java/gin_java_bridge_object.h
++++ b/content/renderer/java/gin_java_bridge_object.h
+@@ -15,7 +15,7 @@
+ #include "gin/object_template_builder.h"
+ #include "gin/wrappable.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+-#include "v8/include/v8-util.h"
++#include "v8-util.h"
+ 
+ namespace blink {
+ class WebLocalFrame;
+--- a/content/renderer/java/gin_java_bridge_value_converter.cc
++++ b/content/renderer/java/gin_java_bridge_value_converter.cc
+@@ -22,7 +22,7 @@
+ #include "content/common/android/gin_java_bridge_value.h"
+ #include "content/renderer/java/gin_java_bridge_object.h"
+ #include "gin/array_buffer.h"
+-#include "v8/include/v8-typed-array.h"
++#include "v8-typed-array.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/java/gin_java_bridge_value_converter_unittest.cc
++++ b/content/renderer/java/gin_java_bridge_value_converter_unittest.cc
+@@ -13,14 +13,14 @@
+ #include "base/strings/stringprintf.h"
+ #include "content/common/android/gin_java_bridge_value.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-microtask-queue.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-script.h"
+-#include "v8/include/v8-template.h"
++#include "v8-array-buffer.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-microtask-queue.h"
++#include "v8-persistent-handle.h"
++#include "v8-primitive.h"
++#include "v8-script.h"
++#include "v8-template.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/java/gin_java_function_invocation_helper.cc
++++ b/content/renderer/java/gin_java_function_invocation_helper.cc
+@@ -13,7 +13,7 @@
+ #include "content/public/renderer/v8_value_converter.h"
+ #include "content/renderer/java/gin_java_bridge_object.h"
+ #include "content/renderer/java/gin_java_bridge_value_converter.h"
+-#include "v8/include/v8-exception.h"
++#include "v8-exception.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/media/media_factory.cc
++++ b/content/renderer/media/media_factory.cc
+@@ -647,7 +647,8 @@
+       RendererType::kCourier, std::move(courier_factory), is_remoting_cb);
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++// MinGW builds neither MediaFoundationCdm nor the MF renderer client.
++#if BUILDFLAG(IS_WIN) && defined(COMPILER_MSVC)
+   // Enable Media Foundation for Clear if it is supported & there are no GPU
+   // workarounds enabled.
+   bool use_mf_for_clear = false;
+@@ -699,7 +700,7 @@
+                                    std::move(renderer_impl_factory));
+     }
+   }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_WIN) && defined(COMPILER_MSVC)
+ 
+ #if BUILDFLAG(IS_CASTOS) || BUILDFLAG(IS_CAST_ANDROID)
+   if (renderer_media_playback_options.is_remoting_renderer_enabled()) {
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -243,9 +243,9 @@
+ #include "url/origin.h"
+ #include "url/url_constants.h"
+ #include "url/url_util.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-microtask-queue.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-microtask-queue.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <cpu-features.h>
+--- a/content/renderer/render_frame_impl.h
++++ b/content/renderer/render_frame_impl.h
+@@ -126,7 +126,7 @@
+ #include "ui/gfx/range/range.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "content/common/gin_java_bridge.mojom.h"
+--- a/content/renderer/render_process_impl.cc
++++ b/content/renderer/render_process_impl.cc
+@@ -47,7 +47,7 @@
+ #include "third_party/blink/public/platform/web_runtime_features.h"
+ #include "third_party/blink/public/web/blink.h"
+ #include "third_party/blink/public/web/web_frame.h"
+-#include "v8/include/v8-initialization.h"
++#include "v8-initialization.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "base/win/win_util.h"
+--- a/content/renderer/render_thread_impl.cc
++++ b/content/renderer/render_thread_impl.cc
+@@ -167,7 +167,7 @@
+ #include "ui/base/ui_base_switches.h"
+ #include "ui/base/ui_base_switches_util.h"
+ #include "ui/display/display_switches.h"
+-#include "v8/include/v8-extension.h"
++#include "v8-extension.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <cpu-features.h>
+--- a/content/renderer/renderer_main_platform_delegate_win.cc
++++ b/content/renderer/renderer_main_platform_delegate_win.cc
+@@ -57,6 +57,7 @@
+     std::unique_ptr<icu::TimeZone> zone(icu::TimeZone::createDefault());
+   }
+ 
++#if defined(COMPILER_MSVC)
+   // Do not initialize DWriteFactory if the feature flag is enabled
+   // since this will conflict with the experimental font manager.
+   // Fallback to only DWrite if running in single process mode, since there can
+@@ -66,10 +67,13 @@
+       command_line.HasSwitch(switches::kSingleProcess)) {
+     InitializeDWriteFontProxy();
+   }
++#endif
+ }
+ 
+ void RendererMainPlatformDelegate::PlatformUninitialize() {
++#if defined(COMPILER_MSVC)
+   UninitializeDWriteFontProxy();
++#endif
+ }
+ 
+ bool RendererMainPlatformDelegate::EnableSandbox() {
+--- a/content/renderer/service_worker/service_worker_context_client.h
++++ b/content/renderer/service_worker/service_worker_context_client.h
+@@ -45,7 +45,7 @@
+ #include "third_party/blink/public/web/modules/service_worker/web_service_worker_context_client.h"
+ #include "third_party/blink/public/web/modules/service_worker/web_service_worker_context_proxy.h"
+ #include "third_party/blink/public/web/web_embedded_worker.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace base {
+ class SequencedTaskRunner;
+--- a/content/renderer/skia_benchmarking_extension.cc
++++ b/content/renderer/skia_benchmarking_extension.cc
+@@ -38,14 +38,14 @@
+ #include "ui/gfx/codec/png_codec.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "cppgc/allocation.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/stats_collection_controller.cc
++++ b/content/renderer/stats_collection_controller.cc
+@@ -16,9 +16,9 @@
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_view.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-context.h"
++#include "v8-cppgc.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/v8_value_converter_impl.cc
++++ b/content/renderer/v8_value_converter_impl.cc
+@@ -21,15 +21,15 @@
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/values.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-date.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-array-buffer.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-date.h"
++#include "v8-exception.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/v8_value_converter_impl_unittest.cc
++++ b/content/renderer/v8_value_converter_impl_unittest.cc
+@@ -18,20 +18,20 @@
+ #include "base/values.h"
+ #include "gin/public/isolate_holder.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-date.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-microtask-queue.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-regexp.h"
+-#include "v8/include/v8-script.h"
+-#include "v8/include/v8-template.h"
+-#include "v8/include/v8-typed-array.h"
++#include "v8-array-buffer.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-date.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-microtask-queue.h"
++#include "v8-object.h"
++#include "v8-persistent-handle.h"
++#include "v8-primitive.h"
++#include "v8-regexp.h"
++#include "v8-script.h"
++#include "v8-template.h"
++#include "v8-typed-array.h"
+ 
+ namespace content {
+ 
+--- a/content/renderer/web_ui_extension.cc
++++ b/content/renderer/web_ui_extension.cc
+@@ -23,10 +23,10 @@
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_view.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
+ 
+ namespace content {
+ 
+--- a/content/services/auction_worklet/auction_v8_devtools_agent.h
++++ b/content/services/auction_worklet/auction_v8_devtools_agent.h
+@@ -19,7 +19,7 @@
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/unique_associated_receiver_set.h"
+ #include "third_party/blink/public/mojom/devtools/devtools_agent.mojom.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_devtools_session.h
++++ b/content/services/auction_worklet/auction_v8_devtools_session.h
+@@ -21,7 +21,7 @@
+ #include "third_party/blink/public/mojom/devtools/devtools_agent.mojom.h"
+ #include "third_party/inspector_protocol/crdtp/dispatch.h"
+ #include "third_party/inspector_protocol/crdtp/frontend_channel.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_helper.cc
++++ b/content/services/auction_worklet/auction_v8_helper.cc
+@@ -46,18 +46,18 @@
+ #include "gin/public/isolate_holder.h"
+ #include "gin/v8_initializer.h"
+ #include "third_party/blink/public/common/features.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-inspector.h"
+-#include "v8/include/v8-json.h"
+-#include "v8/include/v8-message.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-script.h"
+-#include "v8/include/v8-template.h"
+-#include "v8/include/v8-value-serializer.h"
+-#include "v8/include/v8-wasm.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-function.h"
++#include "v8-inspector.h"
++#include "v8-json.h"
++#include "v8-message.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
++#include "v8-script.h"
++#include "v8-template.h"
++#include "v8-value-serializer.h"
++#include "v8-wasm.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_helper.h
++++ b/content/services/auction_worklet/auction_v8_helper.h
+@@ -28,9 +28,9 @@
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+ #include "third_party/blink/public/mojom/devtools/devtools_agent.mojom.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-isolate.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace v8 {
+ class UnboundScript;
+--- a/content/services/auction_worklet/auction_v8_helper_unittest.cc
++++ b/content/services/auction_worklet/auction_v8_helper_unittest.cc
+@@ -29,9 +29,9 @@
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/blink/public/common/interest_group/ad_display_size.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-wasm.h"
++#include "v8-context.h"
++#include "v8-forward.h"
++#include "v8-wasm.h"
+ 
+ using testing::ElementsAre;
+ using testing::HasSubstr;
+--- a/content/services/auction_worklet/auction_v8_inspector_util.h
++++ b/content/services/auction_worklet/auction_v8_inspector_util.h
+@@ -11,7 +11,7 @@
+ #include <vector>
+ 
+ #include "content/common/content_export.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_inspector_util_unittest.cc
++++ b/content/services/auction_worklet/auction_v8_inspector_util_unittest.cc
+@@ -11,7 +11,7 @@
+ 
+ #include "testing/gmock/include/gmock/gmock-matchers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ using testing::ElementsAre;
+ 
+--- a/content/services/auction_worklet/auction_v8_logger.cc
++++ b/content/services/auction_worklet/auction_v8_logger.cc
+@@ -11,13 +11,13 @@
+ #include "base/memory/raw_ptr.h"
+ #include "content/common/content_export.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-persistent-handle.h"
++#include "v8-value.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_logger.h
++++ b/content/services/auction_worklet/auction_v8_logger.h
+@@ -9,9 +9,9 @@
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "content/common/content_export.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_v8_logger_unittest.cc
++++ b/content/services/auction_worklet/auction_v8_logger_unittest.cc
+@@ -21,14 +21,14 @@
+ #include "gin/converter.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-maybe.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-maybe.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_worklet_util.cc
++++ b/content/services/auction_worklet/auction_worklet_util.cc
+@@ -10,7 +10,7 @@
+ #include "gin/dictionary.h"
+ #include "third_party/blink/public/common/interest_group/ad_display_size.h"
+ #include "third_party/blink/public/common/interest_group/ad_display_size_utils.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/auction_worklet_util_unittest.cc
++++ b/content/services/auction_worklet/auction_worklet_util_unittest.cc
+@@ -15,8 +15,8 @@
+ #include "gin/dictionary.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/blink/public/common/interest_group/ad_display_size.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/bidder_lazy_filler.cc
++++ b/content/services/auction_worklet/bidder_lazy_filler.cc
+@@ -19,10 +19,10 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/common/interest_group/interest_group.h"
+ #include "third_party/blink/public/mojom/interest_group/interest_group_types.mojom.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-json.h"
+-#include "v8/include/v8-template.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-json.h"
++#include "v8-template.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/bidder_lazy_filler.h
++++ b/content/services/auction_worklet/bidder_lazy_filler.h
+@@ -18,7 +18,7 @@
+ #include "content/services/auction_worklet/public/mojom/bidder_worklet.mojom-forward.h"
+ #include "third_party/blink/public/common/interest_group/interest_group.h"
+ #include "third_party/blink/public/mojom/interest_group/interest_group_types.mojom-forward.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class GURL;
+ 
+--- a/content/services/auction_worklet/bidder_worklet.cc
++++ b/content/services/auction_worklet/bidder_worklet.cc
+@@ -90,14 +90,14 @@
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ #include "v8-statistics.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
+-#include "v8/include/v8-wasm.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-forward.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
++#include "v8-wasm.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/bidder_worklet.h
++++ b/content/services/auction_worklet/bidder_worklet.h
+@@ -55,7 +55,7 @@
+ #include "third_party/blink/public/mojom/interest_group/interest_group_types.mojom-forward.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace v8 {
+ class UnboundScript;
+--- a/content/services/auction_worklet/context_recycler.cc
++++ b/content/services/auction_worklet/context_recycler.cc
+@@ -24,7 +24,7 @@
+ #include "content/services/auction_worklet/set_priority_signals_override_bindings.h"
+ #include "content/services/auction_worklet/shared_storage_bindings.h"
+ #include "content/services/auction_worklet/text_conversion_helpers.h"
+-#include "v8/include/v8-context.h"
++#include "v8-context.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/context_recycler.h
++++ b/content/services/auction_worklet/context_recycler.h
+@@ -14,8 +14,8 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/lazy_filler.h"
+ #include "content/services/auction_worklet/public/mojom/auction_shared_storage_host.mojom-forward.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-context.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/context_recycler_unittest.cc
++++ b/content/services/auction_worklet/context_recycler_unittest.cc
+@@ -49,8 +49,8 @@
+ #include "third_party/blink/public/common/interest_group/interest_group.h"
+ #include "third_party/blink/public/mojom/aggregation_service/aggregatable_report.mojom.h"
+ #include "third_party/blink/public/mojom/private_aggregation/private_aggregation_host.mojom-forward.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-primitive.h"
+ 
+ using testing::ElementsAre;
+ using testing::Pair;
+--- a/content/services/auction_worklet/deprecated_url_lazy_filler.cc
++++ b/content/services/auction_worklet/deprecated_url_lazy_filler.cc
+@@ -12,7 +12,7 @@
+ #include "content/services/auction_worklet/lazy_filler.h"
+ #include "gin/converter.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/deprecated_url_lazy_filler.h
++++ b/content/services/auction_worklet/deprecated_url_lazy_filler.h
+@@ -9,7 +9,7 @@
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "content/services/auction_worklet/lazy_filler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class GURL;
+ 
+--- a/content/services/auction_worklet/direct_from_seller_signals_requester.cc
++++ b/content/services/auction_worklet/direct_from_seller_signals_requester.cc
+@@ -27,10 +27,10 @@
+ #include "net/http/http_response_headers.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-value.h"
++#include "v8-context.h"
++#include "v8-local-handle.h"
++#include "v8-primitive.h"
++#include "v8-value.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/direct_from_seller_signals_requester.h
++++ b/content/services/auction_worklet/direct_from_seller_signals_requester.h
+@@ -22,7 +22,7 @@
+ #include "content/common/content_export.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace net {
+ 
+--- a/content/services/auction_worklet/direct_from_seller_signals_requester_unittest.cc
++++ b/content/services/auction_worklet/direct_from_seller_signals_requester_unittest.cc
+@@ -20,9 +20,9 @@
+ #include "services/network/test/test_url_loader_factory.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/for_debugging_only_bindings.cc
++++ b/content/services/auction_worklet/for_debugging_only_bindings.cc
+@@ -20,11 +20,11 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-template.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-template.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/for_debugging_only_bindings.h
++++ b/content/services/auction_worklet/for_debugging_only_bindings.h
+@@ -13,7 +13,7 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/lazy_filler.cc
++++ b/content/services/auction_worklet/lazy_filler.cc
+@@ -9,11 +9,11 @@
+ #include "base/memory/raw_ptr.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "gin/converter.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-template.h"
++#include "v8-context.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-object.h"
++#include "v8-template.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/lazy_filler.h
++++ b/content/services/auction_worklet/lazy_filler.h
+@@ -8,10 +8,10 @@
+ #include <string_view>
+ 
+ #include "base/memory/raw_ptr.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-object.h"
++#include "v8-external.h"
++#include "v8-forward.h"
++#include "v8-function-callback.h"
++#include "v8-object.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/private_aggregation_bindings.cc
++++ b/content/services/auction_worklet/private_aggregation_bindings.cc
+@@ -32,15 +32,15 @@
+ #include "third_party/blink/public/common/features_generated.h"
+ #include "third_party/blink/public/mojom/aggregation_service/aggregatable_report.mojom.h"
+ #include "third_party/blink/public/mojom/private_aggregation/private_aggregation_host.mojom.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/private_aggregation_bindings.h
++++ b/content/services/auction_worklet/private_aggregation_bindings.h
+@@ -12,7 +12,7 @@
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/private_aggregation_request.mojom-forward.h"
+ #include "third_party/blink/public/mojom/private_aggregation/private_aggregation_host.mojom.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/private_model_training_bindings.cc
++++ b/content/services/auction_worklet/private_model_training_bindings.cc
+@@ -7,9 +7,9 @@
+ #include "base/functional/callback.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/webidl_compat.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/private_model_training_bindings.h
++++ b/content/services/auction_worklet/private_model_training_bindings.h
+@@ -11,7 +11,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/real_time_reporting_bindings.cc
++++ b/content/services/auction_worklet/real_time_reporting_bindings.cc
+@@ -19,11 +19,11 @@
+ #include "content/services/auction_worklet/public/mojom/real_time_reporting.mojom.h"
+ #include "content/services/auction_worklet/webidl_compat.h"
+ #include "third_party/blink/public/common/features.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-template.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-template.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/real_time_reporting_bindings.h
++++ b/content/services/auction_worklet/real_time_reporting_bindings.h
+@@ -13,7 +13,7 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/real_time_reporting.mojom.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/register_ad_beacon_bindings.cc
++++ b/content/services/auction_worklet/register_ad_beacon_bindings.cc
+@@ -21,11 +21,11 @@
+ #include "third_party/blink/public/common/fenced_frame/fenced_frame_utils.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/register_ad_beacon_bindings.h
++++ b/content/services/auction_worklet/register_ad_beacon_bindings.h
+@@ -12,7 +12,7 @@
+ #include "content/services/auction_worklet/auction_v8_logger.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/register_ad_macro_bindings.cc
++++ b/content/services/auction_worklet/register_ad_macro_bindings.cc
+@@ -13,10 +13,10 @@
+ #include "content/services/auction_worklet/public/mojom/bidder_worklet.mojom.h"
+ #include "content/services/auction_worklet/webidl_compat.h"
+ #include "url/url_util.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/register_ad_macro_bindings.h
++++ b/content/services/auction_worklet/register_ad_macro_bindings.h
+@@ -10,7 +10,7 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/bidder_worklet.mojom.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/report_bindings.cc
++++ b/content/services/auction_worklet/report_bindings.cc
+@@ -19,10 +19,10 @@
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ #include "v8-value.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/report_bindings.h
++++ b/content/services/auction_worklet/report_bindings.h
+@@ -12,7 +12,7 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/report_win_browser_signals_lazy_filler.cc
++++ b/content/services/auction_worklet/report_win_browser_signals_lazy_filler.cc
+@@ -7,8 +7,8 @@
+ #include <optional>
+ 
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-primitive.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/report_win_browser_signals_lazy_filler.h
++++ b/content/services/auction_worklet/report_win_browser_signals_lazy_filler.h
+@@ -11,7 +11,7 @@
+ #include "content/common/content_export.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/seller_lazy_filler.cc
++++ b/content/services/auction_worklet/seller_lazy_filler.cc
+@@ -17,11 +17,11 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/common/interest_group/ad_display_size_utils.h"
+ #include "third_party/blink/public/common/interest_group/auction_config.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-json.h"
+-#include "v8/include/v8-template.h"
++#include "v8-container.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-json.h"
++#include "v8-template.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/seller_lazy_filler.h
++++ b/content/services/auction_worklet/seller_lazy_filler.h
+@@ -13,7 +13,7 @@
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/seller_worklet.mojom.h"
+ #include "third_party/blink/public/common/interest_group/auction_config.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/seller_worklet.cc
++++ b/content/services/auction_worklet/seller_worklet.cc
+@@ -70,10 +70,10 @@
+ #include "third_party/blink/public/mojom/interest_group/interest_group_types.mojom.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-template.h"
++#include "v8-context.h"
++#include "v8-forward.h"
++#include "v8-object.h"
++#include "v8-template.h"
+ 
+ namespace gin {
+ 
+--- a/content/services/auction_worklet/seller_worklet.h
++++ b/content/services/auction_worklet/seller_worklet.h
+@@ -45,7 +45,7 @@
+ #include "third_party/blink/public/mojom/interest_group/interest_group_types.mojom-forward.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace v8 {
+ class UnboundScript;
+--- a/content/services/auction_worklet/set_bid_bindings.cc
++++ b/content/services/auction_worklet/set_bid_bindings.cc
+@@ -30,10 +30,10 @@
+ #include "third_party/blink/public/common/interest_group/ad_display_size_utils.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/set_bid_bindings.h
++++ b/content/services/auction_worklet/set_bid_bindings.h
+@@ -20,7 +20,7 @@
+ #include "content/services/auction_worklet/webidl_compat.h"
+ #include "third_party/blink/public/common/interest_group/ad_auction_currencies.h"
+ #include "third_party/blink/public/common/interest_group/interest_group.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/set_priority_bindings.cc
++++ b/content/services/auction_worklet/set_priority_bindings.cc
+@@ -14,10 +14,10 @@
+ #include "content/services/auction_worklet/webidl_compat.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/set_priority_bindings.h
++++ b/content/services/auction_worklet/set_priority_bindings.h
+@@ -11,7 +11,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/set_priority_signals_override_bindings.cc
++++ b/content/services/auction_worklet/set_priority_signals_override_bindings.cc
+@@ -17,10 +17,10 @@
+ #include "third_party/blink/public/common/interest_group/ad_auction_constants.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/set_priority_signals_override_bindings.h
++++ b/content/services/auction_worklet/set_priority_signals_override_bindings.h
+@@ -11,7 +11,7 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/bidder_worklet.mojom.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/shared_storage_bindings.cc
++++ b/content/services/auction_worklet/shared_storage_bindings.cc
+@@ -21,14 +21,14 @@
+ #include "services/network/public/cpp/shared_storage_utils.h"
+ #include "services/network/public/mojom/shared_storage.mojom.h"
+ #include "third_party/blink/public/common/features.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/shared_storage_bindings.h
++++ b/content/services/auction_worklet/shared_storage_bindings.h
+@@ -9,7 +9,7 @@
+ #include "content/common/content_export.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+ #include "content/services/auction_worklet/public/mojom/auction_shared_storage_host.mojom-forward.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/text_conversion_helpers.cc
++++ b/content/services/auction_worklet/text_conversion_helpers.cc
+@@ -9,12 +9,12 @@
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "content/services/auction_worklet/public/cpp/auction_worklet_features.h"
+ #include "content/services/auction_worklet/webidl_compat.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-typed-array.h"
++#include "v8-array-buffer.h"
++#include "v8-exception.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-primitive.h"
++#include "v8-typed-array.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/text_conversion_helpers.h
++++ b/content/services/auction_worklet/text_conversion_helpers.h
+@@ -7,7 +7,7 @@
+ 
+ #include "content/common/content_export.h"
+ #include "content/services/auction_worklet/context_recycler.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_kvv2_signals.cc
++++ b/content/services/auction_worklet/trusted_kvv2_signals.cc
+@@ -30,7 +30,7 @@
+ #include "third_party/blink/public/common/features_generated.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
++#include "v8-context.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_kvv2_signals.h
++++ b/content/services/auction_worklet/trusted_kvv2_signals.h
+@@ -30,7 +30,7 @@
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_kvv2_signals_unittest.cc
++++ b/content/services/auction_worklet/trusted_kvv2_signals_unittest.cc
+@@ -37,8 +37,8 @@
+ #include "third_party/blink/public/common/features_generated.h"
+ #include "third_party/zlib/google/compression_utils.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-context.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ namespace {
+--- a/content/services/auction_worklet/trusted_signals.cc
++++ b/content/services/auction_worklet/trusted_signals.cc
+@@ -35,10 +35,10 @@
+ #include "net/base/parse_number.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-json.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-json.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_signals.h
++++ b/content/services/auction_worklet/trusted_signals.h
+@@ -28,7 +28,7 @@
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_signals_kvv2_helper.cc
++++ b/content/services/auction_worklet/trusted_signals_kvv2_helper.cc
+@@ -37,7 +37,7 @@
+ #include "content/services/auction_worklet/public/mojom/auction_worklet_service.mojom.h"
+ #include "third_party/zlib/google/compression_utils.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
++#include "v8-context.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_signals_kvv2_helper_unittest.cc
++++ b/content/services/auction_worklet/trusted_signals_kvv2_helper_unittest.cc
+@@ -34,7 +34,7 @@
+ #include "third_party/zlib/google/compression_utils.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
++#include "v8-context.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include <winsock2.h>
+--- a/content/services/auction_worklet/trusted_signals_kvv2_manager.cc
++++ b/content/services/auction_worklet/trusted_signals_kvv2_manager.cc
+@@ -34,7 +34,7 @@
+ #include "third_party/zlib/google/compression_utils.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
++#include "v8-context.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/trusted_signals_kvv2_manager_unittest.cc
++++ b/content/services/auction_worklet/trusted_signals_kvv2_manager_unittest.cc
+@@ -30,8 +30,8 @@
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/zlib/google/compression_utils.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-value.h"
++#include "v8-context.h"
++#include "v8-value.h"
+ 
+ namespace auction_worklet {
+ namespace {
+--- a/content/services/auction_worklet/trusted_signals_request_manager_unittest.cc
++++ b/content/services/auction_worklet/trusted_signals_request_manager_unittest.cc
+@@ -48,8 +48,8 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-context.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ namespace {
+--- a/content/services/auction_worklet/trusted_signals_unittest.cc
++++ b/content/services/auction_worklet/trusted_signals_unittest.cc
+@@ -35,8 +35,8 @@
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-context.h"
++#include "v8-forward.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/webidl_compat.cc
++++ b/content/services/auction_worklet/webidl_compat.cc
+@@ -16,8 +16,8 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+ #include "gin/converter.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-exception.h"
++#include "v8-primitive.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/webidl_compat.h
++++ b/content/services/auction_worklet/webidl_compat.h
+@@ -17,8 +17,8 @@
+ #include "base/strings/strcat.h"
+ #include "content/common/content_export.h"
+ #include "content/services/auction_worklet/auction_v8_helper.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-local-handle.h"
++#include "v8-value.h"
+ 
+ namespace v8 {
+ class TryCatch;
+--- a/content/services/auction_worklet/webidl_compat_unittest.cc
++++ b/content/services/auction_worklet/webidl_compat_unittest.cc
+@@ -18,10 +18,10 @@
+ #include "gin/converter.h"
+ #include "testing/gmock/include/gmock/gmock-matchers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-external.h"
++#include "v8-function.h"
+ 
+ using testing::ElementsAre;
+ using testing::Pair;
+--- a/content/services/auction_worklet/worklet_loader.cc
++++ b/content/services/auction_worklet/worklet_loader.cc
+@@ -24,9 +24,9 @@
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ #include "v8-script.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-wasm.h"
++#include "v8-context.h"
++#include "v8-forward.h"
++#include "v8-wasm.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/worklet_loader.h
++++ b/content/services/auction_worklet/worklet_loader.h
+@@ -30,7 +30,7 @@
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-persistent-handle.h"
+ 
+ namespace v8 {
+ class UnboundScript;
+--- a/content/services/auction_worklet/worklet_loader_unittest.cc
++++ b/content/services/auction_worklet/worklet_loader_unittest.cc
+@@ -28,8 +28,8 @@
+ #include "testing/gmock/include/gmock/gmock-matchers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-wasm.h"
++#include "v8-context.h"
++#include "v8-wasm.h"
+ 
+ using testing::ElementsAre;
+ using testing::HasSubstr;
+--- a/content/services/auction_worklet/worklet_v8_debug_test_util.cc
++++ b/content/services/auction_worklet/worklet_v8_debug_test_util.cc
+@@ -24,7 +24,7 @@
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/services/auction_worklet/worklet_v8_debug_test_util.h
++++ b/content/services/auction_worklet/worklet_v8_debug_test_util.h
+@@ -19,7 +19,7 @@
+ #include "base/thread_annotations.h"
+ #include "base/values.h"
+ #include "url/gurl.h"
+-#include "v8/include/v8-inspector.h"
++#include "v8-inspector.h"
+ 
+ namespace auction_worklet {
+ 
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -1099,7 +1099,7 @@
+       "//components/crash/content/tools/dmp2minidump.py",
+     ]
+   }
+-  if (is_win) {
++  if (is_msvc) {
+     data_deps += [ "//build/win:copy_cdb_to_output" ]
+   }
+   if (is_posix) {
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -78,7 +78,7 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_POSIX) && !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_ANDROID)
+-#include "v8/include/v8-wasm-trap-handler-posix.h"
++#include "v8-wasm-trap-handler-posix.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_IOS)
+--- a/content/shell/renderer/shell_content_renderer_client.cc
++++ b/content/shell/renderer/shell_content_renderer_client.cc
+@@ -42,8 +42,8 @@
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_testing_support.h"
+ #include "third_party/blink/public/web/web_view.h"
+-#include "v8/include/v8-initialization.h"
+-#include "v8/include/v8.h"
++#include "v8-initialization.h"
++#include "v8.h"
+ 
+ #if BUILDFLAG(ENABLE_MOJO_CDM)
+ #include "base/feature_list.h"
+@@ -54,7 +54,7 @@
+     (defined(ARCH_CPU_X86_64) || defined(ARCH_CPU_ARM64))
+ #define ENABLE_WEB_ASSEMBLY_TRAP_HANDLER_LINUX
+ #include "base/debug/stack_trace.h"
+-#include "v8/include/v8-wasm-trap-handler-posix.h"
++#include "v8-wasm-trap-handler-posix.h"
+ #endif
+ 
+ namespace content {
+--- a/content/utility/BUILD.gn
++++ b/content/utility/BUILD.gn
+@@ -12,6 +12,7 @@
+ import("//printing/buildflags/buildflags.gni")
+ import("//services/accessibility/buildflags.gni")
+ import("//services/screen_ai/buildflags/features.gni")
++import("//ui/gl/features.gni")
+ import("//services/video_effects/args.gni")
+ 
+ source_set("utility") {
+@@ -64,7 +65,6 @@
+     "//services/data_decoder:lib",
+     "//services/data_decoder/public/cpp",
+     "//services/network:network_service",
+-    "//services/on_device_model:on_device_model_service",
+     "//services/on_device_model/public/cpp",
+     "//services/on_device_model/public/mojom",
+     "//services/screen_ai/buildflags",
+@@ -166,6 +166,12 @@
+     ]
+   }
+ 
++  if (use_dawn) {
++    # The on-device model service runs on Dawn.
++    defines = [ "CONTENT_UTILITY_ON_DEVICE_MODEL" ]
++    deps += [ "//services/on_device_model:on_device_model_service" ]
++  }
++
+   if (is_win) {
+     deps += [ ":delegate_data" ]
+   }
+--- a/content/utility/on_device_model/BUILD.gn
++++ b/content/utility/on_device_model/BUILD.gn
+@@ -3,16 +3,17 @@
+ # found in the LICENSE file.
+ 
+ import("//services/on_device_model/on_device_model.gni")
++import("//ui/gl/features.gni")
+ 
+ source_set("on_device_model_sandbox_init") {
+   sources = [
+     "on_device_model_sandbox_init.cc",
+     "on_device_model_sandbox_init.h",
+   ]
+-  deps = [
+-    "//base",
+-    "//services/on_device_model:on_device_model_service",
+-  ]
++  deps = [ "//base" ]
++  if (use_dawn) {
++    deps += [ "//services/on_device_model:on_device_model_service" ]
++  }
+   defines = []
+   if (enable_ml_internal) {
+     deps += [ "//services/on_device_model/ml" ]
+@@ -25,7 +26,8 @@
+       "//sandbox/policy",
+     ]
+   }
+-  if (!is_fuchsia) {
++  if (!is_fuchsia && use_dawn) {
++    defines = [ "ON_DEVICE_MODEL_USE_DAWN" ]
+     deps += [
+       "//third_party/dawn/include/dawn:cpp_headers",
+       "//third_party/dawn/src/dawn:proc",
+--- a/content/utility/on_device_model/on_device_model_sandbox_init.cc
++++ b/content/utility/on_device_model/on_device_model_sandbox_init.cc
+@@ -25,7 +25,7 @@
+ #include "sandbox/policy/linux/sandbox_linux.h"
+ #endif
+ 
+-#if !BUILDFLAG(IS_FUCHSIA) && \
++#if defined(ON_DEVICE_MODEL_USE_DAWN) && !BUILDFLAG(IS_FUCHSIA) && \
+     !(BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_CAST_RECEIVER))
+ #include "base/feature_list.h"
+ #include "third_party/dawn/include/dawn/dawn_proc.h"          // nogncheck
+@@ -65,7 +65,7 @@
+ }
+ #endif
+ 
+-#if !BUILDFLAG(IS_FUCHSIA) && \
++#if defined(ON_DEVICE_MODEL_USE_DAWN) && !BUILDFLAG(IS_FUCHSIA) && \
+     !(BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_CAST_RECEIVER))
+ // If this feature is enabled, a WebGPU device is created for each valid
+ // adapter. This makes sure any relevant drivers or other libs are loaded before
+@@ -100,7 +100,7 @@
+   }
+ #endif
+ 
+-#if !BUILDFLAG(IS_FUCHSIA) && \
++#if defined(ON_DEVICE_MODEL_USE_DAWN) && !BUILDFLAG(IS_FUCHSIA) && \
+     !(BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_CAST_RECEIVER))
+   if (base::FeatureList::IsEnabled(kOnDeviceModelWarmDrivers)
+ #if defined(ENABLE_ML_INTERNAL)
+--- a/content/utility/services.cc
++++ b/content/utility/services.cc
+@@ -31,7 +31,9 @@
+ #include "services/audio/service_factory.h"
+ #include "services/data_decoder/data_decoder_service.h"
+ #include "services/network/network_service.h"
++#if defined(CONTENT_UTILITY_ON_DEVICE_MODEL)
+ #include "services/on_device_model/on_device_model_service.h"
++#endif
+ #include "services/on_device_model/public/mojom/on_device_model_service.mojom.h"
+ #include "services/tracing/public/mojom/tracing_service.mojom.h"
+ #include "services/tracing/tracing_service.h"
+@@ -68,7 +70,7 @@
+ #include "device/vr/public/mojom/isolated_xr_service.mojom.h"       // nogncheck
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "base/win/scoped_com_initializer.h"
+ #include "sandbox/win/src/sandbox.h"
+ extern sandbox::TargetServices* g_utility_target_services;
+@@ -85,7 +87,7 @@
+ #include "services/shape_detection/shape_detection_service.h"  // nogncheck
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING) && BUILDFLAG(IS_CHROMEOS)
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "media/mojo/mojom/media_foundation_service.mojom.h"  // nogncheck
+ #include "media/mojo/services/media_foundation_service_broker.h"  // nogncheck
+ #endif  // BUILDFLAG(IS_WIN)
+@@ -129,7 +131,7 @@
+ 
+ namespace {
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ void EnsureSandboxedWin() {
+   // |g_utility_target_services| can be null if --no-sandbox is specified.
+   if (g_utility_target_services)
+@@ -149,7 +151,7 @@
+   ~ContentCdmServiceClient() override = default;
+ 
+   void EnsureSandboxed() override {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+     EnsureSandboxedWin();
+ #endif
+   }
+@@ -181,7 +183,7 @@
+                                 /*create_system_monitor=*/true) {}
+ 
+  private:
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   base::win::ScopedCOMInitializer com_initializer_{
+       base::win::ScopedCOMInitializer::kMTA};
+ #endif  // BUILDFLAG(IS_WIN)
+@@ -245,7 +247,7 @@
+   }
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   auto* command_line = base::CommandLine::ForCurrentProcess();
+   if (command_line->HasSwitch(switches::kAudioProcessHighPriority)) {
+     auto success =
+@@ -292,14 +294,14 @@
+ }
+ #endif  // BUILDFLAG(ENABLE_ACCESSIBILITY_SERVICE)
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ auto RunMediaFoundationServiceBroker(
+     mojo::PendingReceiver<media::mojom::MediaFoundationServiceBroker>
+         receiver) {
+   return std::make_unique<media::MediaFoundationServiceBroker>(
+       std::move(receiver), base::BindOnce(&EnsureSandboxedWin));
+ }
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ auto RunMediaDrmSupportService(
+@@ -354,11 +356,13 @@
+ }
+ #endif
+ 
++#if defined(CONTENT_UTILITY_ON_DEVICE_MODEL)
+ auto RunOnDeviceModel(
+     mojo::PendingReceiver<on_device_model::mojom::OnDeviceModelService>
+         receiver) {
+   return on_device_model::OnDeviceModelService::Create(std::move(receiver));
+ }
++#endif
+ 
+ #if BUILDFLAG(ENABLE_VR) && !BUILDFLAG(IS_ANDROID)
+ auto RunXrDeviceService(
+@@ -428,9 +432,11 @@
+   services.Add(RunVideoEffects);
+ #endif
+ 
++#if defined(CONTENT_UTILITY_ON_DEVICE_MODEL)
+   if (optimization_guide::features::CanLaunchOnDeviceModelService()) {
+     services.Add(RunOnDeviceModel);
+   }
++#endif
+ 
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING) && (BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_LINUX))
+   services.Add(RunShapeDetectionService);
+@@ -440,9 +446,9 @@
+   services.Add(RunCdmServiceBroker);
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   services.Add(RunMediaFoundationServiceBroker);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+ #if BUILDFLAG(IS_ANDROID)
+   if (base::FeatureList::IsEnabled(media::kMediaDrmQueryInSeparateProcess)) {
+--- a/content/web_test/common/web_test_string_util.h
++++ b/content/web_test/common/web_test_string_util.h
+@@ -10,7 +10,7 @@
+ #include "third_party/blink/public/platform/web_string.h"
+ #include "third_party/blink/public/web/web_navigation_policy.h"
+ #include "ui/base/window_open_disposition.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ class GURL;
+ 
+--- a/content/web_test/renderer/accessibility_controller.cc
++++ b/content/web_test/renderer/accessibility_controller.cc
+@@ -17,8 +17,8 @@
+ #include "third_party/blink/public/web/web_settings.h"
+ #include "third_party/blink/public/web/web_view.h"
+ #include "ui/accessibility/ax_mode.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
+ 
+ namespace content {
+ 
+--- a/content/web_test/renderer/accessibility_controller.h
++++ b/content/web_test/renderer/accessibility_controller.h
+@@ -15,7 +15,7 @@
+ #include "content/web_test/renderer/web_ax_object_proxy.h"
+ #include "third_party/blink/public/web/web_ax_object.h"
+ #include "ui/accessibility/ax_event_intent.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace blink {
+ 
+--- a/content/web_test/renderer/event_sender.cc
++++ b/content/web_test/renderer/event_sender.cc
+@@ -63,10 +63,10 @@
+ #include "ui/events/keycodes/dom/keycode_converter.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/gfx/geometry/point_conversions.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/prefinalizer.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "cppgc/prefinalizer.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include <windows.h>
+--- a/content/web_test/renderer/gamepad_controller.cc
++++ b/content/web_test/renderer/gamepad_controller.cc
+@@ -18,9 +18,9 @@
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ using device::Gamepad;
+ using device::Gamepads;
+--- a/content/web_test/renderer/gc_controller.cc
++++ b/content/web_test/renderer/gc_controller.cc
+@@ -12,9 +12,9 @@
+ #include "gin/object_template_builder.h"
+ #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ namespace content {
+ 
+--- a/content/web_test/renderer/spell_check_client.h
++++ b/content/web_test/renderer/spell_check_client.h
+@@ -14,7 +14,7 @@
+ #include "content/web_test/renderer/web_test_spell_checker.h"
+ #include "third_party/blink/public/platform/web_string.h"
+ #include "third_party/blink/public/web/web_text_check_client.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace blink {
+ class WebLocalFrame;
+--- a/content/web_test/renderer/test_runner.cc
++++ b/content/web_test/renderer/test_runner.cc
+@@ -103,9 +103,9 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/gfx/test/icc_profiles.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/prefinalizer.h"
+-#include "v8/include/v8-cppgc.h"
++#include "cppgc/allocation.h"
++#include "cppgc/prefinalizer.h"
++#include "v8-cppgc.h"
+ 
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_FUCHSIA)
+ #include "third_party/blink/public/platform/web_font_render_style.h"
+--- a/content/web_test/renderer/test_runner.h
++++ b/content/web_test/renderer/test_runner.h
+@@ -33,7 +33,7 @@
+ #include "third_party/blink/public/platform/web_effective_connection_type.h"
+ #include "third_party/blink/public/platform/web_url.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ class SkBitmap;
+ 
+--- a/content/web_test/renderer/text_input_controller.cc
++++ b/content/web_test/renderer/text_input_controller.cc
+@@ -21,9 +21,9 @@
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/base/ime/ime_text_span.h"
+ #include "ui/events/base_event_utils.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ namespace content {
+ 
+--- a/content/web_test/renderer/web_ax_object_proxy.cc
++++ b/content/web_test/renderer/web_ax_object_proxy.cc
+@@ -27,9 +27,9 @@
+ #include "ui/accessibility/ax_node_data.h"
+ #include "ui/gfx/geometry/rect_f.h"
+ #include "ui/gfx/geometry/transform.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8.h"
+ 
+ namespace content {
+ 
+--- a/content/web_test/renderer/web_ax_object_proxy.h
++++ b/content/web_test/renderer/web_ax_object_proxy.h
+@@ -17,7 +17,7 @@
+ #include "third_party/blink/public/web/web_ax_context.h"
+ #include "third_party/blink/public/web/web_ax_object.h"
+ #include "ui/accessibility/ax_event_intent.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ namespace blink {
+ class WebLocalFrame;
+--- a/content/web_test/renderer/web_test_content_renderer_client.cc
++++ b/content/web_test/renderer/web_test_content_renderer_client.cc
+@@ -34,7 +34,7 @@
+ #include "third_party/blink/public/web/web_plugin_params.h"
+ #include "third_party/blink/public/web/web_testing_support.h"
+ #include "ui/gfx/icc_profile.h"
+-#include "v8/include/v8.h"
++#include "v8.h"
+ 
+ #if BUILDFLAG(IS_FUCHSIA) || BUILDFLAG(IS_APPLE)
+ #include "skia/ext/test_fonts.h"

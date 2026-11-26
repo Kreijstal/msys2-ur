@@ -1,0 +1,1408 @@
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -28,6 +28,7 @@
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/cronet/config.gni")
+ import("//build/config/dcheck_always_on.gni")
++import("//build/config/jumbo.gni")
+ import("//build/config/logging.gni")
+ import("//build/config/profiling/profiling.gni")
+ import("//build/config/rust.gni")
+@@ -102,8 +103,8 @@
+ 
+ # This is here instead of in //build because //build is DEPS'd in by a few
+ # subprojects that still support MSVC.
+-assert(!is_win || is_clang,
+-       "only clang-cl is supported on Windows, see https://crbug.com/988071")
++#assert(!is_win || is_clang,
++#       "only clang-cl is supported on Windows, see https://crbug.com/988071")
+ 
+ if (is_android || is_robolectric) {
+   import("//build/config/android/rules.gni")
+@@ -116,7 +117,7 @@
+ 
+ _build_date_header = "$target_gen_dir/generated_build_date.h"
+ 
+-if (is_win) {
++if (is_msvc) {
+   # This is in a separate config so the flags can be applied to dependents.
+   # ldflags in GN aren't automatically inherited.
+   config("base_win_linker_flags") {
+@@ -134,6 +135,9 @@
+       "/DELAYLOAD:shcore.dll",
+     ]
+   }
++} else if (is_mingw) {
++  config("base_win_linker_flags") {
++  }
+ }
+ 
+ if (is_android) {
+@@ -173,7 +177,7 @@
+ # base compilation units to be linked in where they wouldn't have otherwise.
+ # This does not include test code (test support and anything in the test
+ # directory) which should use source_set as is recommended for GN targets).
+-component("base") {
++jumbo_component("base") {
+   sources = [
+     "allocator/allocator_check.cc",
+     "allocator/allocator_check.h",
+@@ -261,6 +265,7 @@
+     "containers/to_vector.h",
+     "containers/unique_ptr_adapters.h",
+     "containers/vector_buffer.h",
++    "containers/weak_value_table.h",
+     "critical_closure.h",
+     "dcheck_is_on.h",
+     "debug/alias.cc",
+@@ -326,6 +331,8 @@
+     "hash/legacy_hash.cc",
+     "hash/legacy_hash.h",
+     "json/json_common.h",
++    "json/json_parser.cc",
++    "json/json_parser.h",
+     "json/json_reader.cc",
+     "json/json_reader.h",
+     "json/json_string_value_serializer.cc",
+@@ -993,6 +1000,10 @@
+     ]
+   }
+ 
++  jumbo_excluded_sources = [
++      "logging.cc",
++  ]
++
+   if (is_linux || is_chromeos) {
+     sources += [
+       "debug/proc_maps_linux.cc",
+@@ -1012,6 +1023,7 @@
+       "threading/thread_type_delegate.cc",
+       "threading/thread_type_delegate.h",
+     ]
++    jumbo_excluded_sources += [ "process/memory_linux.cc" ]
+   }
+ 
+   if (is_chromeos) {
+@@ -1055,16 +1067,26 @@
+     "//build:ios_buildflags",
+     "//build/config/compiler:compiler_buildflags",
+     "//third_party/modp_b64",
+-    "//electron/build/config:generate_mas_config",
+   ]
+ 
+   # Used by metrics/crc32
+   deps += [ "//third_party/zlib" ]
+ 
+-  deps += [
+-    ":rust_logger",
+-    "//third_party/rust/serde_json_lenient/v0_2/wrapper",
+-  ]
++  if (enable_rust) {
++    deps += [
++      "//third_party/rust/serde_json_lenient/v0_2/wrapper",
++    ]
++  }
++
++  if (enable_rust && !is_qtwebengine) {
++    deps += [
++      ":rust_logger",
++    ]
++    sources += [
++      "logging/rust_log_integration.cc",
++      "logging/rust_log_integration.h",
++    ]
++  }
+ 
+   # `raw_ptr` cannot be made a component due to CRT symbol issues.
+   # Its gateway to being a component is through `//base`, so we have
+@@ -1108,6 +1130,16 @@
+   # std::string_view).
+   public_deps += [ "//build/rust:cxx_cppdeps" ]
+ 
++
++  if (!enable_rust) {
++    sources -= [
++      "containers/span_rust.h",
++      "strings/string_view_rust.h",
++    ]
++
++    public_deps -= [ "//build/rust:cxx_cppdeps" ]
++  }
++
+   # Needed for <atomic> if using newer C++ library than sysroot, except if
+   # building inside the cros_sdk environment - use host_toolchain as a
+   # more robust check for this.
+@@ -1569,8 +1601,6 @@
+     "files/scoped_temp_file.h",
+     "json/json_file_value_serializer.cc",
+     "json/json_file_value_serializer.h",
+-    "logging/rust_log_integration.cc",
+-    "logging/rust_log_integration.h",
+     "memory/discardable_memory.cc",
+     "memory/discardable_memory.h",
+     "memory/discardable_memory_allocator.cc",
+@@ -1951,6 +1981,34 @@
+       "win/wrapped_window_proc.h",
+     ]
+ 
++    if (is_mingw) {
++      sources -= [
++        "win/atl.h",                # requires <atlbase.h>
++        "win/atl_throw.cc",         # requires <atlbase.h>
++        "win/atl_throw.h",
++        "win/enum_variant.cc",      # requires <wrl/implements.h>
++        "win/enum_variant.h",
++        "win/vector.cc",            # requires <wrl/implements.h>
++        "win/vector.h",
++      ]
++
++      defines += [
++        "STRSAFE_NO_DEPRECATE",
++        "__STRSAFE__NO_INLINE",
++      ]
++    }
++
++    # winternl.h and NTSecAPI.h have different definitions of UNICODE_STRING.
++    # There's only one client of NTSecAPI.h in base but several of winternl.h,
++    # so exclude the NTSecAPI.h one.
++    jumbo_excluded_sources += [
++      "rand_util_win.cc",
++      "process/launch_win.cc",
++    ]
++
++    # lmerrlog.h and pdh.h have different definitions of HLOG.
++    jumbo_excluded_sources += [ "win/win_util.cc" ]
++
+     deps += [ "//base/win:base_win_buildflags" ]
+ 
+     if (com_init_check_hook_disabled) {
+@@ -1958,17 +2016,17 @@
+     }
+ 
+     libs += [
+-      "cfgmgr32.lib",
+-      "ntdll.lib",
+-      "onecore.lib",
+-      "pdh.lib",
+-      "powrprof.lib",
+-      "propsys.lib",
+-      "setupapi.lib",
+-      "shcore.lib",
+-      "userenv.lib",
+-      "wbemuuid.lib",
+-      "winmm.lib",
++      "cfgmgr32",
++      "ntdll",
++      "onecore",
++      "pdh",
++      "powrprof",
++      "propsys",
++      "setupapi",
++      "shcore",
++      "userenv",
++      "wbemuuid",
++      "winmm",
+     ]
+     all_dependent_configs += [
+       ":base_win_linker_flags",
+@@ -2532,6 +2590,7 @@
+   }
+ }
+ 
++if (enable_rust) {
+ rust_bindgen("logging_log_severity_bindgen") {
+   # TODO(danakj): Maybe combine all base bindgen targets, or all base/logging
+   # ones even) into a single GN target? But the GN rule needs to handle multiple
+@@ -2588,6 +2647,7 @@
+ 
+   cxx_bindings = [ "logging/rust_logger.rs" ]
+ }
++}
+ 
+ if (is_linux || is_chromeos) {
+   # Split out as a separate target for two reasons:
+@@ -2704,6 +2764,7 @@
+     ]
+   } else {
+     flags = [ "ENABLE_BANNED_BASE_FEATURE_PREFIX=false" ]
++    flags += [ "ENABLE_RUST=$enable_rust" ]
+   }
+ }
+ 
+@@ -3055,14 +3116,18 @@
+   # base/test/data/pe_image.
+   shared_library("pe_image_test") {
+     sources = [ "win/pe_image_test.cc" ]
+-    ldflags = [
+-      "/DELAYLOAD:cfgmgr32.dll",
+-      "/DELAYLOAD:shell32.dll",
+-      "/SUBSYSTEM:WINDOWS",
+-    ]
++    if (is_mingw) {
++      ldflags = [ "-mwindows" ]
++    } else {
++      ldflags = [
++        "/DELAYLOAD:cfgmgr32.dll",
++        "/DELAYLOAD:shell32.dll",
++        "/SUBSYSTEM:WINDOWS",
++      ]
++    }
+     libs = [
+-      "cfgmgr32.lib",
+-      "shell32.lib",
++      "cfgmgr32",
++      "shell32",
+     ]
+   }
+ 
+@@ -3377,6 +3442,7 @@
+     "containers/to_vector_unittest.cc",
+     "containers/unique_ptr_adapters_unittest.cc",
+     "containers/vector_buffer_unittest.cc",
++    "containers/weak_value_table_unittest.cc",
+     "cpu_unittest.cc",
+     "debug/alias_unittest.cc",
+     "debug/asan_service_unittest.cc",
+@@ -3429,6 +3495,7 @@
+     "i18n/timezone_unittest.cc",
+     "i18n/transliterator_unittest.cc",
+     "immediate_crash_unittest.cc",
++    "json/json_parser_unittest.cc",
+     "json/json_reader_unittest.cc",
+     "json/json_value_converter_unittest.cc",
+     "json/json_value_serializer_unittest.cc",
+@@ -3787,6 +3854,17 @@
+ 
+   deps += [ "//build/rust:cxx_cppdeps" ]
+ 
++  if (!enable_rust) {
++    sources -= [
++      "containers/span_rust_unittest.cc",
++      "strings/string_piece_rust_unittest.cc",
++    ]
++
++    deps -= [
++      "//build/rust:cxx_cppdeps",
++    ]
++  }
++
+   data_deps = [
+     "//base/test:immediate_crash_test_helper",
+     "//base/test:test_child_process",
+--- a/base/allocator/partition_allocator/BUILD.gn
++++ b/base/allocator/partition_allocator/BUILD.gn
+@@ -11,7 +11,7 @@
+   public_deps = [ "src/partition_alloc:buildflags" ]
+ }
+ 
+-if (use_partition_alloc && is_clang_or_gcc) {
++if (use_partition_alloc && (is_clang_or_gcc|| is_msvc || is_mingw)) {
+   group("partition_alloc") {
+     public_deps = [ "src/partition_alloc" ]
+   }
+--- a/base/allocator/partition_allocator/build_overrides/partition_alloc.gni
++++ b/base/allocator/partition_allocator/build_overrides/partition_alloc.gni
+@@ -22,7 +22,3 @@
+ raw_ptr_zero_on_construct_default = true
+ raw_ptr_zero_on_move_default = true
+ raw_ptr_zero_on_destruct_default = false
+-
+-# PartitionAlloc needs to support cpp17 for standalone builds, as long as Skia
+-# supports it.
+-assert_cpp20_default = false
+--- a/base/allocator/partition_allocator/partition_alloc.gni
++++ b/base/allocator/partition_allocator/partition_alloc.gni
+@@ -100,7 +100,7 @@
+   # Causes all the allocations to be routed via allocator_shim.cc. Usually,
+   # the allocator shim will, in turn, route them to PartitionAlloc, but
+   # other allocators are also supported by the allocator shim.
+-  use_allocator_shim = use_allocator_shim_default && is_clang_or_gcc
++  use_allocator_shim = use_allocator_shim_default && (is_clang_or_gcc || is_msvc || is_mingw)
+ 
+   # Whether PartitionAlloc should be available for use or not.
+   # true makes PartitionAlloc linked to the executable or shared library and
+@@ -119,10 +119,10 @@
+   #     and doesn't wish to incur the library size increase (crbug.com/674570).
+   # 2.  On NaCl (through this declaration), where PartitionAlloc doesn't
+   #     build at all.
+-  use_partition_alloc = is_clang_or_gcc
++  use_partition_alloc = is_clang_or_gcc || is_msvc || is_mingw
+ }
+ 
+-if (!is_clang_or_gcc) {
++if (!is_clang_or_gcc && !is_msvc && !is_mingw) {
+   assert(!use_partition_alloc,
+          "PartitionAlloc's allocator does not support this compiler")
+   assert(!use_allocator_shim,
+@@ -363,9 +363,9 @@
+   use_full_mte = false
+ }
+ 
+-stack_scan_supported = current_cpu == "x64" || current_cpu == "x86" ||
+-                       current_cpu == "arm" || current_cpu == "arm64" ||
+-                       current_cpu == "riscv64" || current_cpu == "loong64"
++stack_scan_supported = (current_cpu == "x64" || current_cpu == "x86" ||
++                        current_cpu == "arm" || current_cpu == "arm64" ||
++                        current_cpu == "riscv64" || current_cpu == "loong64") && (is_clang || is_gcc || is_mingw)
+ 
+ # We want to provide assertions that guard against inconsistent build
+ # args, but there is no point in having them fire if we're not building
+@@ -532,12 +532,6 @@
+ }
+ 
+ declare_args() {
+-  # Assert that PartitionAlloc and MiraclePtr run on C++20 when set to true.
+-  # Embedders may opt-out of using C++ 20 build.
+-  assert_cpp20 = assert_cpp20_default
+-}
+-
+-declare_args() {
+   # Set to true to enable futex priority inheritance.
+   #
+   # Enabled only on 64-bit Android. On 32 bit Android, PI futexes require an
+--- a/base/allocator/partition_allocator/src/partition_alloc/BUILD.gn
++++ b/base/allocator/partition_allocator/src/partition_alloc/BUILD.gn
+@@ -33,7 +33,8 @@
+ # Currently use build_with_chromium not to affect any third_party code,
+ # but if any third_party code wants to use, remove build_with_chromium.
+ use_partition_alloc_as_malloc_on_win_component_build =
+-    build_with_chromium && is_win && is_component_build
++    build_with_chromium && is_win && is_component_build &&
++    use_partition_alloc_as_malloc
+ 
+ # TODO(crbug.com/40276913): Split PartitionAlloc into a public and
+ # private parts. The public config would include add the "./include" dir and
+@@ -92,7 +93,7 @@
+     ]
+ 
+     # clang-cl doesn't know -pedantic, pass it explicitly to the clang driver
+-    if (is_win) {
++    if (is_win && !is_mingw) {
+       cflags += [ "/clang:-pedantic" ]
+     } else {
+       cflags += [ "-pedantic" ]
+@@ -135,7 +136,6 @@
+ pa_buildflag_header("buildflags") {
+   header = "buildflags.h"
+   flags = [
+-    "ASSERT_CPP_20=$assert_cpp20",
+     "BACKUP_REF_PTR_EXTRA_OOB_CHECKS=$backup_ref_ptr_extra_oob_checks",
+     "BACKUP_REF_PTR_POISON_OOB_PTR=$backup_ref_ptr_poison_oob_ptr",
+     "CAN_UNWIND_WITH_FRAME_POINTERS=$can_unwind_with_frame_pointers",
+@@ -263,7 +263,7 @@
+   configs += [ ":dependants_extra_warnings" ]
+ }
+ 
+-if (is_clang_or_gcc) {
++if (is_clang_or_gcc || is_msvc || is_mingw) {
+   config("partition_alloc_implementation") {
+     # See also: `partition_alloc_base/component_export.h`
+     defines = [ "IS_PARTITION_ALLOC_IMPL" ]
+@@ -281,7 +281,7 @@
+ 
+   config("memory_tagging") {
+     if (current_cpu == "arm64" &&
+-        (is_linux || is_chromeos || is_android || is_fuchsia)) {
++        (is_linux || is_chromeos || is_android || is_fuchsia) && !is_gcc) {
+       # base/ has access to the MTE intrinsics because it needs to use them,
+       # but they're not backwards compatible. Use base::CPU::has_mte()
+       # beforehand to confirm or use indirect functions (ifuncs) to select
+@@ -502,7 +502,7 @@
+       # The Android NDK supports PR_MTE_* macros as of NDK r23.
+       defines += [ "HAS_PR_MTE_MACROS" ]
+     }
+-    if (current_cpu == "x64") {
++    if (current_cpu == "x64" && (is_mingw || is_gcc || is_clang)) {
+       assert(stack_scan_supported)
+       sources += [ "stack/asm/x64/push_registers_asm.cc" ]
+     } else if (current_cpu == "x86") {
+@@ -511,7 +511,7 @@
+     } else if (current_cpu == "arm") {
+       assert(stack_scan_supported)
+       sources += [ "stack/asm/arm/push_registers_asm.cc" ]
+-    } else if (current_cpu == "arm64") {
++    } else if (current_cpu == "arm64" && (!is_msvc || is_clang)) {
+       assert(stack_scan_supported)
+       sources += [ "stack/asm/arm64/push_registers_asm.cc" ]
+     } else if (current_cpu == "riscv64") {
+@@ -706,9 +706,11 @@
+         "partition_alloc_base/threading/platform_thread_win.cc",
+         "partition_alloc_base/time/time_win.cc",
+       ]
+-      libs += [
+-        "winmm.lib",  # For timeGetTime.
+-      ]
++      if(!is_mingw) {
++        libs += [
++          "winmm.lib",  # For timeGetTime.
++        ]
++      }
+     }
+ 
+     if (is_posix) {
+@@ -726,7 +728,7 @@
+         "partition_alloc_base/time/time_conversion_posix.cc",
+       ]
+ 
+-      if (is_linux || is_chromeos) {
++      if (is_linux || is_chromeos || is_ohos) {
+         sources += [ "partition_alloc_base/debug/stack_trace_linux.cc" ]
+       }
+ 
+@@ -818,6 +820,10 @@
+       public_deps += [ "//third_party/fuchsia-sdk/sdk/pkg/fit" ]
+     }
+ 
++    if (is_android && !use_custom_libcxx) {
++      deps += [ "//buildtools/third_party/libunwind" ]
++    }
++
+     frameworks = []
+     if (is_apple) {
+       frameworks += [
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/export_template.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/export_template.h
+@@ -183,6 +183,7 @@
+ 
+ PA_EXPORT_TEMPLATE_TEST(DEFAULT, );  // NOLINT
+ PA_EXPORT_TEMPLATE_TEST(DEFAULT, __attribute__((visibility("default"))));
++#if !defined(__MINGW32__)
+ PA_EXPORT_TEMPLATE_TEST(EXPORT_DLLEXPORT, __declspec(dllexport));
+ PA_EXPORT_TEMPLATE_TEST(DEFAULT, __declspec(dllimport));
+ 
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/immediate_crash.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/immediate_crash.h
+@@ -133,7 +133,11 @@
+ // calling function, but to this anonymous lambda. This is still useful as the
+ // full name of the lambda will typically include the name of the function that
+ // calls CHECK() and the debugger will still break at the right line of code.
+-#if !PA_BUILDFLAG(PA_COMPILER_GCC) || defined(__clang__)
++#if PA_BUILDFLAG(PA_COMPILER_MSVC) && !defined(__clang__)
++
++#define PA_WRAPPED_TRAP_SEQUENCE_() PA_TRAP_SEQUENCE1_()
++
++#elif !PA_BUILDFLAG(PA_COMPILER_GCC) || defined(__clang__)
+ 
+ #define PA_WRAPPED_TRAP_SEQUENCE_() PA_TRAP_SEQUENCE_()
+ 
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/time/time_win.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/time/time_win.cc
+@@ -38,6 +38,19 @@
+ 
+ #include "partition_alloc/partition_alloc_base/time/time.h"
+ 
++#ifdef __MINGW64__
++//QTBUG-113821
++#include <windows.h>
++namespace ABI {
++    namespace Windows {
++        namespace Foundation {
++            struct DateTime {
++                INT64 UniversalTime;
++            };
++        }
++    }
++}
++#else
+ #include <windows.foundation.h>
+ // clang-format off
+ #include <windows.h> // Must be included before <mmsystem.h>
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/win/windows_types.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_base/win/windows_types.h
+@@ -85,12 +85,18 @@
+ 
+ // Define some macros needed when prototyping Windows functions.
+ 
++#ifndef DECLSPEC_IMPORT
+ #define DECLSPEC_IMPORT __declspec(dllimport)
++#endif
+ #define WINBASEAPI DECLSPEC_IMPORT
+ #define WINAPI __stdcall
+ 
+ // Needed for LockImpl.
++#ifdef _MSC_VER
+ WINBASEAPI _Releases_exclusive_lock_(*SRWLock) VOID WINAPI
++#else
++VOID WINAPI
++#endif
+     ReleaseSRWLockExclusive(_Inout_ PSRWLOCK SRWLock);
+ WINBASEAPI BOOLEAN WINAPI TryAcquireSRWLockExclusive(_Inout_ PSRWLOCK SRWLock);
+ 
+--- a/base/allocator/partition_allocator/src/partition_alloc/stack/asm/x64/push_registers_asm.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/stack/asm/x64/push_registers_asm.cc
+@@ -19,8 +19,8 @@
+ 
+ // _WIN64 Defined as 1 when the compilation target is 64-bit ARM or x64.
+ // Otherwise, undefined.
+-#ifdef _WIN64
+-
++#if defined(_WIN64)
++#if defined(__clang__) || defined(__MINGW64__)
+ // We maintain 16-byte alignment at calls. There is an 8-byte return address
+ // on the stack and we push 72 bytes which maintains 16-byte stack alignment
+ // at the call.
+--- a/base/allocator/partition_allocator/src/partition_alloc/stack/stack.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/stack/stack.cc
+@@ -94,6 +94,7 @@
+ }
+ 
+ PA_NOINLINE uintptr_t* GetStackPointer() {
++#if defined(COMPILER_GCC) || defined(__clang__)
+   return reinterpret_cast<uintptr_t*>(__builtin_frame_address(0));
+ }
+ 
+--- a/base/debug/handle_hooks_win.cc
++++ b/base/debug/handle_hooks_win.cc
+@@ -9,6 +9,8 @@
+ #include <psapi.h>
+ #include <stddef.h>
+ 
++#include <memory>
++
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/numerics/safe_conversions.h"
+--- a/base/enterprise_util_win.cc
++++ b/base/enterprise_util_win.cc
+@@ -16,14 +16,22 @@
+   // they are managed.
+   // In addition, simply being joined to AAD does not mean the device is being
+   // managed by the AAD tenant, so checking for AAD join is not included here.
++#if defined(COMPILER_MSVC)
+   return base::win::IsEnrolledToDomain() ||
+          base::win::IsDeviceRegisteredWithManagement();
++#else
++  return base::win::IsEnrolledToDomain();
++#endif
+ }
+ 
+ bool IsEnterpriseDevice() {
+   // Both legacy domain join and AAD join represent machine-wide enterprise
+   // join.
++#if defined(COMPILER_MSVC)
+   return base::win::IsEnrolledToDomain() || base::win::IsJoinedToAzureAD();
++#else
++  return base::win::IsEnrolledToDomain();
++#endif
+ }
+ 
+ }  // namespace base
+--- a/base/export_template.h
++++ b/base/export_template.h
+@@ -137,8 +137,10 @@
+ 
+ EXPORT_TEMPLATE_TEST(DEFAULT, );
+ EXPORT_TEMPLATE_TEST(DEFAULT, __attribute__((visibility("default"))));
++#if defined(_MSC_VER)
+ EXPORT_TEMPLATE_TEST(EXPORT_DLLEXPORT, __declspec(dllexport));
+ EXPORT_TEMPLATE_TEST(DEFAULT, __declspec(dllimport));
++#endif
+ 
+ #undef EXPORT_TEMPLATE_TEST
+ #undef EXPORT_TEMPLATE_TEST_DEFAULT_DEFAULT
+--- a/base/lazy_instance.h
++++ b/base/lazy_instance.h
+@@ -173,7 +173,7 @@
+   // MSVC gives a warning that the alignment expands the size of the
+   // LazyInstance struct to make the size a multiple of the alignment. This
+   // is expected in this case.
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #pragma warning(push)
+ #pragma warning(disable : 4324)
+ #endif
+@@ -186,7 +186,7 @@
+   // Preallocated space for the Type instance.
+   alignas(Type) char private_buf_[sizeof(Type)];
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #pragma warning(pop)
+ #endif
+ 
+--- a/base/memory/aligned_memory.cc
++++ b/base/memory/aligned_memory.cc
+@@ -22,7 +22,7 @@
+   DCHECK(std::has_single_bit(alignment));
+   DCHECK_EQ(alignment % sizeof(void*), 0U);
+   void* ptr = nullptr;
+-#if defined(COMPILER_MSVC)
++#if BUILDFLAG(IS_WIN)
+   ptr = _aligned_malloc(size, alignment);
+ #elif BUILDFLAG(IS_ANDROID)
+   // Android technically supports posix_memalign(), but does not expose it in
+--- a/base/memory/aligned_memory.h
++++ b/base/memory/aligned_memory.h
+@@ -18,7 +18,7 @@
+ #include "base/containers/span.h"
+ #include "build/build_config.h"
+ 
+-#if defined(COMPILER_MSVC)
++#if BUILDFLAG(IS_WIN)
+ #include <malloc.h>
+ #else
+ #include <stdlib.h>
+@@ -72,7 +72,7 @@
+ 
+ // Deallocate memory allocated by `AlignedAlloc`.
+ inline void AlignedFree(void* ptr) {
+-#if defined(COMPILER_MSVC)
++#if BUILDFLAG(IS_WIN)
+   _aligned_free(ptr);
+ #else
+   free(ptr);
+--- a/base/memory/protected_memory.h
++++ b/base/memory/protected_memory.h
+@@ -95,6 +95,24 @@
+ #include "base/thread_annotations.h"
+ #include "build/build_config.h"
+ 
++#if defined(__MINGW32__)
++// lld in MinGW mode folds the prot$ subsections into .data, so the protected
++// section is never mapped read-only and the initializer CHECKs abort every
++// renderer. Override the prebuilt buildflag header, which -thirdparty
++// generates and core reuses.
++#undef BUILDFLAG_INTERNAL_PROTECTED_MEMORY_ENABLED
++#define BUILDFLAG_INTERNAL_PROTECTED_MEMORY_ENABLED() (0)
++#endif
++
++#if defined(__MINGW32__)
++// lld in MinGW mode folds the prot$ subsections into .data, so the protected
++// section is never mapped read-only and the initializer CHECKs abort every
++// renderer. Override the prebuilt buildflag header, which -thirdparty
++// generates and core reuses.
++#undef BUILDFLAG_INTERNAL_PROTECTED_MEMORY_ENABLED
++#define BUILDFLAG_INTERNAL_PROTECTED_MEMORY_ENABLED() (0)
++#endif
++
+ #if BUILDFLAG(PROTECTED_MEMORY_ENABLED)
+ #if BUILDFLAG(IS_WIN)
+ // Define a read-write prot section. The $a, $mem, and $z 'sub-sections' are
+--- a/base/power_monitor/speed_limit_observer_win.cc
++++ b/base/power_monitor/speed_limit_observer_win.cc
+@@ -24,7 +24,9 @@
+ namespace {
+ 
+ // From ntdef.f
++#ifndef NT_SUCCESS
+ #define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
++#endif
+ 
+ // We poll for new speed-limit values once every second.
+ constexpr base::TimeDelta kSampleInterval = base::Seconds(1);
+--- a/base/process/memory_win.cc
++++ b/base/process/memory_win.cc
+@@ -38,9 +38,13 @@
+ }
+ 
+ void EnableTerminationOnOutOfMemory() {
++#if defined(COMPILER_GCC)
++  std::set_new_handler(nullptr);
++#else
+   constexpr int kCallNewHandlerOnAllocationFailure = 1;
+   _set_new_handler(&ReleaseReservationOrTerminate);
+   _set_new_mode(kCallNewHandlerOnAllocationFailure);
++#endif
+ }
+ 
+ bool UncheckedMalloc(size_t size, void** result) {
+--- a/base/strings/to_string.h
++++ b/base/strings/to_string.h
+@@ -5,6 +5,7 @@
+ #ifndef BASE_STRINGS_TO_STRING_H_
+ #define BASE_STRINGS_TO_STRING_H_
+ 
++#include <cstdint>
+ #include <concepts>
+ #include <memory>
+ #include <sstream>
+--- a/base/test/BUILD.gn
++++ b/base/test/BUILD.gn
+@@ -35,6 +35,7 @@
+   ]
+ }
+ 
++if (enable_rust) {
+ rust_static_library("test_rust_logger_consumer") {
+   allow_unsafe = true  # Unsafe needed for FFI
+   testonly = true
+@@ -45,6 +46,7 @@
+ 
+   cxx_bindings = [ "logging/test_rust_logger_consumer.rs" ]
+ }
++}
+ 
+ static_library("test_support") {
+   testonly = true
+@@ -213,6 +215,12 @@
+     "//third_party/libxml:xml_reader",
+   ]
+ 
++  if (!enable_rust) {
++    public_deps -= [
++      ":test_rust_logger_consumer",
++    ]
++  }
++
+   # Cronet doesn't need the Perfetto test support stuff. This dependency is
+   # problematic for Cronet because of targets like
+   #   //third_party/perfetto/src/trace_processor/perfetto_sql/stdlib:stdlib_generated_file
+--- a/base/third_party/double_conversion/BUILD.gn
++++ b/base/third_party/double_conversion/BUILD.gn
+@@ -5,10 +5,12 @@
+ config("config") {
+   visibility = [ ":double_conversion" ]
+ 
+-  cflags = [
+-    "-Wno-unused-const-variable",
+-    "-Wno-unused-function",
+-  ]
++  if (is_clang || !is_win) {
++    cflags = [
++      "-Wno-unused-const-variable",
++      "-Wno-unused-function",
++    ]
++  }
+ }
+ 
+ static_library("double_conversion") {
+--- a/base/trace_event/trace_logging_minimal_win.cc
++++ b/base/trace_event/trace_logging_minimal_win.cc
+@@ -15,6 +15,18 @@
+ #include "base/logging.h"
+ #include "base/numerics/checked_math.h"
+ 
++#if defined(__MINGW32__)
++#ifndef EventProviderSetTraits
++#define EventProviderSetTraits static_cast<EVENT_INFO_CLASS>(2)
++#endif
++#ifndef EVENT_DATA_DESCRIPTOR_TYPE_EVENT_METADATA
++#define EVENT_DATA_DESCRIPTOR_TYPE_EVENT_METADATA 1
++#endif
++#ifndef EVENT_DATA_DESCRIPTOR_TYPE_PROVIDER_METADATA
++#define EVENT_DATA_DESCRIPTOR_TYPE_PROVIDER_METADATA 2
++#endif
++#endif
++
+ TlmProvider::TlmProvider() noexcept = default;
+ 
+ TlmProvider::~TlmProvider() {
+--- a/base/trace_event/trace_logging_minimal_win.h
++++ b/base/trace_event/trace_logging_minimal_win.h
+@@ -264,11 +264,6 @@
+   template <class... FieldTys>
+   struct DataDescCountSum;  // undefined
+ 
+-  template <>
+-  struct DataDescCountSum<> {
+-    static constexpr uint8_t value = 0;
+-  };
+-
+   template <class FieldTy1, class... FieldTyRest>
+   struct DataDescCountSum<FieldTy1, FieldTyRest...> {
+     static constexpr uint8_t value =
+@@ -327,6 +322,11 @@
+   char provider_metadata_[kMaxProviderMetadataSize] = {};
+ };
+ 
++template <>
++struct TlmProvider::DataDescCountSum<> {
++  static constexpr uint8_t value = 0;
++};
++
+ // Base class for field types.
+ // It's expected that data (name, value) will outlive the TlmFieldBase object.
+ class BASE_EXPORT TlmFieldBase {
+--- a/base/win/BUILD.gn
++++ b/base/win/BUILD.gn
+@@ -12,8 +12,8 @@
+ }
+ 
+ # Ensure that the handle verifier is always used in a single module mode for the
+-# component builds.
+-if (is_component_build) {
++# component builds and for consumers of a component-built SDK.
++if (is_component_build || chromium_base_sdk_gni != "") {
+   single_module_mode_handle_verifier = true
+ }
+ 
+--- a/base/win/com_init_balancer.h
++++ b/base/win/com_init_balancer.h
+@@ -7,7 +7,9 @@
+ 
+ #include <objidl.h>
+ #include <winnt.h>
++#if defined(COMPILER_MSVC)
+ #include <wrl/implements.h>
++#endif
+ 
+ #include <optional>
+ 
+@@ -28,9 +30,13 @@
+ // revoke the registered spy and allow for the successful uninitialization of
+ // the COM library.
+ class BASE_EXPORT ComInitBalancer
++#if defined(COMPILER_MSVC)
+     : public Microsoft::WRL::RuntimeClass<
+           Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+           IInitializeSpy> {
++#else
++    : public IInitializeSpy {
++#endif
+  public:
+   // Constructs a COM initialize balancer. |co_init| defines the apartment's
+   // concurrency model used by the balancer.
+@@ -39,7 +45,7 @@
+   ComInitBalancer(const ComInitBalancer&) = delete;
+   ComInitBalancer& operator=(const ComInitBalancer&) = delete;
+ 
+-  ~ComInitBalancer() override;
++  ~ComInitBalancer();
+ 
+   // Disables balancer by revoking the registered spy and consequently
+   // unblocking attempts to uninitialize the COM library.
+@@ -50,12 +56,12 @@
+  private:
+   // IInitializeSpy:
+   IFACEMETHODIMP PreInitialize(DWORD apartment_type,
+-                               DWORD reference_count) override;
++                               DWORD reference_count);
+   IFACEMETHODIMP PostInitialize(HRESULT result,
+                                 DWORD apartment_type,
+-                                DWORD new_reference_count) override;
+-  IFACEMETHODIMP PreUninitialize(DWORD reference_count) override;
+-  IFACEMETHODIMP PostUninitialize(DWORD new_reference_count) override;
++                                DWORD new_reference_count);
++  IFACEMETHODIMP PreUninitialize(DWORD reference_count);
++  IFACEMETHODIMP PostUninitialize(DWORD new_reference_count);
+ 
+   const DWORD co_init_;
+ 
+--- a/base/win/core_winrt_util.h
++++ b/base/win/core_winrt_util.h
+@@ -28,6 +28,7 @@
+ // Retrieves an activation factory for the type specified.
+ template <typename InterfaceType, wchar_t const* runtime_class_id>
+ HRESULT GetActivationFactory(InterfaceType** factory) {
++#if defined(COMPILER_MSVC)
+   ScopedHString class_id_hstring = ScopedHString::Create(runtime_class_id);
+   if (!class_id_hstring.is_valid()) {
+     return E_FAIL;
+@@ -35,6 +36,7 @@
+ 
+   return base::win::RoGetActivationFactory(class_id_hstring.get(),
+                                            IID_PPV_ARGS(factory));
++#endif
+ }
+ 
+ }  // namespace base::win
+--- a/base/win/default_apps_util.cc
++++ b/base/win/default_apps_util.cc
+@@ -34,6 +34,9 @@
+                                            int flags) = 0;
+ };
+ 
++constexpr IID IID_IOpenWithLauncher = {
++    0x6a283fe2, 0xecfa, 0x4599, {0x91, 0xc4, 0xe8, 0x09, 0x57, 0x13, 0x7b, 0x26}};
++
+ // Returns the class ID for the "Execute Unknown" class, read from
+ // `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\OpenWith`.
+ // Returns std::nullopt upon failure.
+@@ -143,8 +146,9 @@
+   }
+   Microsoft::WRL::ComPtr<IOpenWithLauncher> open_with_launcher;
+   if (FAILED(::CoCreateInstance(*open_with_launcher_clsid, nullptr,
+-                                CLSCTX_LOCAL_SERVER,
+-                                IID_PPV_ARGS(&open_with_launcher)))) {
++                                CLSCTX_LOCAL_SERVER, IID_IOpenWithLauncher,
++                                reinterpret_cast<void**>(
++                                    open_with_launcher.GetAddressOf())))) {
+     RecordOpenWithLauncherResult(OpenWithLauncherResult::kComError);
+     return false;
+   }
+--- a/base/win/post_async_results.h
++++ b/base/win/post_async_results.h
+@@ -5,6 +5,8 @@
+ #ifndef BASE_WIN_POST_ASYNC_RESULTS_H_
+ #define BASE_WIN_POST_ASYNC_RESULTS_H_
+ 
++#ifdef _MSC_VER
++
+ #include <unknwn.h>
+ 
+ #include <windows.foundation.h>
+@@ -350,4 +352,6 @@
+ }  // namespace win
+ }  // namespace base
+ 
++#endif
++
+ #endif  // BASE_WIN_POST_ASYNC_RESULTS_H_
+--- a/base/win/propvarutil.h
++++ b/base/win/propvarutil.h
+@@ -11,7 +11,11 @@
+ #include "base/win/windows_undefines.inc"
+ // clang-format on
+ 
++#if defined(COMPILER_MSVC)
+ #include <propvarutil.h>
++#else
++#include_next <propvarutil.h>
++#endif
+ 
+ // Undefine the poisonous defines
+ #include "base/win/windows_undefines.inc"  // NOLINT(build/include)
+--- a/base/win/scoped_com_initializer.cc
++++ b/base/win/scoped_com_initializer.cc
+@@ -4,7 +4,9 @@
+ 
+ #include "base/win/scoped_com_initializer.h"
+ 
++#if defined(COMPILER_MSVC)
+ #include <wrl/implements.h>
++#endif
+ 
+ #include <ostream>
+ 
+@@ -48,6 +50,7 @@
+ void ScopedCOMInitializer::Initialize(COINIT init,
+                                       Uninitialization uninitialization) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++#if defined(COMPILER_MSVC)
+   // COINIT_DISABLE_OLE1DDE is always added based on:
+   // https://docs.microsoft.com/en-us/windows/desktop/learnwin32/initializing-the-com-library
+   if (uninitialization == Uninitialization::kBlockPremature) {
+@@ -73,6 +76,7 @@
+       hr_ == HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY)) {
+     base::win::OnResourceExhausted();
+   }
++#endif
+ }
+ 
+ }  // namespace win
+--- a/base/win/scoped_gdi_object.h
++++ b/base/win/scoped_gdi_object.h
+@@ -46,7 +46,7 @@
+ // `#include`s this one.
+ #define DECLARE_TRAIT_SPECIALIZATION(T) \
+   template <>                           \
+-  void ScopedGDIObjectTraits<T>::Free(T object);
++  BASE_EXPORT void ScopedGDIObjectTraits<T>::Free(T object);
+ DECLARE_TRAIT_SPECIALIZATION(HBITMAP)
+ DECLARE_TRAIT_SPECIALIZATION(HBRUSH)
+ DECLARE_TRAIT_SPECIALIZATION(HFONT)
+--- a/base/win/scoped_variant.cc
++++ b/base/win/scoped_variant.cc
+@@ -107,10 +107,15 @@
+ 
+ VARIANT ScopedVariant::Copy() const {
+   VARIANT ret = {{{VT_EMPTY}}};
++#if defined(COMPILER_GCC) // FIXME: VariantCopy is implemented differently
++  ::VariantCopy(&ret, const_cast<VARIANT*>(&var_));
++#else
+   ::VariantCopy(&ret, &var_);
++#endif
+   return ret;
+ }
+ 
++
+ int ScopedVariant::Compare(const VARIANT& other, bool ignore_case) const {
+   DCHECK(!V_ISARRAY(&var_))
+       << "Comparison is not supported when |this| owns a SAFEARRAY";
+@@ -179,7 +184,15 @@
+ 
+   // 5. Otherwise returns the lexicographical comparison of the values held by
+   //    the two VARIANTS that share the same VARTYPE.
++#if defined(COMPILER_GCC) // FIXME: VariantCompare is not yet supported
++  PROPVARIANT var1;
++  PROPVARIANT var2;
++  VariantToPropVariant(&var_, &var1);
++  VariantToPropVariant(&other, &var2);
++  return PropVariantCompareEx(var1, var2, PVCU_DEFAULT, PVCHF_DEFAULT);
++#else
+   return ::VariantCompare(var_, other);
++#endif
+ }
+ 
+ void ScopedVariant::Set(const wchar_t* str) {
+@@ -291,7 +304,11 @@
+ 
+ void ScopedVariant::Set(const VARIANT& var) {
+   DCHECK(!IsLeakableVarType(var_.vt)) << "leaking variant: " << var_.vt;
++#if defined(COMPILER_GCC) // FIXME: VariantCopy is implemented differently
++  if (FAILED(::VariantCopy(&var_, const_cast<VARIANT*>(&var)))) {
++#else
+   if (FAILED(::VariantCopy(&var_, &var))) {
++#endif
+     DLOG(ERROR) << "VariantCopy failed";
+     var_.vt = VT_EMPTY;
+   }
+--- a/base/win/shlwapi.h
++++ b/base/win/shlwapi.h
+@@ -11,7 +11,11 @@
+ #include "base/win/windows_undefines.inc"
+ // clang-format on
+ 
++#if defined(COMPILER_MSVC)
+ #include <shlwapi.h>
++#else
++#include_next <shlwapi.h>
++#endif
+ 
+ // Undefine the poisonous defines
+ #include "base/win/windows_undefines.inc"  // NOLINT(build/include)
+--- a/base/win/sphelper.h
++++ b/base/win/sphelper.h
+@@ -11,7 +11,11 @@
+ #include "base/win/windows_undefines.inc"
+ // clang-format on
+ 
++#if defined(COMPILER_MSVC)
+ #include <sphelper.h>
++#else
++#include_next <sphelper.h>
++#endif
+ 
+ // Undefine the poisonous defines
+ #include "base/win/windows_undefines.inc"  // NOLINT(build/include)
+--- a/base/win/variant_vector.h
++++ b/base/win/variant_vector.h
+@@ -62,7 +62,11 @@
+     }
+     AssertVartype<ExpectedVartype>();
+     ScopedVariant scoped_variant;
+-    scoped_variant.Set(value);
++    if constexpr (ExpectedVartype == VT_DATE) {
++      scoped_variant.SetDate(value);
++    } else {
++      scoped_variant.Set(value);
++    }
+     vector_.push_back(std::move(scoped_variant));
+   }
+ 
+@@ -80,20 +84,6 @@
+     vector_.push_back(std::move(scoped_variant));
+   }
+ 
+-  // Specialize VT_DATE because ScopedVariant has a separate SetDate method,
+-  // this is because VT_R8 and VT_DATE share the same underlying type.
+-  template <>
+-  void Insert<VT_DATE>(
+-      typename internal::VariantConverter<VT_DATE>::Type value) {
+-    if (vartype_ == VT_EMPTY) {
+-      vartype_ = VT_DATE;
+-    }
+-    AssertVartype<VT_DATE>();
+-    ScopedVariant scoped_variant;
+-    scoped_variant.SetDate(value);
+-    vector_.push_back(std::move(scoped_variant));
+-  }
+-
+   // Populates a VARIANT based on what is stored, transferring ownership
+   // of managed contents.
+   // This is only valid when the VariantVector is empty or has a single element.
+--- a/base/win/vector.h
++++ b/base/win/vector.h
+@@ -5,6 +5,7 @@
+ #ifndef BASE_WIN_VECTOR_H_
+ #define BASE_WIN_VECTOR_H_
+ 
++#if defined(COMPILER_MSVC)
+ #include <ivectorchangedeventargs.h>
+ #include <windows.foundation.collections.h>
+ #include <wrl/implements.h>
+@@ -410,4 +411,6 @@
+ }  // namespace win
+ }  // namespace base
+ 
++#endif // COMPILER_MSVC
++
+ #endif  // BASE_WIN_VECTOR_H_
+--- a/base/win/win_util.cc
++++ b/base/win/win_util.cc
+@@ -20,7 +20,9 @@
+ #include <cfgmgr32.h>
+ #include <inspectable.h>
+ #include <lm.h>
++#if defined(COMPILER_MSVC)
+ #include <mdmregistration.h>
++#endif
+ #include <ntstatus.h>
+ #include <powrprof.h>
+ #include <propkey.h>
+@@ -162,6 +164,7 @@
+ }
+ 
+ bool* GetRegisteredWithManagementStateStorage() {
++#if defined(COMPILER_MSVC)
+   static bool state = [] {
+     // Mitigate the issues caused by loading DLLs on a background thread
+     // (http://crbug/973868).
+@@ -190,10 +193,14 @@
+   }();
+ 
+   return &state;
++#else
++  return nullptr;
++#endif
+ }
+ 
+ // TODO (crbug/1300219): return a DSREG_JOIN_TYPE* instead of bool*.
+ bool* GetAzureADJoinStateStorage() {
++#if defined(COMPILER_MSVC)
+   static bool state = [] {
+     base::ElapsedTimer timer;
+ 
+@@ -232,6 +239,9 @@
+     return is_aad_joined;
+   }();
+   return &state;
++#else
++  return nullptr;
++#endif
+ }
+ 
+ NativeLibrary PinUser32Internal(NativeLibraryLoadError* error) {
+@@ -442,6 +452,7 @@
+ // Convertible(5), or Detachable(6).
+ // https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-deployment-deviceform
+ bool& IsDeviceFormConvertible() {
++#if defined(COMPILER_MSVC)
+   static bool is_convertible = [] {
+     DWORD deviceForm = DEVICEFAMILYDEVICEFORM_UNKNOWN;
+     using lpfnRtlGetDeviceFamilyInfo =
+@@ -460,6 +471,7 @@
+            (deviceForm == DEVICEFAMILYDEVICEFORM_DETACHABLE);
+   }();
+   return is_convertible;
++#endif
+ }
+ 
+ // Returns a reference to a cached boolean that is true if the device hardware
+@@ -618,6 +630,7 @@
+ // it to always return UserInteractionMode_Touch which as per documentation
+ // indicates tablet mode.
+ bool IsWindows10TabletMode(HWND hwnd) {
++#if defined(COMPILER_MSVC)
+   ScopedHString view_settings_guid = ScopedHString::Create(
+       RuntimeClass_Windows_UI_ViewManagement_UIViewSettings);
+   Microsoft::WRL::ComPtr<IUIViewSettingsInterop> view_settings_interop;
+@@ -642,6 +655,9 @@
+   }
+ 
+   return mode == ABI::Windows::UI::ViewManagement::UserInteractionMode_Touch;
++#else
++  return false;
++#endif
+ }
+ 
+ void IsDeviceSlateWithKeyboard(HWND hwnd,
+@@ -826,7 +842,9 @@
+   // Disabling the _CALL_REPORTFAULT behavior is important since otherwise it
+   // has the sideffect of clearing our exception filter, which means we
+   // don't get any crash.
++#if defined(COMPILER_MSVC) || (defined(COMPILER_GCC) && defined(_UCRT))
+   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
++#endif
+ 
+   // Set a SIGABRT handler for good measure. We will crash even if the default
+   // is left in place, however this allows us to crash earlier. And it also
+@@ -1001,13 +1019,17 @@
+ }
+ 
+ void EnableFlicks(HWND hwnd) {
++#if defined(COMPILER_MSVC)
+   ::RemoveProp(hwnd, MICROSOFT_TABLETPENSERVICE_PROPERTY);
++#endif
+ }
+ 
+ void DisableFlicks(HWND hwnd) {
++#if defined(COMPILER_MSVC)
+   ::SetProp(hwnd, MICROSOFT_TABLETPENSERVICE_PROPERTY,
+             reinterpret_cast<HANDLE>(TABLET_DISABLE_FLICKS |
+                                      TABLET_DISABLE_FLICKFALLBACKKEYS));
++#endif
+ }
+ 
+ void EnableHighDPISupport() {
+--- a/base/win/windows_types.h
++++ b/base/win/windows_types.h
+@@ -11,6 +11,8 @@
+ // Needed for function prototypes.
+ #include <sal.h>
+ #include <specstrings.h>
++#include <share.h> // for _SH_DENYNO
++#include <stdint.h>
+ 
+ #include "base/win/win_handle_types.h"
+ 
+@@ -22,8 +24,8 @@
+ 
+ typedef unsigned long DWORD;  // NOLINT(runtime/int)
+ typedef long LONG;            // NOLINT(runtime/int)
+-typedef __int64 LONGLONG;
+-typedef unsigned __int64 ULONGLONG;
++typedef int64_t LONGLONG;
++typedef uint64_t ULONGLONG;
+ 
+ #define VOID void
+ typedef char CHAR;
+@@ -32,7 +34,7 @@
+ typedef int INT;
+ typedef unsigned int UINT;
+ typedef unsigned int* PUINT;
+-typedef unsigned __int64 UINT64;
++typedef uint64_t UINT64;
+ typedef void* LPVOID;
+ typedef void* PVOID;
+ typedef void* HANDLE;
+@@ -45,11 +47,11 @@
+ typedef WORD ATOM;
+ 
+ #if defined(_WIN64)
+-typedef __int64 INT_PTR, *PINT_PTR;
+-typedef unsigned __int64 UINT_PTR, *PUINT_PTR;
++typedef int64_t INT_PTR, *PINT_PTR;
++typedef uint64_t UINT_PTR, *PUINT_PTR;
+ 
+-typedef __int64 LONG_PTR, *PLONG_PTR;
+-typedef unsigned __int64 ULONG_PTR, *PULONG_PTR;
++typedef int64_t LONG_PTR, *PLONG_PTR;
++typedef uint64_t ULONG_PTR, *PULONG_PTR;
+ #else
+ typedef __w64 int INT_PTR, *PINT_PTR;
+ typedef __w64 unsigned int UINT_PTR, *PUINT_PTR;
+@@ -206,11 +208,30 @@
+ // Work around there being two slightly different definitions in the SDK.
+ #define INVALID_HANDLE_VALUE ((HANDLE)(LONG_PTR)-1)
+ #endif
++#ifndef TLS_OUT_OF_INDEXES
+ #define TLS_OUT_OF_INDEXES ((DWORD)0xFFFFFFFF)
++#endif
+ #define HTNOWHERE 0
+ #define MAX_PATH 260
+ #define CS_GLOBALCLASS 0x4000
+ 
++#ifndef _MSC_VER
++#undef ERROR_SUCCESS
++#undef ERROR_FILE_NOT_FOUND
++#undef ERROR_ACCESS_DENIED
++#undef ERROR_INVALID_HANDLE
++#undef ERROR_SHARING_VIOLATION
++#undef ERROR_LOCK_VIOLATION
++#undef ERROR_MORE_DATA
++#undef REG_BINARY
++#undef REG_NONE
++#undef READ_CONTROL
++#undef SYNCHRONIZE
++#undef HKEY_CLASSES_ROOT
++#undef HKEY_LOCAL_MACHINE
++#undef HKEY_CURRENT_USER
++#endif
++
+ #define ERROR_SUCCESS 0L
+ #define ERROR_FILE_NOT_FOUND 2L
+ #define ERROR_ACCESS_DENIED 5L
+@@ -226,8 +247,12 @@
+ #define STATUS_PENDING ((DWORD   )0x00000103L)
+ #endif  // STATUS_PENDING
+ #define STILL_ACTIVE STATUS_PENDING
++#ifndef SUCCEEDED
+ #define SUCCEEDED(hr) (((HRESULT)(hr)) >= 0)
++#endif
++#ifndef FAILED
+ #define FAILED(hr) (((HRESULT)(hr)) < 0)
++#endif
+ 
+ #define HKEY_CLASSES_ROOT (( HKEY ) (ULONG_PTR)((LONG)0x80000000) )
+ #define HKEY_LOCAL_MACHINE (( HKEY ) (ULONG_PTR)((LONG)0x80000002) )
+@@ -248,7 +273,9 @@
+ 
+ #define STANDARD_RIGHTS_READ (READ_CONTROL)
+ #define STANDARD_RIGHTS_WRITE (READ_CONTROL)
++#ifndef STANDARD_RIGHTS_ALL
+ #define STANDARD_RIGHTS_ALL (0x001F0000L)
++#endif
+ 
+ #define KEY_READ                ((STANDARD_RIGHTS_READ       |\
+                                   KEY_QUERY_VALUE            |\
+@@ -285,18 +312,28 @@
+ 
+ // Define some macros needed when prototyping Windows functions.
+ 
++#ifndef DECLSPEC_IMPORT
+ #define DECLSPEC_IMPORT __declspec(dllimport)
++#endif
+ #define WINBASEAPI DECLSPEC_IMPORT
+ #define WINUSERAPI DECLSPEC_IMPORT
+ #define WINAPI __stdcall
++#ifndef APIENTRY
+ #define APIENTRY WINAPI
++#endif
++#ifndef CALLBACK
+ #define CALLBACK __stdcall
++#endif
+ #define NTAPI __stdcall
+ 
+ typedef INT_PTR(WINAPI* FARPROC)();
+ 
+ // Needed for LockImpl.
++#ifdef _MSC_VER
+ WINBASEAPI _Releases_exclusive_lock_(*SRWLock) VOID WINAPI
++#else
++VOID WINAPI
++#endif
+     ReleaseSRWLockExclusive(_Inout_ PSRWLOCK SRWLock);
+ WINBASEAPI BOOLEAN WINAPI TryAcquireSRWLockExclusive(_Inout_ PSRWLOCK SRWLock);
+ 
+@@ -362,6 +399,29 @@
+ // undefined everywhere. As windows.h is removed from more source files we may
+ // be able to shorten this list.
+ 
++#ifndef _MSC_VER
++#undef CopyFile
++#undef CreateDirectory
++#undef CreateFile
++#undef CreateService
++#undef DeleteFile
++#undef DispatchMessage
++#undef DrawText
++#undef FindFirstFile
++#undef FindNextFile
++#undef GetClassName
++#undef GetCurrentDirectory
++#undef GetCurrentTime
++#undef GetFileAttributes
++#undef GetMessage
++#undef LoadIcon
++#undef PostMessage
++#undef ReplaceFile
++#undef SendMessage
++#undef SendMessageCallback
++#undef SetCurrentDirectory
++#endif
++
+ #define CopyFile CopyFileW
+ #define CreateDirectory CreateDirectoryW
+ #define CreateFile CreateFileW
+--- a/base/win/windows_version.cc
++++ b/base/win/windows_version.cc
+@@ -23,7 +23,7 @@
+ #include "base/win/registry.h"
+ #include "build/build_config.h"
+ 
+-#if !defined(__clang__) && _MSC_FULL_VER < 191125507
++#if !defined(__clang__) && defined(_MSC_VER) && _MSC_FULL_VER < 191125507
+ #error VS 2017 Update 3.2 or higher is required
+ #endif
+ 
+--- a/base/win/wrapped_window_proc.h
++++ b/base/win/wrapped_window_proc.h
+@@ -13,6 +13,7 @@
+ #include <windows.h>
+ 
+ #include "base/base_export.h"
++#include "build/build_config.h"
+ 
+ namespace base {
+ namespace win {

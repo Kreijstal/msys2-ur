@@ -1,0 +1,148 @@
+--- a/third_party/electron_node/deps/cares/unofficial.gni
++++ b/third_party/electron_node/deps/cares/unofficial.gni
+@@ -52,8 +52,8 @@
+ 
+     if (is_win) {
+       libs = [
+-        "ws2_32.lib",
+-        "iphlpapi.lib",
++        "ws2_32",
++        "iphlpapi",
+       ]
+     }
+ 
+--- a/third_party/electron_node/deps/openssl/unofficial.gni
++++ b/third_party/electron_node/deps/openssl/unofficial.gni
+@@ -70,7 +70,7 @@
+       ]
+     }
+     if (is_win) {
+-      libs = [ "crypt32.lib" ]
++      libs = [ "crypt32" ]
+     } else if (is_linux) {
+       libs = [ "atomic" ]
+     }
+--- a/third_party/electron_node/deps/uv/src/win/util.c
++++ b/third_party/electron_node/deps/uv/src/win/util.c
+@@ -627,7 +627,7 @@
+ 
+     uv__convert_utf16_to_utf8(cpu_brand,
+                               cpu_brand_size / sizeof(WCHAR),
+-                              &(cpu_info->model));
++                              (char **)&(cpu_info->model));
+   }
+ 
+   uv__free(sppi);
+--- a/third_party/electron_node/deps/uv/unofficial.gni
++++ b/third_party/electron_node/deps/uv/unofficial.gni
+@@ -77,13 +77,13 @@
+ 
+     if (is_win) {
+       libs = [
+-        "advapi32.lib",
+-        "iphlpapi.lib",
+-        "psapi.lib",
+-        "shell32.lib",
+-        "user32.lib",
+-        "userenv.lib",
+-        "ws2_32.lib",
++        "advapi32",
++        "iphlpapi",
++        "psapi",
++        "shell32",
++        "user32",
++        "userenv",
++        "ws2_32",
+       ]
+     }
+     if (is_posix) {
+--- a/third_party/electron_node/src/inspector/unofficial.gni
++++ b/third_party/electron_node/src/inspector/unofficial.gni
+@@ -69,7 +69,7 @@
+   }
+ 
+   action_foreach("node_protocol_json") {
+-    script = "$node_v8_path/third_party/inspector_protocol/convert_protocol_to_json.py"
++    script = "$node_inspector_protocol_path/convert_protocol_to_json.py"
+     sources = [ "node_protocol.pdl", v8_inspector_js_protocol ]
+     outputs = [ "$node_gen_dir/src/{{source_name_part}}.json" ]
+     args = [ "{{source}}" ] + rebase_path(outputs, root_build_dir)
+--- a/third_party/electron_node/src/node.cc
++++ b/third_party/electron_node/src/node.cc
+@@ -108,7 +108,7 @@
+ #include <sanitizer/lsan_interface.h>
+ #endif
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ #include <direct.h>
+ #include <io.h>
+ #define STDIN_FILENO 0
+--- a/third_party/electron_node/src/node_process_methods.cc
++++ b/third_party/electron_node/src/node_process_methods.cc
+@@ -24,12 +24,11 @@
+ #include <climits>  // PATH_MAX
+ #include <cstdio>
+ 
+-#if defined(_MSC_VER)
++#if defined(_WIN32)
+ #include <direct.h>
+ #include <io.h>
+ #include <process.h>
+ #define umask _umask
+-typedef int mode_t;
+ #else
+ #include <pthread.h>
+ #include <sys/resource.h>  // getrlimit, setrlimit
+--- a/third_party/electron_node/tools/generate_config_gypi.py
++++ b/third_party/electron_node/tools/generate_config_gypi.py
+@@ -10,6 +10,7 @@
+ import argparse
+ import json
+ import re
++import shutil
+ import os
+ import subprocess
+ import sys
+@@ -19,7 +20,9 @@
+ 
+ # Regex used for parsing results of "gn args".
+ GN_RE = re.compile(r'(\w+)\s+=\s+(.*?)$', re.MULTILINE)
+-GN = 'gn.bat' if sys.platform == 'win32' else 'gn'
++# The out dir may sit outside the source tree.
++SRC_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
++GN = 'gn.bat' if sys.platform == 'win32' and shutil.which('gn.bat') else 'gn'
+ 
+ def bool_to_number(v):
+   return 1 if v else 0
+@@ -30,7 +33,7 @@
+ def get_gn_config(out_dir):
+   # Read args from GN configurations.
+   gn_args = subprocess.check_output(
+-      [GN, 'args', '--list', '--short', '-C', out_dir])
++      [GN, '--root=' + SRC_ROOT, '--root-target=//electron', 'args', '--list', '--short', '-C', out_dir])
+   config = dict(re.findall(GN_RE, gn_args.decode()))
+   # Get napi_build_version from Node, which is not part of GN args.
+   config['napi_build_version'] = getnapibuildversion.get_napi_version()
+--- a/third_party/electron_node/unofficial.gni
++++ b/third_party/electron_node/unofficial.gni
+@@ -185,7 +185,7 @@
+     ] + gypi_values.node_sources
+ 
+     if (is_win) {
+-      libs = [ "psapi.lib" ]
++      libs = [ "psapi" ]
+     }
+     if (is_mac) {
+       frameworks = [
+@@ -349,6 +349,10 @@
+     if (!is_win) {
+       defines += [ "NODE_JS2C_USE_STRING_LITERALS" ]
+     }
++    if (is_mingw) {
++      # NODE_MAIN is wmain on Windows.
++      ldflags = [ "-municode" ]
++    }
+   }
+ 
+   node_deps_files = gypi_values.deps_files + node_builtin_shareable_builtins

@@ -1,0 +1,243 @@
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -1450,6 +1450,14 @@
+       "ssl/client_cert_store_win.h",
+       "ssl/ssl_platform_key_win.cc",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "base/network_change_notifier_win.cc",
++        "base/network_change_notifier_win.h",
++        "base/network_cost_change_notifier_win.cc",
++        "base/network_cost_change_notifier_win.h",
++      ]
++    }
+   }
+ 
+   if (use_kerberos) {
+@@ -1647,9 +1655,22 @@
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
+     libs = [
+-      "crypt32.lib",
++      "crypt32",
++      "dhcpcsvc",
++      "iphlpapi",
++      "ncrypt",
++      "rpcrt4",
++      "secur32",
++      "urlmon",
++      "winhttp",
++    ]
++  }
++
++  if (is_msvc) {
++    libs = [
++      "crypt32",
+       "dhcpcsvc.lib",
+       "iphlpapi.lib",
+       "ncrypt.lib",
+@@ -3416,7 +3437,12 @@
+     }
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    libs = [
++      "iphlpapi",
++      "ncrypt",
++    ]
++  } else if (is_msvc) {
+     libs = [
+       "iphlpapi.lib",
+       "ncrypt.lib",
+@@ -3430,10 +3456,10 @@
+       "//net/data/ssl/chrome_root_store:gen_root_store_test_inc",
+     ]
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       sources += [ "cert/internal/trust_store_win_unittest.cc" ]
+       sources += [ "cert/internal/path_builder_trust_store_win_unittest.cc" ]
+-      libs += [ "crypt32.lib" ]
++      libs += [ "crypt32" ]
+     }
+   }
+ 
+--- a/net/base/network_change_notifier.cc
++++ b/net/base/network_change_notifier.cc
+@@ -303,7 +303,7 @@
+         initial_type, initial_subtype);
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   std::unique_ptr<NetworkChangeNotifierWin> network_change_notifier =
+       std::make_unique<NetworkChangeNotifierWin>();
+   network_change_notifier->WatchForAddressChange();
+--- a/net/base/network_interfaces_win.cc
++++ b/net/base/network_interfaces_win.cc
+@@ -72,9 +72,9 @@
+ 
+   base::span<WLAN_INTERFACE_INFO> interfaces =
+       internal::WlanInterfaceInfoListToSpan(interface_list.get());
+-  for (auto& interface : interfaces) {
+-    if (interface.isState == wlan_interface_state_connected) {
+-      info = &interface;
++  for (auto& _interface : interfaces) {
++    if (_interface.isState == wlan_interface_state_connected) {
++      info = &_interface;
+       break;
+     }
+   }
+--- a/net/base/pickle_traits.h
++++ b/net/base/pickle_traits.h
+@@ -563,7 +563,7 @@
+   }
+ 
+   static constexpr std::make_index_sequence<std::tuple_size_v<T>>
+-      kIndexSequence;
++      kIndexSequence{};
+ };
+ 
+ // bool is treated specially by base::Pickle.
+--- a/net/dns/host_resolver_system_task.cc
++++ b/net/dns/host_resolver_system_task.cc
+@@ -542,13 +542,13 @@
+   if (host_resolver_flags & HOST_RESOLVER_CANONNAME)
+     hints.ai_flags |= AI_CANONNAME;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // See crbug.com/1176970. Flag not documented (other than the declaration
+   // comment in ws2def.h) but confirmed by Microsoft to work for this purpose
+   // and be safe.
+   if (host_resolver_flags & HOST_RESOLVER_AVOID_MULTICAST)
+     hints.ai_flags |= AI_DNS_ONLY;
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_MSVC)
+ 
+   // Restrict result set to only this socket type to avoid duplicates.
+   hints.ai_socktype = SOCK_STREAM;
+--- a/net/http/http_auth_sspi_win.h
++++ b/net/http/http_auth_sspi_win.h
+@@ -14,7 +14,9 @@
+ 
+ // security.h needs to be included for CredHandle. Unfortunately CredHandle
+ // is a typedef and can't be forward declared.
++#ifndef SECURITY_WIN32
+ #define SECURITY_WIN32 1
++#endif
+ #include <security.h>
+ 
+ #include <string>
+--- a/net/socket/tcp_socket_win.cc
++++ b/net/socket/tcp_socket_win.cc
+@@ -1043,6 +1043,7 @@
+     return ERR_ADDRESS_INVALID;
+   }
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing SO_RANDOMIZE_PORT
+   // Set option to choose a random port, if the socket is not already bound.
+   // Ignore failures, which may happen if the socket was already bound.
+   if (UseTcpPortRandomization()) {
+@@ -1051,6 +1052,7 @@
+                reinterpret_cast<const char*>(&randomize_port),
+                sizeof(randomize_port));
+   }
++#endif
+ 
+   if (!connect(socket_, storage.addr(), storage.addr_len)) {
+     // Connected without waiting!
+--- a/net/socket/udp_socket_win.cc
++++ b/net/socket/udp_socket_win.cc
+@@ -499,12 +499,14 @@
+   DCHECK(!is_connected());
+   DCHECK(!remote_address_.get());
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing SO_RANDOMIZE_PORT
+   // Always do a random bind.
+   // Ignore failures, which may happen if the socket was already bound.
+   DWORD randomize_port_value = 1;
+   setsockopt(socket_, SOL_SOCKET, SO_RANDOMIZE_PORT,
+              reinterpret_cast<const char*>(&randomize_port_value),
+              sizeof(randomize_port_value));
++#endif
+ 
+   SockaddrStorage storage;
+   if (!address.ToSockAddr(storage.addr(), &storage.addr_len)) {
+@@ -645,6 +647,7 @@
+   }
+   int v6_only = 0;
+   int ecn = 1;
++#if !defined(COMPILER_GCC) // FIXME: missing IPV6_RECVECN, IP_RECVECN
+   if (addr_family_ == AF_INET6 && !address.address().IsIPv4MappedIPv6()) {
+     rv = setsockopt(socket_, IPPROTO_IPV6, IPV6_RECVECN,
+                     reinterpret_cast<const char*>(&ecn), sizeof(ecn));
+@@ -671,6 +674,7 @@
+       return LogAndReturnError();
+     }
+   }
++#endif
+   wsa_recv_msg_ = GetRecvMsgPointer();
+   if (wsa_recv_msg_ == nullptr) {
+     return LogAndReturnError();
+@@ -1549,6 +1553,7 @@
+   // We won't try this address again if we get an error.
+   configured_.emplace(remote_address);
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing QOS_NON_ADAPTIVE_FLOW
+   // We don't need to call SetFlow if we already have a qos flow.
+   bool new_flow = flow_id_ == 0;
+ 
+@@ -1577,6 +1582,7 @@
+     api_->SetFlow(qos_handle_, flow_id_, QOSSetOutgoingDSCPValue, sizeof(buf),
+                   &buf, 0, nullptr);
+   }
++#endif
+ 
+   return OK;
+ }
+--- a/net/ssl/client_cert_store_win.cc
++++ b/net/ssl/client_cert_store_win.cc
+@@ -11,7 +11,9 @@
+ 
+ #include <windows.h>
+ 
++#ifndef SECURITY_WIN32
+ #define SECURITY_WIN32
++#endif
+ #include <security.h>
+ 
+ #include "base/compiler_specific.h"
+--- a/net/ssl/ssl_platform_key_win.cc
++++ b/net/ssl/ssl_platform_key_win.cc
+@@ -258,6 +258,7 @@
+     // result, if this is a TPM-based key, we only report PSS as supported if
+     // the salt length will match the digest length.
+     bool supports_pss = true;
++#if !defined(COMPILER_GCC) // FIXME: missing NCRYPT_PCP_PSS*, NCRYPT_TPM_PSS*
+     if (provider_name_ == MS_PLATFORM_KEY_STORAGE_PROVIDER) {
+       DWORD salt_size = 0;
+       DWORD size_of_salt_size = sizeof(salt_size);
+@@ -269,6 +270,7 @@
+         supports_pss = false;
+       }
+     }
++#endif
+     if (prefer_sha1_) {
+       std::vector<uint16_t> ret = {
+           SSL_SIGN_RSA_PKCS1_SHA1,
+--- a/net/third_party/quiche/src/quiche/http2/adapter/window_manager.h
++++ b/net/third_party/quiche/src/quiche/http2/adapter/window_manager.h
+@@ -4,6 +4,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include <cstdint>
+ #include <functional>
+ 
+ #include "quiche/common/platform/api/quiche_export.h"

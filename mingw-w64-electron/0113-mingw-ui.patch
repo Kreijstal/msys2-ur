@@ -1,0 +1,1524 @@
+--- a/ui/accessibility/ax_text_attributes.h
++++ b/ui/accessibility/ax_text_attributes.h
+@@ -5,6 +5,7 @@
+ #ifndef UI_ACCESSIBILITY_AX_TEXT_ATTRIBUTES_H_
+ #define UI_ACCESSIBILITY_AX_TEXT_ATTRIBUTES_H_
+ 
++#include <cstdint>
+ #include <string>
+ #include <vector>
+ 
+--- a/ui/accessibility/platform/BUILD.gn
++++ b/ui/accessibility/platform/BUILD.gn
+@@ -102,6 +102,11 @@
+     "//ui/display",
+   ]
+ 
++  if (is_win && !has_native_accessibility) {
++    # ax_platform_text_boundary.h includes the MIDL-generated IA2 header.
++    public_deps += [ "//third_party/iaccessible2" ]
++  }
++
+   if (enable_extensions || is_fuchsia) {
+     sources += [
+       # Use by the Automation API and the Accessibility service.
+--- a/ui/accessibility/platform/automation/automation_tree_manager_owner.h
++++ b/ui/accessibility/platform/automation/automation_tree_manager_owner.h
+@@ -21,7 +21,7 @@
+ #include "ui/accessibility/platform/automation/automation_api_util.h"
+ #include "ui/accessibility/platform/automation/automation_ax_tree_wrapper.h"
+ #include "ui/gfx/geometry/point.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ namespace ui {
+ class AutomationV8Bindings;
+--- a/ui/accessibility/platform/automation/automation_tree_manager_owner_unittest.cc
++++ b/ui/accessibility/platform/automation/automation_tree_manager_owner_unittest.cc
+@@ -23,8 +23,8 @@
+ #include "ui/accessibility/platform/automation/automation_v8_bindings.h"
+ #include "ui/accessibility/platform/automation/automation_v8_router.h"
+ #include "ui/gfx/geometry/rect.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-template.h"
++#include "v8-context.h"
++#include "v8-template.h"
+ 
+ namespace ui {
+ 
+--- a/ui/accessibility/platform/automation/automation_v8_bindings.cc
++++ b/ui/accessibility/platform/automation/automation_v8_bindings.cc
+@@ -30,9 +30,9 @@
+ #include "ui/accessibility/platform/automation/automation_tree_manager_owner.h"
+ #include "ui/accessibility/platform/automation/automation_v8_router.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-function-callback.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8-function-callback.h"
+ 
+ namespace ui {
+ 
+--- a/ui/accessibility/platform/automation/automation_v8_bindings.h
++++ b/ui/accessibility/platform/automation/automation_v8_bindings.h
+@@ -11,8 +11,8 @@
+ #include "ui/accessibility/ax_enums.mojom-shared.h"
+ #include "ui/accessibility/ax_event_generator.h"
+ #include "ui/accessibility/platform/automation/automation_ax_tree_wrapper.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-value.h"
++#include "v8-function-callback.h"
++#include "v8-value.h"
+ 
+ namespace ui {
+ 
+--- a/ui/accessibility/platform/automation/automation_v8_router.h
++++ b/ui/accessibility/platform/automation/automation_v8_router.h
+@@ -11,8 +11,8 @@
+ #include "ui/accessibility/ax_event_generator.h"
+ #include "ui/accessibility/platform/automation/automation_tree_manager_owner.h"
+ #include "ui/accessibility/platform/automation/v8_handler_function_wrapper.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-value.h"
++#include "v8-function-callback.h"
++#include "v8-value.h"
+ 
+ namespace ui {
+ 
+--- a/ui/accessibility/platform/automation/v8_handler_function_wrapper.h
++++ b/ui/accessibility/platform/automation/v8_handler_function_wrapper.h
+@@ -7,8 +7,8 @@
+ 
+ #include "base/component_export.h"
+ #include "base/memory/ref_counted.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-value.h"
++#include "v8-function-callback.h"
++#include "v8-value.h"
+ 
+ namespace gin {
+ class Arguments;
+--- a/ui/accessibility/platform/ax_platform_node_id.h
++++ b/ui/accessibility/platform/ax_platform_node_id.h
+@@ -57,7 +57,7 @@
+ 
+ namespace std {
+ template <>
+-struct std::hash<ui::AXPlatformNodeId>
++struct hash<ui::AXPlatformNodeId>
+     : std::hash<base::StrongAlias<class ui::AXPlatformNodeIdTag, int32_t>> {};
+ }  // namespace std
+ #endif  // UI_ACCESSIBILITY_PLATFORM_AX_PLATFORM_NODE_ID_H_
+--- a/ui/android/BUILD.gn
++++ b/ui/android/BUILD.gn
+@@ -16,7 +16,7 @@
+   # flags).
+   # If toolchain roll breaks due to usage of nightly features, it is OK to flip
+   # this off. Please ping OWNERS of texture_compressor on the CL.
+-  enable_new_texture_compressor = true
++  enable_new_texture_compressor = enable_rust
+ }
+ 
+ buildflag_header("buildflags") {
+--- a/ui/aura/BUILD.gn
++++ b/ui/aura/BUILD.gn
+@@ -164,7 +164,12 @@
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    libs = [
++      "wtsapi32",
++      "dwmapi",
++    ]
++  } else {
+     libs = [
+       "wtsapi32.lib",
+       "dwmapi.lib",
+--- a/ui/base/BUILD.gn
++++ b/ui/base/BUILD.gn
+@@ -295,11 +295,19 @@
+       "win/window_event_target.cc",
+       "win/window_event_target.h",
+     ]
+-    ldflags = [ "/DELAYLOAD:dwmapi.dll" ]
+-    libs += [
+-      "dwmapi.lib",
+-      "wtsapi32.lib",
+-    ]
++    if (is_mingw) {
++      cflags_cc = [ "-Wno-sign-conversion" ]
++      libs += [
++        "dwmapi",
++        "wtsapi32",
++      ]
++    } else {
++      ldflags = [ "/DELAYLOAD:dwmapi.dll" ]
++      libs += [
++        "dwmapi.lib",
++        "wtsapi32.lib",
++      ]
++    }
+   }
+ 
+   if (is_mac) {
+--- a/ui/base/clipboard/clipboard_util_win.h
++++ b/ui/base/clipboard/clipboard_util_win.h
+@@ -8,6 +8,7 @@
+ #include <shlobj.h>
+ #include <stddef.h>
+ 
++#include <optional>
+ #include <string>
+ #include <string_view>
+ #include <unordered_map>
+--- a/ui/base/dragdrop/drag_source_win.cc
++++ b/ui/base/dragdrop/drag_source_win.cc
+@@ -9,7 +9,11 @@
+ namespace ui {
+ 
+ Microsoft::WRL::ComPtr<DragSourceWin> DragSourceWin::Create() {
++#if defined(__MINGW32__)
++  return Microsoft::WRL::ComPtr<DragSourceWin>(new DragSourceWin());
++#else
+   return Microsoft::WRL::Make<DragSourceWin>();
++#endif
+ }
+ 
+ DragSourceWin::DragSourceWin() = default;
+@@ -35,4 +39,31 @@
+   OSExchangeDataProviderWin::GetDataObjectImpl(*data_)->set_in_drag_loop(false);
+ }
+ 
++#if defined(__MINGW32__)
++HRESULT DragSourceWin::QueryInterface(REFIID iid, void** object) {
++  if (!object) {
++    return E_POINTER;
++  }
++  if (iid == IID_IUnknown || iid == IID_IDropSource) {
++    *object = static_cast<IDropSource*>(this);
++    AddRef();
++    return S_OK;
++  }
++  *object = nullptr;
++  return E_NOINTERFACE;
++}
++
++ULONG DragSourceWin::AddRef() {
++  return ::InterlockedIncrement(&ref_count_);
++}
++
++ULONG DragSourceWin::Release() {
++  const LONG count = ::InterlockedDecrement(&ref_count_);
++  if (count == 0) {
++    delete this;
++  }
++  return count;
++}
++#endif
++
+ }  // namespace ui
+--- a/ui/base/dragdrop/drag_source_win.h
++++ b/ui/base/dragdrop/drag_source_win.h
+@@ -6,7 +6,11 @@
+ #define UI_BASE_DRAGDROP_DRAG_SOURCE_WIN_H_
+ 
+ #include <objidl.h>
++#if defined(__MINGW32__)
++#include <wrl/client.h>
++#else
+ #include <wrl/implements.h>
++#endif
+ 
+ #include "base/component_export.h"
+ #include "base/memory/raw_ptr.h"
+@@ -19,10 +23,15 @@
+ // drag-drop operation as the user mouses over other drop targets on their
+ // system. This object tells Windows whether or not the drag should continue,
+ // and supplies the appropriate cursors.
++#if defined(__MINGW32__)
++// mingw-w64 has no WRL RuntimeClass; implement IUnknown directly.
++class DragSourceWin : public IDropSource {
++#else
+ class DragSourceWin
+     : public Microsoft::WRL::RuntimeClass<
+           Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+           IDropSource> {
++#endif
+  public:
+   // Factory method to avoid exporting the class and all it derives from.
+   static COMPONENT_EXPORT(
+@@ -36,7 +45,16 @@
+   DragSourceWin(const DragSourceWin&) = delete;
+   DragSourceWin& operator=(const DragSourceWin&) = delete;
+ 
++#if defined(__MINGW32__)
++  virtual ~DragSourceWin() = default;
++
++  // IUnknown implementation:
++  HRESULT __stdcall QueryInterface(REFIID iid, void** object) override;
++  ULONG __stdcall AddRef() override;
++  ULONG __stdcall Release() override;
++#else
+   ~DragSourceWin() override = default;
++#endif
+ 
+   // Stop the drag operation at the next chance we get.  This doesn't
+   // synchronously stop the drag (since Windows is controlling that),
+@@ -63,6 +81,9 @@
+   bool cancel_drag_ = false;
+ 
+   raw_ptr<const OSExchangeData> data_ = nullptr;
++#if defined(__MINGW32__)
++  LONG ref_count_ = 0;
++#endif
+ };
+ 
+ }  // namespace ui
+--- a/ui/base/dragdrop/os_exchange_data_provider_win.cc
++++ b/ui/base/dragdrop/os_exchange_data_provider_win.cc
+@@ -13,7 +13,9 @@
+ 
+ #include <shobjidl.h>
+ 
+-#include <coml2api.h>
++#if !defined(__MINGW32__)
++#include <coml2api.h>  // mingw-w64 declares these in objidl.h.
++#endif
+ #include <objidl.h>
+ #include <shlobj.h>
+ #include <stdint.h>
+--- a/ui/base/ime/init/input_method_factory.cc
++++ b/ui/base/ime/init/input_method_factory.cc
+@@ -12,7 +12,7 @@
+ #include "ui/base/ui_base_features.h"
+ #include "ui/gfx/switches.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ #include "ui/base/ime/win/input_method_win_tsf.h"
+ #elif BUILDFLAG(IS_APPLE)
+ #include "ui/base/ime/mac/input_method_mac.h"
+@@ -52,7 +52,7 @@
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kHeadless))
+     return base::WrapUnique(new MockInputMethod(ime_key_event_dispatcher));
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   return std::make_unique<InputMethodWinTSF>(ime_key_event_dispatcher, widget);
+ #elif BUILDFLAG(IS_APPLE)
+   return std::make_unique<InputMethodMac>(ime_key_event_dispatcher);
+--- a/ui/base/ime/init/input_method_initializer.cc
++++ b/ui/base/ime/init/input_method_initializer.cc
+@@ -12,7 +12,7 @@
+ #if defined(USE_AURA) && BUILDFLAG(IS_LINUX)
+ #include "ui/base/ime/linux/fake_input_method_context.h"
+ #include "ui/base/ime/linux/linux_input_method_context_factory.h"
+-#elif BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_MSVC)
+ #include "ui/base/ime/init/input_method_factory.h"
+ #include "ui/base/ime/win/tsf_bridge.h"
+ #endif
+@@ -21,13 +21,13 @@
+ 
+ void InitializeInputMethod() {
+   TRACE_EVENT0("startup", "ui::InitializeInputMethod");
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   TSFBridge::Initialize();
+ #endif
+ }
+ 
+ void ShutdownInputMethod() {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   TSFBridge::Shutdown();
+ #endif
+ }
+@@ -39,7 +39,7 @@
+                               -> std::unique_ptr<LinuxInputMethodContext> {
+         return std::make_unique<FakeInputMethodContext>();
+       });
+-#elif BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_MSVC)
+   TSFBridge::InitializeForTesting();
+ #endif
+ }
+@@ -49,7 +49,7 @@
+   // The function owns the factory (as a static variable that's returned by
+   // reference), so setting this to an empty factory will free the old one.
+   GetInputMethodContextFactoryForTest() = LinuxInputMethodContextFactory();
+-#elif BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_MSVC)
+   TSFBridge::Shutdown();
+ #endif
+ }
+--- a/ui/base/ime/input_method.h
++++ b/ui/base/ime/input_method.h
+@@ -47,7 +47,7 @@
+ // ui::InputMethod and owns it.
+ class InputMethod {
+  public:
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   typedef LRESULT NativeEventResult;
+ #else
+   typedef int32_t NativeEventResult;
+@@ -66,7 +66,7 @@
+   // Called when the top-level system window loses keyboard focus.
+   virtual void OnBlur() = 0;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   // Called when the focused window receives native IME messages that are not
+   // translated into other predefined event callbacks. Currently this method is
+   // used only for IME functionalities specific to Windows.
+--- a/ui/base/ime/mock_input_method.cc
++++ b/ui/base/ime/mock_input_method.cc
+@@ -67,7 +67,7 @@
+   observer_list_.Notify(&InputMethodObserver::OnBlur);
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+ bool MockInputMethod::OnUntranslatedIMEMessage(const CHROME_MSG event,
+                                                NativeEventResult* result) {
+   if (result)
+--- a/ui/base/ime/mock_input_method.h
++++ b/ui/base/ime/mock_input_method.h
+@@ -38,7 +38,7 @@
+   void OnFocus() override;
+   void OnBlur() override;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_MSVC)
+   bool OnUntranslatedIMEMessage(const CHROME_MSG event,
+                                 NativeEventResult* result) override;
+   void OnInputLocaleChanged() override;
+--- a/ui/base/ime/win/BUILD.gn
++++ b/ui/base/ime/win/BUILD.gn
+@@ -28,6 +28,22 @@
+     "virtual_keyboard_debounce_timer.cc",
+     "virtual_keyboard_debounce_timer.h",
+   ]
++  if (is_mingw) {
++    sources -= [
++      "input_method_win_tsf.cc",
++      "input_method_win_tsf.h",
++      "on_screen_keyboard_display_manager_input_pane.cc", # requires <wrl/event.h>
++      "on_screen_keyboard_display_manager_input_pane.h",
++      "tsf_bridge.cc",
++      "tsf_bridge.h",
++      "tsf_event_router.cc",
++      "tsf_event_router.h",
++      "tsf_input_scope.cc",
++      "tsf_input_scope.h",
++      "tsf_text_store.cc",
++      "tsf_text_store.h",
++    ]
++  }
+ 
+   defines = [ "IS_UI_BASE_IME_WIN_IMPL" ]
+ 
+--- a/ui/base/ime/win/input_method_win_base.cc
++++ b/ui/base/ime/win/input_method_win_base.cc
+@@ -42,10 +42,14 @@
+ 
+ std::unique_ptr<VirtualKeyboardController> CreateKeyboardController(
+     HWND attached_window_handle) {
++#if defined(COMPILER_MSVC)
+   if (base::win::GetVersion() >= base::win::Version::WIN10_RS4) {
+     return std::make_unique<OnScreenKeyboardDisplayManagerInputPane>(
+         attached_window_handle);
+   } else {
++#else
++  if (base::win::GetVersion() >= base::win::Version::WIN8) {
++#endif
+     return std::make_unique<OnScreenKeyboardDisplayManagerTabTip>(
+         attached_window_handle);
+   }
+--- a/ui/base/ime/win/on_screen_keyboard_display_manager_input_pane.h
++++ b/ui/base/ime/win/on_screen_keyboard_display_manager_input_pane.h
+@@ -5,6 +5,8 @@
+ #ifndef UI_BASE_IME_WIN_ON_SCREEN_KEYBOARD_DISPLAY_MANAGER_INPUT_PANE_H_
+ #define UI_BASE_IME_WIN_ON_SCREEN_KEYBOARD_DISPLAY_MANAGER_INPUT_PANE_H_
+ 
++#if defined(COMPILER_MSVC)
++
+ #include <inputpaneinterop.h>
+ #include <windows.ui.viewmanagement.h>
+ #include <wrl/client.h>
+@@ -83,4 +85,6 @@
+ 
+ }  // namespace ui
+ 
++#endif // COMPILER_MSVC
++
+ #endif  // UI_BASE_IME_WIN_ON_SCREEN_KEYBOARD_DISPLAY_MANAGER_INPUT_PANE_H_
+--- a/ui/display/BUILD.gn
++++ b/ui/display/BUILD.gn
+@@ -101,6 +101,12 @@
+       "win/uwp_text_scale_factor.cc",
+       "win/uwp_text_scale_factor.h",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "win/uwp_text_scale_factor.cc",
++        "win/uwp_text_scale_factor.h",
++      ]
++    }
+   }
+ 
+   if (is_ios) {
+@@ -146,8 +152,12 @@
+       "//components/headless/screen_info",
+       "//ui/gfx/mojom:dxgi_info",
+     ]
+-    libs = [ "shcore.lib" ]
+-    ldflags = [ "/DELAYLOAD:shcore.dll" ]
++    if (is_mingw) {
++      libs = [ "shcore" ]
++    } else {
++      libs = [ "shcore.lib" ]
++      ldflags = [ "/DELAYLOAD:shcore.dll" ]
++    }
+   }
+ 
+   if (use_aura) {
+@@ -218,6 +228,12 @@
+       "win/test/scoped_screen_win.h",
+       "win/test/screen_util_win.cc",
+       "win/test/screen_util_win.h",
++    ]
++  }
++
++  # mingw-w64 has no swdevice.h.
++  if (is_win && !is_mingw) {
++    sources += [
+       "win/test/virtual_display_util_win.cc",
+       "win/test/virtual_display_util_win.h",
+     ]
+@@ -276,7 +292,7 @@
+     public_deps += [ "//ui/display/manager" ]
+   }
+ 
+-  if (!is_mac && !is_win && !is_chromeos &&
++  if (!is_mac && (!is_win || is_mingw) && !is_chromeos &&
+       !(is_linux && ozone_platform_x11 && enable_remoting)) {
+     sources += [
+       # Virtual display util stub for unimplemented platforms.
+--- a/ui/display/win/display_config_helper.cc
++++ b/ui/display/win/display_config_helper.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "ui/display/win/display_config_helper.h"
+ 
++#include <cstdint>
+ #include <vector>
+ 
+ #include "base/compiler_specific.h"
+--- a/ui/display/win/dpi.cc
++++ b/ui/display/win/dpi.cc
+@@ -8,7 +8,9 @@
+ 
+ #include "base/win/scoped_hdc.h"
+ #include "ui/display/display.h"
++#if defined(COMPILER_MSVC)
+ #include "ui/display/win/uwp_text_scale_factor.h"
++#endif
+ 
+ namespace display {
+ namespace win {
+@@ -37,7 +39,11 @@
+ }
+ 
+ double GetAccessibilityFontScale() {
++#if defined(COMPILER_MSVC)
+   return 1.0 / UwpTextScaleFactor::Instance()->GetTextScaleFactor();
++#else
++  return 1.0;  // No UWP text scale factor on MinGW.
++#endif
+ }
+ 
+ namespace internal {
+--- a/ui/display/win/screen_win.cc
++++ b/ui/display/win/screen_win.cc
+@@ -68,9 +68,13 @@
+ 
+ float GetScaleFactorForDPI(int dpi, bool include_accessibility) {
+   const float scale = display::win::internal::GetScalingFactorFromDPI(dpi);
++#if defined(COMPILER_MSVC)
+   return include_accessibility
+              ? (scale * UwpTextScaleFactor::Instance()->GetTextScaleFactor())
+              : scale;
++#else
++  return scale;
++#endif
+ }
+ 
+ // Gets the raw monitor scale factor.
+@@ -1027,10 +1031,12 @@
+       base::BindRepeating(&ScreenWin::OnWndProc, base::Unretained(this)));
+   UpdateFromDisplayInfos(GetDisplayInfosFromSystem());
+ 
++#if defined(COMPILER_MSVC)
+   // We want to remember that we've observed a screen metrics object so that we
+   // can remove ourselves as an observer at some later point (either when the
+   // metrics object notifies us it's going away or when we are destructed).
+   scale_factor_observation_.Observe(UwpTextScaleFactor::Instance());
++#endif
+ }
+ 
+ HMONITOR ScreenWin::HMONITORFromScreenPoint(
+@@ -1263,6 +1269,7 @@
+                           GetPrimaryDisplay().device_scale_factor());
+ }
+ 
++#if defined(COMPILER_MSVC)
+ void ScreenWin::OnUwpTextScaleFactorChanged() {
+   UpdateAllDisplaysAndNotify();
+ }
+@@ -1271,6 +1278,7 @@
+   scale_factor_observation_.Reset();
+   UwpTextScaleFactor::Observer::OnUwpTextScaleFactorCleanup(source);
+ }
++#endif
+ 
+ bool ScreenWin::PerProcessDPIAwarenessDisabledForTesting() const {
+   return per_process_dpi_awareness_disabled_for_testing_;
+--- a/ui/display/win/screen_win.h
++++ b/ui/display/win/screen_win.h
+@@ -36,8 +36,12 @@
+ }  // namespace internal
+ 
+ class DISPLAY_EXPORT ScreenWin : public Screen,
++#if defined(COMPILER_MSVC)
+                                  public ColorProfileReader::Client,
+                                  public UwpTextScaleFactor::Observer {
++#else
++                                 public ColorProfileReader::Client {
++#endif
+  public:
+   ScreenWin(const ScreenWin&) = delete;
+   ScreenWin& operator=(const ScreenWin&) = delete;
+@@ -308,8 +312,10 @@
+   //-----------------------------------------------------------------
+   // UwpTextScaleFactor::Observer:
+ 
++#if defined(COMPILER_MSVC)
+   void OnUwpTextScaleFactorChanged() override;
+   void OnUwpTextScaleFactorCleanup(UwpTextScaleFactor* source) override;
++#endif
+ 
+   // Tests don't want to use the actual DPI settings of the monitor(s) on
+   // the machine running the test.
+@@ -339,8 +345,10 @@
+   // Information gathered from DXGI adapters and outputs.
+   gfx::mojom::DXGIInfoPtr dxgi_info_;
+ 
++#if defined(COMPILER_MSVC)
+   base::ScopedObservation<UwpTextScaleFactor, UwpTextScaleFactor::Observer>
+       scale_factor_observation_{this};
++#endif
+ 
+   // Used to avoid calling GetSystemMetricsForDpi in unit tests.
+   bool per_process_dpi_awareness_disabled_for_testing_ = false;
+--- a/ui/events/BUILD.gn
++++ b/ui/events/BUILD.gn
+@@ -292,6 +292,10 @@
+       "win/stylus_handwriting_properties_win.cc",
+       "win/system_event_state_lookup.cc",
+     ]
++
++    if (is_mingw) {
++      sources -= [ "win/stylus_handwriting_properties_win.cc" ] # requires ShellHandwriting.h
++    }
+   }
+ 
+   if (is_mac) {
+@@ -553,6 +557,10 @@
+ 
+   defines = [ "GESTURE_DETECTION_IMPLEMENTATION" ]
+ 
++  if (is_mingw && is_clang) {
++    cflags_cc = [ "-Wno-vla-cxx-extension" ]
++  }
++
+   if (is_android) {
+     sources += [ "gesture_detection/gesture_configuration_android.cc" ]
+   } else if (is_ios) {
+--- a/ui/gfx/BUILD.gn
++++ b/ui/gfx/BUILD.gn
+@@ -56,10 +56,12 @@
+   config("gfx_win_linker_flags") {
+     # This is in a separate config so the flags can be applied to dependents.
+     # ldflags in GN aren't automatically inherited.
+-    ldflags = [
+-      # Linking with OneCore.lib causes the following dlls to load.
+-      "/DELAYLOAD:api-ms-win-core-handle-l1-1-0.dll",
+-    ]
++    if (is_msvc) {
++      ldflags = [
++        # Linking with OneCore.lib causes the following dlls to load.
++        "/DELAYLOAD:api-ms-win-core-handle-l1-1-0.dll",
++      ]
++    }
+   }
+ }
+ 
+@@ -250,6 +252,13 @@
+       "win/window_impl.cc",
+       "win/window_impl.h",
+     ]
++    if (is_mingw) {
++      sources -= [
++        "win/d3d_shared_fence.h",
++        "win/text_analysis_source.cc",
++        "win/text_analysis_source.h"
++      ]
++    }
+   }
+   if (is_apple) {
+     sources += [ "font_render_params_mac.cc" ]
+@@ -409,12 +418,21 @@
+ 
+   # Windows.
+   if (is_win) {
+-    libs = [
+-      "setupapi.lib",
+-      "dwmapi.lib",
+-      "dwrite.lib",
+-      "onecore.lib",
+-    ]
++    if (is_mingw) {
++      libs = [
++        "setupapi",
++        "dwmapi",
++        "dwrite",
++        "onecore",
++      ]
++    } else {
++      libs = [
++        "setupapi.lib",
++        "dwmapi.lib",
++        "dwrite.lib",
++        "onecore.lib",
++      ]
++    }
+ 
+     all_dependent_configs = [ ":gfx_win_linker_flags" ]
+     public_deps += [ "//components/crash/core/common" ]
+--- a/ui/gfx/codec/BUILD.gn
++++ b/ui/gfx/codec/BUILD.gn
+@@ -35,7 +35,7 @@
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [ "/wd4324" ]  # Structure was padded due to __declspec(align()),
+                             # which is uninteresting.
+   }
+--- a/ui/gfx/codec/png_codec.cc
++++ b/ui/gfx/codec/png_codec.cc
+@@ -12,8 +12,8 @@
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
+ #include "base/strings/string_util.h"
++#include "skia/buildflags.h"
+ #include "skia/rusty_png_feature.h"
+-#include "third_party/skia/experimental/rust_png/decoder/SkPngRustDecoder.h"
+ #include "third_party/skia/include/codec/SkPngDecoder.h"
+ #include "third_party/skia/include/core/SkAlphaType.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+@@ -24,6 +24,10 @@
+ #include "ui/gfx/codec/vector_wstream.h"
+ #include "ui/gfx/geometry/size.h"
+ 
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
++#include "third_party/skia/experimental/rust_png/decoder/SkPngRustDecoder.h"
++#endif
++
+ namespace gfx {
+ 
+ PNGCodec::DecodeOutput::DecodeOutput() = default;
+@@ -39,21 +43,26 @@
+ std::unique_ptr<SkCodec> CreatePngDecoder(std::unique_ptr<SkStream> stream,
+                                           SkCodec::Result* result) {
+   if (skia::IsRustyPngEnabled()) {
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+     return SkPngRustDecoder::Decode(std::move(stream), result);
++#else
++    // The `if` condition guarantees `SKIA_BUILD_RUST_PNG`.
++    NOTREACHED();
++#endif
+   }
+ 
+   return SkPngDecoder::Decode(std::move(stream), result);
+ }
+ 
+-struct PreparationOutput {
++struct PreparationOutputPC {
+   std::unique_ptr<SkCodec> codec;
+   SkImageInfo image_info;
+ };
+ 
+-std::optional<PreparationOutput> PrepareForPNGDecode(
++std::optional<PreparationOutputPC> PrepareForPNGDecode(
+     base::span<const uint8_t> input,
+     PNGCodec::ColorFormat format) {
+-  PreparationOutput output;
++  PreparationOutputPC output;
+ 
+   // Parse the input stream with the PNG decoder, yielding a SkCodec.
+   auto stream = std::make_unique<SkMemoryStream>(input.data(), input.size(),
+@@ -112,7 +121,7 @@
+     ColorFormat format) {
+   SCOPED_UMA_HISTOGRAM_TIMER_MICROS("ImageDecoder.Png.UiGfxIntoVector");
+ 
+-  std::optional<PreparationOutput> preparation_output =
++  std::optional<PreparationOutputPC> preparation_output =
+       PrepareForPNGDecode(input, format);
+   if (!preparation_output) {
+     return std::nullopt;
+@@ -141,7 +150,7 @@
+ SkBitmap PNGCodec::Decode(base::span<const uint8_t> input) {
+   SCOPED_UMA_HISTOGRAM_TIMER_MICROS("ImageDecoder.Png.UiGfxIntoSkBitmap");
+ 
+-  std::optional<PreparationOutput> preparation_output =
++  std::optional<PreparationOutputPC> preparation_output =
+       PrepareForPNGDecode(input, FORMAT_SkBitmap);
+   if (!preparation_output) {
+     return SkBitmap();
+--- a/ui/gfx/codec/png_codec_unittest.cc
++++ b/ui/gfx/codec/png_codec_unittest.cc
+@@ -1130,6 +1130,7 @@
+   EXPECT_TRUE(bitmap.isNull());
+ }
+ 
++#if BUILDFLAG(SKIA_BUILD_RUST_PNG)
+ INSTANTIATE_TEST_SUITE_P(RustEnabled,
+                          PNGCodecTest,
+                          ::testing::Values(RustFeatureState::kRustEnabled));
+--- a/ui/gfx/font_util_win.cc
++++ b/ui/gfx/font_util_win.cc
+@@ -7,6 +7,7 @@
+ #include <windows.h>
+ 
+ #include <wrl/client.h>
++#include <mutex>
+ 
+ #include "base/files/file_path.h"
+ #include "third_party/skia/include/core/SkSurfaceProps.h"
+--- a/ui/gfx/win/direct_write.cc
++++ b/ui/gfx/win/direct_write.cc
+@@ -74,9 +74,15 @@
+ 
+     for (UINT32 font_index = 0; font_index < n_fonts; ++font_index) {
+       Microsoft::WRL::ComPtr<IDWriteFontFaceReference> font_face;
++#if defined(__MINGW32__)
++      hr = factory3->CreateFontFaceReference_(font_file.Get(), font_index,
++                                              DWRITE_FONT_SIMULATIONS_NONE,
++                                              &font_face);
++#else
+       hr = factory3->CreateFontFaceReference(font_file.Get(), font_index,
+                                              DWRITE_FONT_SIMULATIONS_NONE,
+                                              &font_face);
++#endif
+       DCHECK(SUCCEEDED(hr));
+ 
+       hr = font_set_builder->AddFontFaceReference(font_face.Get());
+--- a/ui/gl/BUILD.gn
++++ b/ui/gl/BUILD.gn
+@@ -186,10 +186,12 @@
+ 
+   data_deps = []
+   if (enable_swiftshader) {
+-    data_deps += [
+-      "//third_party/swiftshader/src/Vulkan:icd_file",
+-      "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
+-    ]
++    if (enable_swiftshader_vulkan) {
++      data_deps += [
++        "//third_party/swiftshader/src/Vulkan:icd_file",
++        "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
++      ]
++    }
+   }
+ 
+   if (enable_vulkan) {
+@@ -281,25 +283,36 @@
+       "vsync_thread_win_dxgi.h",
+     ]
+ 
+-    libs = [
+-      "dxgi.lib",
+-      "dxguid.lib",
+-      "dwmapi.lib",
+-    ]
+-    ldflags = [
+-      "/DELAYLOAD:dwmapi.dll",
+-      "/DELAYLOAD:dxgi.dll",
+-    ]
++    if (is_mingw) {
++      configs -= [ "//build/config/compiler:no_rtti" ]
++      libs = [
++        "dxgi",
++        "dxguid",
++        "dwmapi",
++      ]
++    } else {
++      libs = [
++        "dxgi",
++        "dxguid.lib",
++        "dwmapi.lib",
++      ]
++      ldflags = [
++        "/DELAYLOAD:dwmapi.dll",
++        "/DELAYLOAD:dxgi.dll",
++      ]
++    }
+     deps += [
+       "//ui/base",
+       "//ui/display",
+       "//ui/gfx/mojom:dxgi_info",
+     ]
+ 
++    if (enable_swiftshader) {
+     data_deps += [
+       "//third_party/swiftshader/src/Vulkan:icd_file",
+       "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
+     ]
++    }
+     if (!use_static_angle) {
+       data_deps += [
+         "//third_party/angle:libEGL",
+--- a/ui/gl/dc_layer_tree.cc
++++ b/ui/gl/dc_layer_tree.cc
+@@ -36,6 +36,7 @@
+                                       DCLayerOverlayType::kDCompVisualContent;
+ }
+ 
++#if !defined(COMPILER_GCC) // FIXME: missing Microsoft::WRL::ComPtr<IDCompositionVisual3>
+ // Unconditionally get a IDCompositionVisual2 as a IDCompositionVisual3.
+ //
+ // |IDCompositionVisual3| should be available since Windows 8.1, but we noticed
+@@ -72,6 +73,7 @@
+                           t.rc(0, 2), t.rc(1, 2), t.rc(2, 2), t.rc(3, 2),
+                           t.rc(0, 3), t.rc(1, 3), t.rc(2, 3), t.rc(3, 3));
+ }
++#endif
+ 
+ // The size the surfaces in the pool. Used in |VisualSubtree::Update| to
+ // determine how to scale the background color visual. This can be any size
+@@ -385,6 +387,7 @@
+ 
+   hdr_metadata_helper_ = std::make_unique<HDRMetadataHelperWin>(d3d11_device_);
+ 
++#if !defined(__MINGW32__)
+   if (Microsoft::WRL::ComPtr<PREVIEW_IDCompositionDevice5> dcomp_device5;
+       SUCCEEDED(dcomp_device_.As(&dcomp_device5))) {
+     hr = dcomp_device5->CreateDynamicTexture(&primary_plane_surface_);
+@@ -393,6 +396,7 @@
+                    << logging::SystemErrorCodeToString(hr);
+     }
+   }
++#endif
+ }
+ 
+ VideoProcessorWrapper* DCLayerTree::InitializeVideoProcessor(
+@@ -643,6 +647,7 @@
+     }
+   }
+ 
++#if !defined(COMPILER_GCC)
+   if (opacity_changed) {
+     if (opacity_ != 1) {
+       hr = CheckedCastToVisual3(clip_visual_)->SetOpacity(opacity_);
+@@ -659,6 +664,7 @@
+       CHECK_EQ(hr, S_OK);
+     }
+   }
++#endif
+ 
+   if (rounded_corner_bounds_changed) {
+     if (!rounded_corner_bounds_.IsEmpty()) {
+@@ -721,6 +727,7 @@
+     }
+   }
+ 
++#if !defined(COMPILER_GCC)
+   if (quad_to_root_transform_changed) {
+     if (quad_to_root_transform_.Is2dTransform()) {
+       const D2D_MATRIX_3X2_F matrix =
+@@ -735,6 +742,7 @@
+       CHECK_EQ(hr, S_OK);
+     }
+   }
++#endif
+ 
+   if (nearest_neighbor_filter_changed) {
+     hr = transform_visual_->SetBitmapInterpolationMode(
+@@ -805,6 +813,7 @@
+     // update. No visual changes are needed in this case.
+   }
+ 
++#if !defined(COMPILER_GCC)
+   if (quad_rect_changed || background_color_surface_changed ||
+       background_color_changed) {
+     if (!background_color_surface_ || background_color.fA == 0.0) {
+@@ -828,6 +837,7 @@
+       CHECK_EQ(hr, S_OK);
+     }
+   }
++#endif
+ 
+   if (quad_to_root_transform_changed || quad_rect_changed ||
+       allow_antialiasing_changed) {
+@@ -1388,8 +1398,10 @@
+                                                           &damage_rect, 1);
+           CHECK_EQ(hr, S_OK);
+ 
++          Microsoft::WRL::ComPtr<IUnknown> primary_plane_surface_unknown;
++          primary_plane_surface_.As(&primary_plane_surface_unknown);
+           overlay.overlay_image = DCLayerOverlayImage(
+-              overlay.overlay_image->size(), primary_plane_surface_,
++              overlay.overlay_image->size(), primary_plane_surface_unknown,
+               primary_plane_surface_serial_++);
+           did_update_primary_plane_damage = true;
+         } else {
+--- a/ui/gl/delegated_ink_point_renderer_gpu.cc
++++ b/ui/gl/delegated_ink_point_renderer_gpu.cc
+@@ -63,6 +63,7 @@
+ bool DelegatedInkPointRendererGpu::Initialize(
+     IDCompositionDevice2* dcomp_device2,
+     IDXGISwapChain1* root_swap_chain) {
++#if !defined(COMPILER_GCC)
+   if (swap_chain_ == root_swap_chain && delegated_ink_trail_) {
+     return true;
+   }
+@@ -89,6 +90,9 @@
+   force_new_ink_trail_ = true;
+ 
+   return true;
++#else
++  return false;
++#endif
+ }
+ 
+ bool DelegatedInkPointRendererGpu::DelegatedInkIsSupported(
+@@ -99,9 +103,11 @@
+     return false;
+   }
+ 
++#if !defined(COMPILER_GCC)
+   Microsoft::WRL::ComPtr<IDCompositionInkTrailDevice> ink_trail_device;
+   HRESULT hr = dcomp_device.As(&ink_trail_device);
+   return hr == S_OK;
++#endif
+ }
+ 
+ uint64_t DelegatedInkPointRendererGpu::GetMaximumNumberOfPointerIdsForTesting()
+@@ -161,6 +167,7 @@
+ 
+ void DelegatedInkPointRendererGpu::SetDelegatedInkTrailStartPoint(
+     std::unique_ptr<gfx::DelegatedInkMetadata> metadata) {
++#if !defined(COMPILER_GCC)
+   TRACE_EVENT_WITH_FLOW1(
+       "delegated_ink_trails",
+       "DelegatedInkPointRendererGpu::SetDelegatedInkTrailStartPoint",
+@@ -250,6 +257,7 @@
+   metadata_ = std::move(metadata);
+   DrawSavedTrailPoints();
+   force_new_ink_trail_ = false;
++#endif
+ }
+ 
+ void DelegatedInkPointRendererGpu::StoreDelegatedInkPoint(
+@@ -476,8 +484,10 @@
+       0, 0, presentation_rect.right(), presentation_rect.bottom());
+   ink_layer.transform = gfx::Transform::MakeTranslation(
+       metadata->presentation_area().OffsetFromOrigin());
++#if !defined(COMPILER_GCC)
+   ink_layer.overlay_image = DCLayerOverlayImage(presentation_area_enclosed_size,
+                                                 delegated_ink_trail_);
++#endif
+   ink_layer.layer_id = gfx::OverlayLayerId::MakeVizInternal(
+       gfx::OverlayLayerId::VizInternalId::kDelegatedInkTrail);
+   SetDelegatedInkTrailStartPoint(std::move(metadata));
+@@ -497,6 +507,9 @@
+     return false;
+   }
+ 
++#if defined(COMPILER_GCC)
++  return false;
++#else
+   DCHECK(delegated_ink_trail_);
+ 
+   DCompositionInkTrailPoint ink_point;
+@@ -534,6 +547,7 @@
+   }
+   delegated_ink_points_[point.pointer_id()][point] = token;
+   return true;
++#endif
+ }
+ 
+ void DelegatedInkPointRendererGpu::InitializeForTesting(
+--- a/ui/gl/delegated_ink_point_renderer_gpu.h
++++ b/ui/gl/delegated_ink_point_renderer_gpu.h
+@@ -5,6 +5,8 @@
+ #ifndef UI_GL_DELEGATED_INK_POINT_RENDERER_GPU_H_
+ #define UI_GL_DELEGATED_INK_POINT_RENDERER_GPU_H_
+ 
++#include <windows.h>
++
+ #include <dcomp.h>
+ #include <wrl/client.h>
+ 
+@@ -125,15 +127,19 @@
+ 
+   bool DrawDelegatedInkPoint(const gfx::DelegatedInkPoint& point);
+ 
++#if !defined(COMPILER_GCC) /* FIXME: missing IDCompositionDelegatedInkTrail from wrl/client.h */
+   // The delegated ink trail object that the ink trail is drawn on. This is the
+   // content of the ink visual.
+   Microsoft::WRL::ComPtr<IDCompositionDelegatedInkTrail> delegated_ink_trail_;
++#endif
+ 
+   // The swap chain whose updates |delegated_ink_trail_| is synchronized with.
+   // If null, |delegated_ink_trail_| is synchronized with DComp commit.
+   raw_ptr<IDXGISwapChain1> swap_chain_ = nullptr;
+ 
++#if !defined(COMPILER_GCC) /* FIXME: missing IDCompositionInkTrailDevice from wrl/client.h */
+   Microsoft::WRL::ComPtr<IDCompositionInkTrailDevice> ink_trail_device_;
++#endif
+ 
+   // The most recent metadata received. The metadata marks the last point of
+   // the app rendered stroke, which corresponds to the first point of the
+--- a/ui/gl/direct_composition_support.cc
++++ b/ui/gl/direct_composition_support.cc
+@@ -660,6 +660,7 @@
+                                                DWORD timeoutInMs);
+ PFN_DCOMPOSITION_WAIT g_wait_for_compositor_clock_function = nullptr;
+ 
++#if !defined(COMPILER_GCC)
+ // DCompositionGetFrameId function pointer
+ using PFN_DCOMPOSITION_GET_FRAME_ID =
+     HRESULT(WINAPI*)(COMPOSITION_FRAME_ID_TYPE frameIdType,
+@@ -674,6 +675,7 @@
+                      COMPOSITION_TARGET_ID* targetIds,
+                      UINT* actualTargetIdCount);
+ PFN_DCOMPOSITION_GET_STATISTICS g_get_statistics_function = nullptr;
++#endif
+ 
+ HRESULT DCompositionWaitForCompositorClock(UINT count,
+                                            const HANDLE* handles,
+@@ -682,6 +684,7 @@
+   return g_wait_for_compositor_clock_function(count, handles, timeoutInMs);
+ }
+ 
++#if !defined(COMPILER_GCC)
+ HRESULT DCompositionGetFrameId(COMPOSITION_FRAME_ID_TYPE frameIdType,
+                                COMPOSITION_FRAME_ID* frameId) {
+   DCHECK(g_get_frame_id_function);
+@@ -697,6 +700,7 @@
+   return g_get_statistics_function(frameId, frameStats, targetIdCount,
+                                    targetIds, actualTargetIdCount);
+ }
++#endif
+ 
+ void InitializeDirectComposition(
+     Microsoft::WRL::ComPtr<ID3D11Device> d3d11_device) {
+@@ -761,6 +765,7 @@
+   g_d3d11_device = d3d11_device.Detach();
+ 
+   if (features::UseCompositorClockVSyncInterval()) {
++#if !defined(COMPILER_GCC)
+     g_get_frame_id_function = reinterpret_cast<PFN_DCOMPOSITION_GET_FRAME_ID>(
+         ::GetProcAddress(dcomp_module, "DCompositionGetFrameId"));
+     CHECK(g_get_frame_id_function);
+@@ -769,6 +774,7 @@
+         reinterpret_cast<PFN_DCOMPOSITION_GET_STATISTICS>(
+             ::GetProcAddress(dcomp_module, "DCompositionGetStatistics"));
+     CHECK(g_get_statistics_function);
++#endif
+ 
+     g_wait_for_compositor_clock_function =
+         reinterpret_cast<PFN_DCOMPOSITION_WAIT>(::GetProcAddress(
+@@ -1163,10 +1169,12 @@
+   // |InitializeDirectComposition|.
+   g_direct_composition_texture_supported = false;
+ 
++#if !defined(__MINGW32__)
+   if (!gfx::D3DSharedFence::IsSupported(d3d11_device.Get())) {
+     LOG(WARNING) << "IDCompositionTexture is not supported without fences.";
+     return false;
+   }
++#endif
+ 
+   Microsoft::WRL::ComPtr<IDCompositionDevice4> dcomp_device4;
+   HRESULT hr = dcomp_device.As(&dcomp_device4);
+--- a/ui/gl/direct_composition_support.h
++++ b/ui/gl/direct_composition_support.h
+@@ -25,6 +25,7 @@
+                                            const HANDLE* handles,
+                                            DWORD timeoutInMs);
+ 
++#if !defined(COMPILER_GCC) /* FIXME: missing COMPOSITION_FRAME_ID, COMPOSITION_FRAME_ID_TYPE from dcomp.h */
+ // Wrapper for DcompositionGetFrameId Win32 dcomp.h function
+ HRESULT DCompositionGetFrameId(COMPOSITION_FRAME_ID_TYPE frameIdType,
+                                COMPOSITION_FRAME_ID* frameId);
+@@ -35,6 +36,7 @@
+                                   UINT targetIdCount,
+                                   COMPOSITION_TARGET_ID* targetIds,
+                                   UINT* actualTargetIdCount);
++#endif
+ 
+ // Initialize direct composition with the given d3d11 device.
+ GL_EXPORT void InitializeDirectComposition(
+--- a/ui/gl/init/BUILD.gn
++++ b/ui/gl/init/BUILD.gn
+@@ -51,8 +51,12 @@
+       "gl_initializer_win.cc",
+     ]
+ 
+-    libs = [ "dwmapi.lib" ]
+-    ldflags = [ "/DELAYLOAD:dwmapi.dll" ]
++    if (is_mingw) {
++      libs = [ "dwmapi" ]
++    } else {
++      libs = [ "dwmapi.lib" ]
++      ldflags = [ "/DELAYLOAD:dwmapi.dll" ]
++    }
+   } else if (is_mac) {
+     sources += [
+       "gl_factory_mac.cc",
+--- a/ui/gl/swap_chain_presenter.cc
++++ b/ui/gl/swap_chain_presenter.cc
+@@ -419,6 +419,7 @@
+     return false;
+   }
+ 
++#if !defined(COMPILER_GCC)
+   // Set the target region to the specified rectangle if necessary.
+   RECT target_region = target_rect.ToRECT();
+   if (target_region != original_target_rect) {
+@@ -430,6 +431,7 @@
+       return false;
+     }
+   }
++#endif
+ 
+   return true;
+ }
+--- a/ui/gl/vsync_provider_win_dcomp.cc
++++ b/ui/gl/vsync_provider_win_dcomp.cc
+@@ -26,6 +26,7 @@
+ bool VSyncProviderWinDComp::GetVSyncParametersIfAvailable(
+     base::TimeTicks* out_timebase,
+     base::TimeDelta* out_interval) {
++#if !defined(COMPILER_GCC)
+   TRACE_EVENT0("gpu", "VSyncProviderWinDComp::GetVSyncParametersIfAvailable");
+   HRESULT hr = S_OK;
+ 
+@@ -57,6 +58,9 @@
+   *out_timebase = base::TimeTicks::FromQPCValue(stats.startTime);
+   *out_interval = base::TimeDelta::FromQPCValue(stats.framePeriod);
+   return true;
++#else
++  return false;
++#endif
+ }
+ 
+ bool VSyncProviderWinDComp::SupportGetVSyncParametersIfAvailable() const {
+--- a/ui/gl/vsync_provider_win_dcomp.h
++++ b/ui/gl/vsync_provider_win_dcomp.h
+@@ -29,7 +29,9 @@
+   bool IsHWClock() const override;
+ 
+  private:
++#if !defined(COMPILER_GCC)
+   std::optional<COMPOSITION_FRAME_STATS> prev_frame_stats_;
++#endif
+ };
+ 
+ }  // namespace gl
+--- a/ui/native_theme/BUILD.gn
++++ b/ui/native_theme/BUILD.gn
+@@ -109,7 +109,11 @@
+       "//ui/gfx",
+     ]
+ 
+-    libs = [ "uxtheme.lib" ]
++    if (is_mingw) {
++      libs = [ "uxtheme" ]
++    } else {
++      libs = [ "uxtheme.lib" ]
++    }
+   }
+ } else {
+   source_set("native_theme_browser") {
+--- a/ui/shell_dialogs/BUILD.gn
++++ b/ui/shell_dialogs/BUILD.gn
+@@ -103,6 +103,13 @@
+       "select_file_dialog_win.h",
+       "select_file_utils_win.h",
+     ]
++    if (is_mingw) {
++      # Needs WRL's RuntimeClass; dialogs just don't auto-close with the owner.
++      sources -= [
++        "auto_close_dialog_event_handler_win.cc",
++        "auto_close_dialog_event_handler_win.h",
++      ]
++    }
+   }
+ 
+   if (use_aura) {
+--- a/ui/shell_dialogs/execute_select_file_win.cc
++++ b/ui/shell_dialogs/execute_select_file_win.cc
+@@ -21,7 +21,9 @@
+ #include "base/win/scoped_co_mem.h"
+ #include "base/win/shortcut.h"
+ #include "ui/base/l10n/l10n_util.h"
++#if !defined(__MINGW32__)
+ #include "ui/shell_dialogs/auto_close_dialog_event_handler_win.h"
++#endif
+ #include "ui/shell_dialogs/base_shell_dialog_win.h"
+ #include "ui/shell_dialogs/select_file_utils_win.h"
+ #include "ui/strings/grit/ui_strings.h"
+@@ -50,6 +52,7 @@
+       return;
+     }
+ 
++#if !defined(__MINGW32__)  // The handler needs WRL's RuntimeClass.
+     Microsoft::WRL::ComPtr<IFileDialogEvents> dialog_event_handler =
+         Microsoft::WRL::Make<AutoCloseDialogEventHandler>(owner_window);
+     if (!dialog_event_handler) {
+@@ -57,6 +60,7 @@
+     }
+ 
+     file_dialog_->Advise(dialog_event_handler.Get(), &cookie_);
++#endif
+   }
+ 
+   ~ScopedAutoCloseDialogEventHandler() {
+--- a/ui/views/features.gni
++++ b/ui/views/features.gni
+@@ -4,6 +4,7 @@
+ 
+ import("//build/config/cast.gni")
+ import("//build/config/ui.gni")
++import("//ui/base/ui_features.gni")
+ 
+ # Enable desktop-oriented features implemented by DesktopNativeWidgetAura.
+ enable_desktop_aura = use_aura && !is_chromeos && !is_castos
+@@ -12,4 +13,5 @@
+ # enabled, characters offsets and word boundaries become available to ATs for
+ # select Views. Currently only used on Windows, but could be used by other
+ # platforms if needed.
+-supports_ax_text_offsets = is_win
++# The helpers live in views_utilities_aura, built with native accessibility.
++supports_ax_text_offsets = is_win && has_native_accessibility
+--- a/ui/views/widget/desktop_aura/desktop_window_tree_host_win.cc
++++ b/ui/views/widget/desktop_aura/desktop_window_tree_host_win.cc
+@@ -1328,18 +1328,25 @@
+     }
+   }
+ 
++#if BUILDFLAG(IS_MSVC)
+   CHROME_MSG msg = {};
+   msg.hwnd = GetHWND();
+   msg.message = message;
+   msg.wParam = w_param;
+   msg.lParam = l_param;
+   return GetInputMethod()->OnUntranslatedIMEMessage(msg, result);
++#else
++  // MinGW uses InputMethodMinimal, which has no native IME hooks.
++  return false;
++#endif
+ }
+ 
+ void DesktopWindowTreeHostWin::HandleInputLanguageChange(
+     DWORD character_set,
+     HKL input_language_id) {
++#if BUILDFLAG(IS_MSVC)
+   GetInputMethod()->OnInputLocaleChanged();
++#endif
+ }
+ 
+ void DesktopWindowTreeHostWin::HandlePaintAccelerated(
+--- a/ui/views/win/hwnd_message_handler.cc
++++ b/ui/views/win/hwnd_message_handler.cc
+@@ -41,10 +41,12 @@
+ #include "third_party/perfetto/protos/perfetto/trace/track_event/chrome_window_handle_event_info.pbzero.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "ui/accessibility/accessibility_features.h"
+-#include "ui/accessibility/platform/ax_fragment_root_win.h"
+ #include "ui/accessibility/platform/ax_platform.h"
++#if !defined(__MINGW32__)
++#include "ui/accessibility/platform/ax_fragment_root_win.h"
+ #include "ui/accessibility/platform/ax_platform_node_win.h"
+ #include "ui/accessibility/platform/ax_system_caret_win.h"
++#endif
+ #include "ui/base/ime/text_input_client.h"
+ #include "ui/base/ime/text_input_type.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+@@ -85,6 +87,28 @@
+ #include "ui/views/win/pen_event_handler_util.h"
+ #include "ui/views/win/scoped_fullscreen_visibility.h"
+ 
++#if defined(__MINGW32__)
++// No ATL: native accessibility is off, so these are inert stand-ins.
++#include <oleacc.h>
++#include <uiautomation.h>
++#include <wrl/client.h>
++namespace ui {
++class AXSystemCaretWin {
++ public:
++  explicit AXSystemCaretWin(HWND) {}
++  void Hide() {}
++  void MoveCaretTo(const gfx::Rect&) {}
++  Microsoft::WRL::ComPtr<IAccessible> GetCaret() { return nullptr; }
++};
++class AXFragmentRootWin {
++ public:
++  AXFragmentRootWin(HWND, AXFragmentRootDelegateWin*) {}
++  IRawElementProviderSimple* GetProvider() { return nullptr; }
++  gfx::NativeViewAccessible GetNativeViewAccessible() { return nullptr; }
++};
++}  // namespace ui
++#endif
++
+ namespace views {
+ namespace {
+ 
+@@ -1465,9 +1489,11 @@
+   // then ask element B for its fragment root, without having sent WM_GETOBJECT
+   // to element B's window.
+   // So we create the fragment root now to ensure it's ready if asked for.
++#if !defined(__MINGW32__)
+   if (::ui::AXPlatform::GetInstance().IsUiaProviderEnabled()) {
+     ax_fragment_root_ = std::make_unique<ui::AXFragmentRootWin>(hwnd(), this);
+   }
++#endif
+ 
+   // Disable pen flicks (http://crbug.com/506977)
+   base::win::DisableFlicks(hwnd());
+@@ -2114,7 +2140,8 @@
+ 
+   const bool is_uia_request = static_cast<DWORD>(UiaRootObjectId) == obj_id;
+   const bool is_uia_active =
+-      is_uia_request && ::ui::AXPlatform::GetInstance().IsUiaProviderEnabled();
++      is_uia_request && ax_fragment_root_ &&
++      ::ui::AXPlatform::GetInstance().IsUiaProviderEnabled();
+   const bool is_msaa_request = static_cast<DWORD>(OBJID_CLIENT) == obj_id;
+ 
+   if (is_uia_active && disconnecting_fragment_root_) {
+--- a/ui/views/win/pen_event_processor.cc
++++ b/ui/views/win/pen_event_processor.cc
+@@ -112,6 +112,7 @@
+   }
+ 
+   std::optional<ui::StylusHandwritingPropertiesWin> handwriting_properties;
++#if !defined(__MINGW32__)  // No ShellHandwriting.h: no stroke ids.
+   if (stylus_handwriting::win::IsStylusHandwritingWinEnabled() &&
+       message == WM_POINTERDOWN) {
+     handwriting_properties =
+@@ -120,6 +121,7 @@
+     handwriting_properties->handwriting_stroke_id =
+         ui::GetHandwritingStrokeId(pointer_id);
+   }
++#endif
+ 
+   return GenerateTouchEvent(message, pointer_id, pointer_pen_info.pointerInfo,
+                             point, pointer_details, handwriting_properties,
+@@ -239,9 +241,11 @@
+   event->latency()->AddLatencyNumberWithTimestamp(
+       ui::INPUT_EVENT_LATENCY_ORIGINAL_COMPONENT, event_time);
+   event->set_source_device_id(device_id);
++#if !defined(__MINGW32__)
+   if (handwriting_properties.has_value()) {
+     ui::SetStylusHandwritingProperties(*event, handwriting_properties.value());
+   }
++#endif
+   return event;
+ }
+ 
+--- a/ui/views/win/pen_id_handler.cc
++++ b/ui/views/win/pen_id_handler.cc
+@@ -17,6 +17,26 @@
+ 
+ namespace views {
+ 
++#if defined(__MINGW32__)
++namespace {
++PenIdHandler::GetPenDeviceStatics get_pen_device_statics = nullptr;
++}  // namespace
++
++PenIdHandler::ScopedPenIdStaticsForTesting::ScopedPenIdStaticsForTesting(
++    PenIdHandler::GetPenDeviceStatics pen_device_statics)
++    : pen_device_resetter_(&get_pen_device_statics, pen_device_statics) {}
++PenIdHandler::ScopedPenIdStaticsForTesting::~ScopedPenIdStaticsForTesting() =
++    default;
++PenIdHandler::PenIdHandler() = default;
++PenIdHandler::~PenIdHandler() = default;
++std::optional<int32_t> PenIdHandler::TryGetPenUniqueId(UINT32) {
++  return std::nullopt;
++}
++std::optional<std::string> PenIdHandler::TryGetGuid(UINT32) const {
++  return std::nullopt;
++}
++void PenIdHandler::InitPenIdStatics() {}
++#else
+ namespace {
+ 
+ using ABI::Windows::Devices::Input::IPenDevice;
+@@ -151,5 +171,6 @@
+       FROM_HERE,
+       base::BindOnce(base::IgnoreResult(&PenIdStatics::GetInstance)));
+ }
++#endif
+ 
+ }  // namespace views
+--- a/ui/views/win/pen_id_handler.h
++++ b/ui/views/win/pen_id_handler.h
+@@ -28,8 +28,13 @@
+ // a separate unique value, which is ultimately returned.
+ class VIEWS_EXPORT PenIdHandler {
+  public:
++#if defined(__MINGW32__)
++  // MinGW's WinRT headers lack IPenDeviceStatics.
++  using GetPenDeviceStatics = void* (*)();
++#else
+   using GetPenDeviceStatics = Microsoft::WRL::ComPtr<
+       ABI::Windows::Devices::Input::IPenDeviceStatics> (*)();
++#endif
+   class VIEWS_EXPORT [[maybe_unused, nodiscard]] ScopedPenIdStaticsForTesting {
+    public:
+     explicit ScopedPenIdStaticsForTesting(
+--- a/ui/webui/examples/renderer/render_frame_observer.cc
++++ b/ui/webui/examples/renderer/render_frame_observer.cc
+@@ -18,13 +18,13 @@
+ #include "third_party/blink/public/web/web_custom_element.h"
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-context.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-primitive.h"
+ 
+ namespace webui_examples {
+ 
