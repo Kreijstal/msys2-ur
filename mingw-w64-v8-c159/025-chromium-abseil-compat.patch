@@ -1,0 +1,51 @@
+diff --git a/absl/base/internal/thread_identity.h b/absl/base/internal/thread_identity.h
+--- a/absl/base/internal/thread_identity.h
++++ b/absl/base/internal/thread_identity.h
+@@ -271,7 +271,9 @@
+ #error ABSL_THREAD_IDENTITY_MODE cannot be directly set
+ #elif defined(ABSL_FORCE_THREAD_IDENTITY_MODE)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_FORCE_THREAD_IDENTITY_MODE
+-#elif defined(_WIN32) && !defined(__MINGW32__)
++#elif defined(_WIN32)
++#define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
++#elif defined(__clang__) && defined(__MINGW32__) && defined(_WIN32)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+ #elif defined(__APPLE__) && defined(ABSL_HAVE_THREAD_LOCAL)
+ #define ABSL_THREAD_IDENTITY_MODE ABSL_THREAD_IDENTITY_MODE_USE_CPP11
+diff --git a/absl/container/internal/raw_hash_set.h b/absl/container/internal/raw_hash_set.h
+--- a/absl/container/internal/raw_hash_set.h
++++ b/absl/container/internal/raw_hash_set.h
+@@ -4377,10 +4377,10 @@
+     }
+   }
+ 
+-  static const PolicyFunctions& GetPolicyFunctions() {
++  static PolicyFunctions GetPolicyFunctions() {
+     static_assert(HasherOffset() <=
+                   size_t{(std::numeric_limits<uint32_t>::max)()});
+-    static constexpr PolicyFunctions value = {
++    return {
+         static_cast<uint32_t>(sizeof(slot_type)),
+         static_cast<uint32_t>(HasherOffset()),
+         get_hash_slot_fn(),
+@@ -4389,7 +4389,6 @@
+             : &raw_hash_set::transfer_n_slots_fn,
+         &GetAllocPolicy(),
+         &raw_hash_set::transfer_unprobed_elements_to_next_capacity_fn};
+-    return value;
+   }
+ 
+   // `common_` must be the first member: type erased functions cast
+diff --git a/absl/strings/ascii.cc b/absl/strings/ascii.cc
+--- a/absl/strings/ascii.cc
++++ b/absl/strings/ascii.cc
+@@ -252,7 +252,9 @@
+   return incorrect_index;
+ }
+ 
++#if ABSL_INTERNAL_HAVE_MIN_GNUC_VERSION(10, 0) // Not constant expression in gcc 9
+ static_assert(ValidateAsciiCasefold() == 0, "error in case conversion");
++#endif
+ 
+ }  // namespace ascii_internal
+ 

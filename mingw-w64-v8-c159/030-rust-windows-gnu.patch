@@ -1,0 +1,108 @@
+diff --git a/build/config/rust.gni b/build/config/rust.gni
+--- a/build/config/rust.gni
++++ b/build/config/rust.gni
+@@ -361,6 +361,14 @@
+   } else {
+     assert(false, "Architecture not supported")
+   }
++} else if (is_mingw) {
++  if (current_cpu == "x64") {
++    rust_abi_target = "x86_64-pc-windows-gnu"
++  } else if (current_cpu == "x86") {
++    rust_abi_target = "i686-pc-windows-gnu"
++  } else if (current_cpu == "arm64") {
++    rust_abi_target = "aarch64-pc-windows-gnullvm"
++  }
+ } else if (is_win) {
+   if (current_cpu == "arm64") {
+     rust_abi_target = "aarch64-pc-windows-msvc"
+diff --git a/build/rust/gni_impl/libclang_args.gni b/build/rust/gni_impl/libclang_args.gni
+--- a/build/rust/gni_impl/libclang_args.gni
++++ b/build/rust/gni_impl/libclang_args.gni
+@@ -21,7 +21,7 @@
+ import("//build/config/clang/clang.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   import("//build/toolchain/win/win_toolchain_data.gni")
+ }
+ 
+@@ -41,7 +41,7 @@
+   rebase_path(clang_base_path + "/lib/clang/" + clang_version, root_build_dir),
+ ]
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   # On Windows we fall back to using system headers from a sysroot from
+   # depot_tools. This is negotiated by python scripts and the result is
+   # available in //build/toolchain/win/win_toolchain_data.gni. From there
+@@ -65,13 +65,13 @@
+ # Prefix for GCC-style Clang flags.  With `--driver-mode=cl` (Windows), such
+ # flags must be spelled `/clang:<flag>`, otherwise clang-cl interprets some
+ # of them differently (e.g. `-MD` means `/MD`).
+-if (is_win) {
++if (is_win && !is_mingw) {
+   clang_flag_prefix = "/clang:"
+ } else {
+   clang_flag_prefix = ""
+ }
+ 
+-if (is_win) {
++if (is_win && !is_mingw) {
+   # On Windows, libclang adds arguments that it then fails to understand
+   # (-fno-spell-checking, -fallow-editor-placeholders).
+   # Replace these two arguments with a version that clang-cl can parse.
+diff --git a/build/rust/known-target-triples.txt b/build/rust/known-target-triples.txt
+--- a/build/rust/known-target-triples.txt
++++ b/build/rust/known-target-triples.txt
+@@ -43,3 +43,6 @@
+ x86_64-unknown-linux-gnu
+ powerpc64le-unknown-linux-gnu
+ s390x-unknown-linux-gnu
++x86_64-pc-windows-gnu
++i686-pc-windows-gnu
++aarch64-pc-windows-gnullvm
+diff --git a/build/rust/std/BUILD.gn b/build/rust/std/BUILD.gn
+--- a/build/rust/std/BUILD.gn
++++ b/build/rust/std/BUILD.gn
+@@ -43,8 +43,8 @@
+     "unwind",
+   ]
+ 
+-  if (!is_win) {
+-    # These are no longer present in the Windows toolchain.
++  if (!is_msvc) {
++    # These are no longer present in the Windows (MSVC) toolchain.
+     stdlib_files += [
+       "libc",
+ 
+@@ -100,7 +100,7 @@
+   # When `rustc` drives the linking, then `rustc_wrapper.py` removes the
+   # suffix from the `-l<name>.lib` arguments (because `rustc` adds it).
+   source_set("stdlib_dependent_libs") {
+-    if (is_win) {
++    if (is_msvc) {
+       # The libc crate tries to link in the Windows CRT, but we specify the CRT
+       # library ourselves in //build/config/win:dynamic_crt and
+       # //build/config/win:static_crt because Rustc does not allow us to specify
+@@ -115,7 +115,18 @@
+ 
+   # See the comment above `stdlib_dependent_libs`.
+   source_set("stdlib_public_dependent_libs") {
+-    if (is_win) {
++    if (is_mingw) {
++      # GCC spells them without the MSVC suffix.
++      libs = [
++        "advapi32",
++        "bcrypt",
++        "kernel32",
++        "ntdll",
++        "synchronization",
++        "userenv",
++        "ws2_32",
++      ]
++    } else if (is_win) {
+       # These libs provide functions that are used by the stdlib. Rust crates
+       # will try to link them in with #[link] directives. However these don't
+       # get propagated to the linker if Rust isn't driving the linking (a C++

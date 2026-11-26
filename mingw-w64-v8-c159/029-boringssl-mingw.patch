@@ -1,0 +1,56 @@
+diff --git a/third_party/boringssl/BUILD.gn b/third_party/boringssl/BUILD.gn
+--- a/third_party/boringssl/BUILD.gn
++++ b/third_party/boringssl/BUILD.gn
+@@ -17,7 +17,7 @@
+ # Config for us and everybody else depending on BoringSSL.
+ config("external_config") {
+   include_dirs = [ "src/include" ]
+-  if (is_component_build) {
++  if (is_component_build && !is_mingw) {
+     defines = [ "BORINGSSL_SHARED_LIBRARY" ]
+   }
+ }
+@@ -122,7 +122,8 @@
+   }
+ }
+ 
+-if (is_msan) {
++# MinGW: no NASM, C fallback (as the 159 port).
++if (is_msan || is_mingw) {
+   # MSan instrumentation is incompatible with assembly optimizations.
+   # BoringSSL's GAS-compatible assembly knows how to detect MSan, but the NASM
+   # assembly does not, so we check for MSan explicitly.
+@@ -135,7 +136,7 @@
+     visibility = [ ":*" ]
+     testonly = true
+   }
+-} else if (is_win && (current_cpu == "x86" || current_cpu == "x64")) {
++} else if (is_msvc && (current_cpu == "x86" || current_cpu == "x64")) {
+   # Windows' x86 and x86_64 assembly is built with NASM.
+   import("//third_party/nasm/nasm_assemble.gni")
+ 
+@@ -167,7 +168,12 @@
+   }
+ }
+ 
+-component("boringssl") {
++# MinGW: private static copy inside libv8, no extra DLL.
++_boringssl_type = "component"
++if (is_mingw) {
++  _boringssl_type = "static_library"
++}
++target(_boringssl_type, "boringssl") {
+   sources = rebase_path(all_sources, ".", "src")
+   public = rebase_path(all_headers, ".", "src")
+   friend = [ ":*" ]
+diff --git a/third_party/boringssl/src/include/openssl/base.h b/third_party/boringssl/src/include/openssl/base.h
+--- a/third_party/boringssl/src/include/openssl/base.h
++++ b/third_party/boringssl/src/include/openssl/base.h
+@@ -28,6 +28,7 @@
+ #if defined(__MINGW32__)
+ // stdio.h is needed on MinGW for __MINGW_PRINTF_FORMAT.
+ #include <stdio.h>
++#undef X509_NAME
+ #endif
+ 
+ #if defined(__APPLE__)

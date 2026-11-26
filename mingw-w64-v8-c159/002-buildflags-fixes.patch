@@ -1,0 +1,107 @@
+diff --git a/BUILD.gn b/BUILD.gn
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -40,7 +40,7 @@
+ }
+ 
+ # For faster Windows builds. See https://crbug.com/v8/8475.
+-emit_builtins_as_inline_asm = is_win && is_clang
++emit_builtins_as_inline_asm = is_msvc && is_clang
+ 
+ declare_args() {
+   # Print to stdout on Android.
+@@ -917,7 +917,7 @@
+ assert(!v8_enable_sandbox || v8_enable_external_code_space,
+        "The sandbox requires the external code space")
+ 
+-assert(!v8_enable_sandbox || use_safe_libcxx,
++assert(!v8_enable_sandbox || use_safe_libcxx || use_safe_libstdcxx,
+        "The sandbox requires libc++ hardening")
+ 
+ assert(!v8_enable_memory_corruption_api || v8_enable_sandbox,
+@@ -1911,12 +1911,16 @@
+     defines += [ "V8_TARGET_ARCH_IA32" ]
+     if (is_win) {
+       # Ensure no surprising artifacts from 80bit double math with x86.
+-      cflags += [ "/arch:SSE2" ]
++      if (is_msvc) {
++        cflags += [ "/arch:SSE2" ]
++      } else {
++        cflags += [ "-msse2" ]
++      }
+     }
+   }
+   if (v8_current_cpu == "x64") {
+     defines += [ "V8_TARGET_ARCH_X64" ]
+-    if (is_win) {
++    if (is_msvc) {
+       # Increase the initial stack size. The default is 1MB, this is 2MB. This
+       # applies only to executables and shared libraries produced by V8 since
+       # ldflags are not pushed to dependants.
+@@ -1948,7 +1952,7 @@
+   }
+ 
+   if (v8_no_inline) {
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [ "/Ob0" ]
+     } else {
+       cflags += [
+@@ -7976,9 +7980,9 @@
+     defines += [ "_CRT_RAND_S" ]  # for rand_s()
+ 
+     libs = [
+-      "dbghelp.lib",
+-      "winmm.lib",
+-      "ws2_32.lib",
++      "dbghelp",
++      "winmm",
++      "ws2_32",
+     ]
+ 
+     if (v8_enable_etw_stack_walking) {
+@@ -8210,7 +8214,7 @@
+   ]
+ 
+   if (current_cpu == "x64") {
+-    if (is_win) {
++    if (is_msvc) {
+       # Prefer a masm version with unwind directives.
+       sources += [ "src/heap/base/asm/x64/push_registers_masm.asm" ]
+     } else {
+@@ -8635,7 +8639,7 @@
+   # disable it while taking a V8 snapshot.
+   config("disable_icf") {
+     visibility = [ ":*" ]  # Only targets in this file can depend on this.
+-    if (is_win) {
++    if (is_msvc) {
+       ldflags = [ "/OPT:NOICF" ]  # link.exe, but also lld-link.exe.
+     } else if (is_apple && !use_lld) {
+       ldflags = [ "-Wl,-no_deduplicate" ]  # ld64.
+diff --git a/.gn b/.gn
+--- a/.gn
++++ b/.gn
+@@ -49,7 +49,7 @@
+ # These are the list of GN files that run exec_script. This whitelist exists
+ # to force additional review for new uses of exec_script, which is strongly
+ # discouraged.
+-exec_script_allowlist = build_dotfile_settings.exec_script_allowlist + [
+-                          "//build_overrides/build.gni",
+-                          "//gni/cluster_build.gni",
+-                        ]
++#exec_script_allowlist = build_dotfile_settings.exec_script_allowlist + [
++#                          "//build_overrides/build.gni",
++#                          "//gni/cluster_build.gni",
++#                        ]
+diff --git a/gni/v8.gni b/gni/v8.gni
+--- a/gni/v8.gni
++++ b/gni/v8.gni
+@@ -457,7 +457,7 @@
+   v8_add_configs += [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
+ }
+ 
+-if (!build_with_chromium && is_clang) {
++if (!build_with_chromium && is_clang && !is_mingw) {
+   v8_remove_configs += [ "//build/config/clang:find_bad_constructs" ]
+ }
+ 
