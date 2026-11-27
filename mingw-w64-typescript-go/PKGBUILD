@@ -1,0 +1,52 @@
+# Maintainer: Kreijstal <rainb@tfwno.gf>
+
+_realname=typescript-go
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=7.0.2
+pkgrel=1
+pkgdesc="TypeScript 7, the native (Go) port of the TypeScript compiler (mingw-w64)"
+arch=('any')
+mingw_arch=('mingw64' 'ucrt64' 'clang64' 'clangarm64')
+url='https://github.com/microsoft/typescript-go'
+msys2_repository_url='https://github.com/microsoft/typescript-go'
+license=('spdx:Apache-2.0')
+makedepends=("${MINGW_PACKAGE_PREFIX}-go")
+options=('!strip')
+source=("${_realname}-${pkgver}.tar.gz::https://github.com/microsoft/typescript-go/archive/refs/tags/typescript/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+_src="${_realname}-typescript-v${pkgver}"
+
+prepare() {
+  cd "${_src}"
+  go mod download
+}
+
+build() {
+  cd "${_src}"
+  export CGO_ENABLED=0
+  export GOFLAGS="-trimpath -mod=readonly -modcacherw"
+  # As the npm release: lib*.d.ts are read from beside the executable.
+  go build -tags noembed -ldflags "-s -w" -o out/tsgo.exe ./cmd/tsgo
+  cp internal/bundled/libs/*.d.ts out/
+}
+
+check() {
+  cd "${_src}"
+  out/tsgo.exe --version | grep -q "${pkgver}"
+  printf 'document.title = [1].map(String).join();\n' > out/check.ts
+  out/tsgo.exe --noEmit --lib es2020,dom out/check.ts
+  rm out/check.ts
+}
+
+package() {
+  cd "${_src}"
+  install -Dm755 out/tsgo.exe -t "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
+  install -Dm644 out/*.d.ts -t "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
+  install -d "${pkgdir}${MINGW_PREFIX}/bin"
+  printf '#!/bin/sh\nexec "$(dirname "$0")/../lib/%s/tsgo.exe" "$@"\n' "${_realname}" \
+    > "${pkgdir}${MINGW_PREFIX}/bin/tsgo"
+  chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/tsgo"
+  install -Dm644 LICENSE NOTICE.txt -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
+}
