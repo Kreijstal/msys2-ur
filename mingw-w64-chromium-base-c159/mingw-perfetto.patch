@@ -1,0 +1,439 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:32:33 +0100
+Subject: [PATCH 1/2] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                                   | 41 ++++++++++++++++++++++
+ gn/BUILD.gn                                |  2 +-
+ gn/perfetto.gni                            |  4 ++-
+ gn/standalone/BUILD.gn                     | 40 ++++++++++++---------
+ gn/standalone/toolchain/llvm.gni           |  2 +-
+ gn/standalone/toolchain/msvc.gni           |  2 +-
+ include/perfetto/base/build_config.h       | 19 +++++-----
+ include/perfetto/ext/base/sys_types.h      |  6 +++-
+ include/perfetto/protozero/message_arena.h |  5 ++-
+ src/base/string_utils.cc                   |  1 +
+ 10 files changed, 89 insertions(+), 33 deletions(-)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 611a282c9f117d0a2df891a22c35175bb3595640..81de4742e2fbde07a2586225de6b76cc0ce9ad35 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -13,6 +13,7 @@
+ # limitations under the License.
+ 
+ import("gn/perfetto.gni")
++import("//v8/system_v8/args.gni")
+ import("gn/test.gni")
+ 
+ # +----------------------------------------------------------------------------+
+@@ -302,6 +303,45 @@ if (!build_with_chromium) {
+ # Rationalize them with eseckler@. For now seems this one is only used from
+ # chromium and the other one only from the Android tree.
+ if (build_with_chromium) {
++  if (use_system_v8) {
++  group("libperfetto") {
++    public_configs = [ "gn:public_config" ]
++    deps = [
++      "src/trace_processor/importers/memory_tracker:graph_processor",
++    ]
++    public_deps = [
++      "//v8:system_v8_perfetto",
++      "include/perfetto/ext/trace_processor/importers/memory_tracker",
++      "include/perfetto/ext/tracing/core",
++      "include/perfetto/tracing",
++      "protos/perfetto/common:zero",
++      "protos/perfetto/trace:zero",
++      "protos/perfetto/trace/chrome:zero",
++      "protos/perfetto/trace/etw:zero",
++      "protos/perfetto/trace/interned_data:zero",
++      "protos/perfetto/trace/profiling:zero",
++      "protos/perfetto/trace/ps:zero",
++      "protos/perfetto/trace/track_event:zero",
++    ]
++    if (enable_perfetto_ipc) {
++      deps += [
++        "src/tracing/ipc/producer",
++        "src/tracing/ipc/service",
++      ]
++      public_deps += [ "include/perfetto/ext/tracing/ipc:ipc" ]
++    }
++    if (perfetto_libperfetto_includes_json) {
++      deps += [
++        "src/trace_processor:export_json",
++        "src/trace_processor:storage_minimal",
++      ]
++      public_deps += [
++        "include/perfetto/ext/trace_processor:export_json",
++        "include/perfetto/trace_processor:storage",
++      ]
++    }
++  }
++  } else {
+   component("libperfetto") {
+     public_configs = [ "gn:public_config" ]
+     deps = [
+@@ -342,6 +382,7 @@ if (build_with_chromium) {
+       ]
+     }
+   }
++  }
+ 
+   # TODO(altimin): this is a temp workaround around very strange link failures
+   # on win-dbg-ng buildbot.
+diff --git a/gn/BUILD.gn b/gn/BUILD.gn
+index 24204c141587b243c6932a2decda1ebd346b47ca..907c7250fff7c1bf619ad57b97daa5ee3a5ae0e3 100644
+--- a/gn/BUILD.gn
++++ b/gn/BUILD.gn
+@@ -337,7 +337,7 @@ config("protobuf_gen_config") {
+       "-Wno-undef",
+     ]
+   }
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # MSVC
+     cflags += [
+       "/wd4838",  # conversion from 'unsigned long' to 'int' requires a
+diff --git a/gn/perfetto.gni b/gn/perfetto.gni
+index 91a7a5c16643a832efd571996ee111032eb868c1..65a4b3a228aefdd4981896182d23546e45cc1d0c 100644
+--- a/gn/perfetto.gni
++++ b/gn/perfetto.gni
+@@ -502,9 +502,11 @@ declare_args() {
+   perfetto_amalgamated_sdk = false
+ }
+ 
+-if (is_win) {
++if (is_msvc) {
+   # clang-cl
+   perfetto_isystem_cflag = "/I"
++} else if (is_mingw) {
++  perfetto_isystem_cflag = "-I"
+ } else {
+   perfetto_isystem_cflag = "-isystem"
+ }
+diff --git a/gn/standalone/BUILD.gn b/gn/standalone/BUILD.gn
+index f0889f4ae65b14f0f409cf18c859a94cb298bfa3..ad974ebb09facba19f67490261e838e36f54f510 100644
+--- a/gn/standalone/BUILD.gn
++++ b/gn/standalone/BUILD.gn
+@@ -43,7 +43,7 @@ hermetic_clang_suppressions = [
+ # is_clang -> could be clang-on-linux, clang-on-mac or clang-cl.exe.
+ 
+ config("extra_warnings") {
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [
+       "/W2",
+       "/wd4244",  # conversion from 'float' to 'int', possible loss of data
+@@ -202,7 +202,7 @@ config("rtti_cflags") {
+   # don't know if anyone linking in perfetto will use -fsanitize=vptr, don't
+   # pass -fno-rtti when is_ubsan is true.
+   if (!is_ubsan) {
+-    if (is_win) {
++    if (is_msvc) {
+       cflags_cc = [ "/GR-" ]
+     } else {
+       cflags_cc = [ "-fno-rtti" ]
+@@ -224,7 +224,7 @@ assert(perfetto_cxx_standard == "c++17" || perfetto_cxx_standard == "c++20" ||
+ 
+ # The C++ standard applied by default to all standalone targets.
+ config("cxx_standard") {
+-  if (is_win) {
++  if (is_msvc) {
+     if (perfetto_cxx_standard == "c++23") {
+       # MSVC/clang-cl doesn't have a /std:c++23 flag yet.
+       cflags_cc = [ "/std:c++latest" ]
+@@ -239,7 +239,7 @@ config("cxx_standard") {
+ # Used in buildtools dependencies for standalone builds.
+ config("c++20") {
+   visibility = [ "//buildtools:libc++config" ]
+-  if (is_win) {
++  if (is_msvc) {
+     cflags_cc = [ "/std:c++20" ]
+   } else {
+     cflags_cc = [ "-std=c++20" ]
+@@ -280,7 +280,7 @@ config("default") {
+     ]
+   }
+ 
+-  if (is_clang || !is_win) {  # Clang or GCC, but not MSVC.
++  if (is_clang || !is_msvc) {  # Clang or GCC, but not MSVC.
+     cflags += [
+       "-fstrict-aliasing",
+       "-Wformat",
+@@ -294,12 +294,12 @@ config("default") {
+     cflags += [ "-Wno-deprecated" ]
+   }
+ 
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # MSVC
+     cflags += [ "/permissive-" ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [
+       "/bigobj",  # Some of our files are bigger than the regular limits.
+       "/Gy",  # Enable function-level linking.
+@@ -317,6 +317,8 @@ config("default") {
+     if (!use_custom_libcxx) {
+       defines += [ "_HAS_EXCEPTIONS=0" ]  # Disables exceptions in MSVC STL.
+     }
++  } else if (is_mingw) {
++    cflags += [ "-fstack-protector-strong" ]
+   } else if (!is_wasm) {  # !is_win
+     cflags += [
+       "-g",
+@@ -327,7 +329,7 @@ config("default") {
+ 
+   # Treat warnings as errors, but give up on fuzzer and non-hermetic builds.
+   if (!is_fuzzer && is_hermetic_clang) {
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [ "/WX" ]
+     } else {
+       cflags += [ "-Werror" ]
+@@ -336,7 +338,7 @@ config("default") {
+ 
+   if (is_clang) {
+     cflags += [ "-fcolor-diagnostics" ]
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags += [ "-fdiagnostics-show-template-tree" ]
+     }
+   }
+@@ -359,7 +361,7 @@ config("default") {
+     ldflags += [ "-flto=full" ]
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     # We support only x86/x64 builds on Windows.
+     assert(current_cpu == "x64" || current_cpu == "x86")
+   } else if (current_cpu == "arm") {
+@@ -433,23 +435,25 @@ config("default") {
+     libs += [ "socket" ]
+   }
+ 
+-  if (is_win && !is_clang) {
++  if (is_msvc && !is_clang) {
+     # When using MSVC we need to manually pass the include dirs. clang-cl.exe
+     # doesn't need them because it's smart enough to figure out the right path
+     # by querying the registry on its own.
+     include_dirs = win_msvc_inc_dirs  # Defined in msvc.gni.
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/Zi" ]
+   }
+   if (is_debug) {
+-    if (is_win) {
++    if (is_msvc) {
+       if (is_clang) {
+         # Required to see symbols in windbg when building with clang-cl.exe.
+         cflags += [ "-gcodeview-ghash" ]
+         ldflags = [ "/DEBUG:GHASH" ]
+       }
++    } else if (is_mingw) {
++      cflags += [ "-g" ]
+     } else if (!is_qnx) {
+       libs += [ "dl" ]
+     }
+@@ -504,7 +508,7 @@ config("x64_cpu_opt") {
+ 
+ config("debug_noopt") {
+   cflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [ "/Od" ]
+   } else {
+     cflags = [ "-O0" ]
+@@ -516,7 +520,7 @@ config("debug_noopt") {
+ 
+ config("release") {
+   # Compiler flags for release builds.
+-  if (is_win) {
++  if (is_msvc) {
+     cflags = [
+       "/O2",
+       "/Zc:inline",
+@@ -531,7 +535,7 @@ config("release") {
+   } else {
+     cflags = [ "-O3" ]
+   }
+-  if (!is_win) {
++  if (!is_msvc) {
+     cflags += [
+       "-fdata-sections",
+       "-ffunction-sections",
+@@ -539,13 +543,15 @@ config("release") {
+   }
+ 
+   # Linker flags for release builds.
+-  if (is_win) {
++  if (is_msvc) {
+     ldflags = [
+       "/OPT:REF",
+       "/OPT:ICF",
+       "/INCREMENTAL:NO",
+       "/FIXED:NO",
+     ]
++  } else if (is_mingw) {
++    ldflags = [ "-Wl,--gc-sections" ]
+   } else if (is_mac && !is_wasm) {
+     ldflags = [ "-dead_strip" ]
+   } else if (is_qnx) {
+diff --git a/gn/standalone/toolchain/llvm.gni b/gn/standalone/toolchain/llvm.gni
+index 0aa223f440b2c7275b30bda32ba15fe52c0eac4f..854e4ead4fce0fbbc480691c6a97d37d336851ce 100644
+--- a/gn/standalone/toolchain/llvm.gni
++++ b/gn/standalone/toolchain/llvm.gni
+@@ -45,7 +45,7 @@ if (is_linux_host) {
+ 
+   # _mac_toolchain_dirs[0] contains the mac toolchain dir.
+   mac_clangrt_dir = _mac_toolchain_dirs[1]
+-} else if (is_win_host) {
++} else if (is_msvc) {
+   if (is_hermetic_clang) {
+     # Use the toolchain pulled by //tools/install-build-deps. This tracks
+     # chromium's llvm dist.
+diff --git a/gn/standalone/toolchain/msvc.gni b/gn/standalone/toolchain/msvc.gni
+index 7ec73136523894e805eb7f9344f1d0b4193eae84..d809c14090e468cf74d5b88a67feffa682481406 100644
+--- a/gn/standalone/toolchain/msvc.gni
++++ b/gn/standalone/toolchain/msvc.gni
+@@ -15,7 +15,7 @@
+ # We should never get in here by accident from the Chromium tree.
+ assert(!defined(build_with_chromium) || !build_with_chromium)
+ 
+-if (is_win_host) {
++if (is_msvc) {
+   _find_msvc_out = exec_script("win_find_msvc.py", [], "list lines")
+ 
+   # The output looks like this (without the line number "N:" part):
+diff --git a/include/perfetto/base/build_config.h b/include/perfetto/base/build_config.h
+index 0c519a313b8fb77931653358ea6582f7f941fb78..af2c7933ad9118fa6257622c4b70348ae2e7de81 100644
+--- a/include/perfetto/base/build_config.h
++++ b/include/perfetto/base/build_config.h
+@@ -166,21 +166,20 @@
+ #error OS not supported (see build_config.h)
+ #endif
+ 
++// These are NOT exclusive!
++#if defined(__GNUC__)
++#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 1
++#else
++#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 0
++#endif
+ #if defined(__clang__)
+ #define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_CLANG() 1
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 0
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_MSVC() 0
+-#elif defined(__GNUC__)  // Careful: Clang also defines this!
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_CLANG() 0
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 1
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_MSVC() 0
+-#elif defined(_MSC_VER)
++#else
+ #define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_CLANG() 0
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 0
++#endif
++#if defined(_MSC_VER)
+ #define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_MSVC() 1
+ #else
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_CLANG() 0
+-#define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_GCC() 0
+ #define PERFETTO_BUILDFLAG_DEFINE_PERFETTO_COMPILER_MSVC() 0
+ #endif
+ 
+diff --git a/include/perfetto/ext/base/sys_types.h b/include/perfetto/ext/base/sys_types.h
+index a150109ca0dd3795d94c9ae8c976576439a3e3e4..74cd1b734c162d0f48c653a501ded1522d24c387 100644
+--- a/include/perfetto/ext/base/sys_types.h
++++ b/include/perfetto/ext/base/sys_types.h
+@@ -41,7 +41,11 @@ using gid_t = int;
+ using pid_t = int;
+ #endif  // !GCC
+ 
+-using ssize_t = intptr_t;
++#if defined(_WIN64)
++using ssize_t = int64_t;
++#else
++using ssize_t = long;
++#endif  // _WIN64
+ 
+ #endif  // __MINGW32__
+ 
+diff --git a/include/perfetto/protozero/message_arena.h b/include/perfetto/protozero/message_arena.h
+index 8253ba73a035a469362c96854932849d4ffd65a8..e16432084cf410f1769d94520f04110677083be7 100644
+--- a/include/perfetto/protozero/message_arena.h
++++ b/include/perfetto/protozero/message_arena.h
+@@ -66,7 +66,10 @@ class PERFETTO_EXPORT_COMPONENT MessageArena {
+   // but could happen if some client does some overly clever std::move() trick).
+   void Reset() {
+     PERFETTO_DCHECK(!blocks_.empty());
+-    blocks_.resize(1);
++    auto first = blocks_.begin();
++    auto after_first = first;
++    if (++after_first != blocks_.end())
++      blocks_.erase_after(first, blocks_.end());
+     auto& block = blocks_.front();
+     block.entries = 0;
+     PERFETTO_ASAN_POISON(block.storage, sizeof(block.storage));
+diff --git a/src/base/string_utils.cc b/src/base/string_utils.cc
+index 3d9c15e1ea05ce9c872c6f0d91ea314d8bfe7ba0..df2c1bf0765740433bdc98e63d2be44f6139a116 100644
+--- a/src/base/string_utils.cc
++++ b/src/base/string_utils.cc
+@@ -21,6 +21,7 @@
+ #include <string.h>
+ 
+ #include <algorithm>
++#include <limits>
+ 
+ #if PERFETTO_BUILDFLAG(PERFETTO_OS_APPLE)
+ #include <xlocale.h>
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 14:14:00 +0100
+Subject: [PATCH 2/2] perfetto: track event macros and gn config for a shared
+ V8 runtime
+
+---
+ gn/BUILD.gn                                            | 3 ++-
+ include/perfetto/tracing/internal/track_event_macros.h | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/gn/BUILD.gn b/gn/BUILD.gn
+index 907c7250fff7c1bf619ad57b97daa5ee3a5ae0e3..8e5b7373e917c2a1b85d29f9d25de7a3b550e669 100644
+--- a/gn/BUILD.gn
++++ b/gn/BUILD.gn
+@@ -17,6 +17,7 @@ import("perfetto_android_sdk.gni")
+ import("perfetto_python.gni")
+ import("pkg_config.gni")
+ import("proto_library.gni")
++import("//v8/system_v8/args.gni")
+ 
+ if (perfetto_root_path == "//") {
+   import("//gn/standalone/sanitizers/vars.gni")
+@@ -41,7 +42,7 @@ action("gen_buildflags") {
+   gen_header_path = "$buildflag_gen_dir_/perfetto_build_flags.h"
+ 
+   perfetto_component_build = false
+-  if (defined(is_component_build) && is_component_build) {
++  if (defined(is_component_build) && is_component_build && !use_system_v8) {
+     perfetto_component_build = true
+   }
+   perfetto_force_dlog_on = perfetto_force_dlog == "on"
+diff --git a/include/perfetto/tracing/internal/track_event_macros.h b/include/perfetto/tracing/internal/track_event_macros.h
+index 1c0b059889db72ed0151bcc181d569503ef51fb0..7086cea213b63cdcebdf8b2544e3ccccfb65b2ee 100644
+--- a/include/perfetto/tracing/internal/track_event_macros.h
++++ b/include/perfetto/tracing/internal/track_event_macros.h
+@@ -88,7 +88,7 @@
+ #define PERFETTO_INTERNAL_CATEGORY_STORAGE(attrs)                      \
+   namespace internal {                                                 \
+   attrs std::atomic<uint8_t> g_category_state_storage[kCategoryCount]; \
+-  attrs const ::perfetto::internal::TrackEventCategoryRegistry         \
++  attrs extern const ::perfetto::internal::TrackEventCategoryRegistry  \
+       kCategoryRegistry(kCategoryCount,                                \
+                         &kCategories[0],                               \
+                         &g_category_state_storage[0]);                 \

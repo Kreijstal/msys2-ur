@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:51:58 +0100
+Subject: [PATCH] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ content_decryption_module_export.h | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/content_decryption_module_export.h b/content_decryption_module_export.h
+index 932708deba3149ea6160849d113a06e4201c8114..daea1c828a894edf46d74157daa123b5ed4d93c1 100644
+--- a/content_decryption_module_export.h
++++ b/content_decryption_module_export.h
+@@ -7,7 +7,7 @@
+ 
+ // Define CDM_API so that functionality implemented by the CDM module
+ // can be exported to consumers.
+-#if defined(_WIN32)
++#if defined(_MSC_VER)
+ 
+ #if defined(CDM_IMPLEMENTATION)
+ #define CDM_API __declspec(dllexport)
+@@ -15,9 +15,9 @@
+ #define CDM_API __declspec(dllimport)
+ #endif  // defined(CDM_IMPLEMENTATION)
+ 
+-#else  // defined(_WIN32)
++#else  // defined(_MSC_VER)
+ #define CDM_API __attribute__((visibility("default")))
+-#endif  // defined(_WIN32)
++#endif  // defined(_MSC_VER)
+ 
+ // Define CDM_CLASS_API to export class types. We have to add visibility
+ // attributes to make sure virtual tables in CDM consumer and CDM implementation
+@@ -25,14 +25,14 @@
+ // about that for the internal symbols, but it has only become a practical issue
+ // after introduction of LTO devirtualization. See more details on
+ // https://crbug.com/609564#c35
+-#if defined(_WIN32)
++#if defined(_MSC_VER)
+ #if defined(__clang__)
+ #define CDM_CLASS_API [[clang::lto_visibility_public]]
+ #else
+ #define CDM_CLASS_API
+ #endif
+-#else  // defined(_WIN32)
++#else  // defined(_MSC_VER)
+ #define CDM_CLASS_API __attribute__((visibility("default")))
+-#endif  // defined(_WIN32)
++#endif  // defined(_MSC_VER)
+ 
+ #endif  // CDM_CONTENT_DECRYPTION_MODULE_EXPORT_H_

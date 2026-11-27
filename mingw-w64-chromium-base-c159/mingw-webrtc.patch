@@ -1,0 +1,436 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:52:23 +0100
+Subject: [PATCH 1/2] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                                      |  6 ++---
+ common_audio/BUILD.gn                         |  4 ++--
+ modules/audio_processing/aec3/BUILD.gn        |  2 +-
+ .../audio_processing/agc2/rnn_vad/BUILD.gn    |  2 +-
+ modules/desktop_capture/BUILD.gn              | 20 +++++++++++-----
+ .../win/desktop_capture_utils.cc              | 18 ++++++++++++++
+ .../win/window_capture_utils.h                |  2 +-
+ .../codecs/h264/h264_color_space.h            |  4 ----
+ .../codecs/h264/h264_decoder_impl.h           |  4 ----
+ .../codecs/h264/h264_encoder_impl.h           |  4 ----
+ rtc_base/BUILD.gn                             | 24 ++++++++++++++-----
+ rtc_base/net_test_helpers.cc                  |  2 ++
+ rtc_base/platform_thread_types.cc             |  1 +
+ rtc_base/system/rtc_export_template.h         |  2 ++
+ rtc_base/win/create_direct3d_device.h         | 12 ++++++++++
+ rtc_base/win/windows_version.cc               |  2 +-
+ system_wrappers/BUILD.gn                      |  6 ++++-
+ webrtc.gni                                    |  2 +-
+ 18 files changed, 82 insertions(+), 35 deletions(-)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 65fc7490e33cc967ef302a4cfaed6eecaf75a57d..d7a844865f275d7ae9680eb2695a05b961da2ee1 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -446,7 +446,7 @@ config("common_config") {
+       ]
+     }
+ 
+-    if (is_win && !is_clang) {
++    if (is_msvc && !is_clang) {
+       # MSVC warning suppressions (needed to use Abseil).
+       # TODO(bugs.webrtc.org/9274): Remove these warnings as soon as MSVC allows
+       # external headers warning suppression (or fix them upstream).
+@@ -510,8 +510,8 @@ config("common_config") {
+ 
+   if (!build_with_chromium && rtc_win_undef_unicode) {
+     cflags += [
+-      "/UUNICODE",
+-      "/U_UNICODE",
++      "-UUNICODE",
++      "-U_UNICODE",
+     ]
+   }
+ 
+diff --git a/common_audio/BUILD.gn b/common_audio/BUILD.gn
+index 04c7aaab256e1894c1248d3a85c9527d226f0b1c..f87031218b98f0ffe8e383f8070167a0141da21c 100644
+--- a/common_audio/BUILD.gn
++++ b/common_audio/BUILD.gn
+@@ -237,7 +237,7 @@ if (current_cpu == "x86" || current_cpu == "x64") {
+       "resampler/sinc_resampler_sse.cc",
+     ]
+ 
+-    if (is_posix || is_fuchsia) {
++    if (is_posix || is_fuchsia || is_mingw) {
+       cflags = [ "-msse2" ]
+     }
+ 
+@@ -256,7 +256,7 @@ if (current_cpu == "x86" || current_cpu == "x64") {
+       "resampler/sinc_resampler_avx2.cc",
+     ]
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     } else {
+       cflags = [
+diff --git a/modules/audio_processing/aec3/BUILD.gn b/modules/audio_processing/aec3/BUILD.gn
+index a2363f5052237c9db970f542a6c90ab3833d0227..817d2e0aabf763cc5e8d308618ab712c7cfed5da 100644
+--- a/modules/audio_processing/aec3/BUILD.gn
++++ b/modules/audio_processing/aec3/BUILD.gn
+@@ -260,7 +260,7 @@ if (current_cpu == "x86" || current_cpu == "x64") {
+       "vector_math_avx2.cc",
+     ]
+ 
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     } else {
+       cflags = [
+diff --git a/modules/audio_processing/agc2/rnn_vad/BUILD.gn b/modules/audio_processing/agc2/rnn_vad/BUILD.gn
+index 99983013313273141f2d9070788399f8c35a5b12..7b76f5cc425d74011cc34e88167e54de36070dc1 100644
+--- a/modules/audio_processing/agc2/rnn_vad/BUILD.gn
++++ b/modules/audio_processing/agc2/rnn_vad/BUILD.gn
+@@ -114,7 +114,7 @@ rtc_source_set("vector_math") {
+ if (current_cpu == "x86" || current_cpu == "x64") {
+   rtc_library("vector_math_avx2") {
+     sources = [ "vector_math_avx2.cc" ]
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     } else {
+       cflags = [
+diff --git a/modules/desktop_capture/BUILD.gn b/modules/desktop_capture/BUILD.gn
+index f0cf323bc0b45b7e2ce1a0b9128472371745a4fa..8677f5d5c60bbbba3dcc1120c00c21f1c2dd5dd0 100644
+--- a/modules/desktop_capture/BUILD.gn
++++ b/modules/desktop_capture/BUILD.gn
+@@ -855,11 +855,19 @@ rtc_library("desktop_capture") {
+       "window_finder_win.cc",
+       "window_finder_win.h",
+     ]
+-    libs = [
+-      "d3d11.lib",
+-      "dxgi.lib",
+-      "shcore.lib",
+-    ]
++    if (is_mingw) {
++      libs = [
++        "d3d11",
++        "dxgi",
++        "shcore",
++      ]
++    } else {
++      libs = [
++        "d3d11",
++        "dxgi",
++        "shcore.lib",
++      ]
++    }
+     deps += [
+       "../../rtc_base:threading",
+       "../../rtc_base:win32",
+@@ -1026,7 +1034,7 @@ if (use_desktop_capture_differ_sse2) {
+       "differ_vector_sse2.h",
+     ]
+ 
+-    if (is_posix || is_fuchsia) {
++    if (is_posix || is_fuchsia || is_mingw) {
+       cflags = [ "-msse2" ]
+     }
+   }
+diff --git a/modules/desktop_capture/win/desktop_capture_utils.cc b/modules/desktop_capture/win/desktop_capture_utils.cc
+index e0eb2e158cbe5a84654e454ded58213e65e9ba3d..d42f66e434967cdbd90ec114483086969183e7ff 100644
+--- a/modules/desktop_capture/win/desktop_capture_utils.cc
++++ b/modules/desktop_capture/win/desktop_capture_utils.cc
+@@ -12,7 +12,12 @@
+ 
+ #include <string>
+ 
++#ifdef _MSC_VER
+ #include "rtc_base/strings/string_builder.h"
++#else
++#include <cstdio>
++#include <cstdlib>
++#endif
+ 
+ namespace webrtc {
+ namespace desktop_capture {
+@@ -20,12 +25,25 @@ namespace utils {
+ 
+ // Generates a human-readable string from a COM error.
+ std::string ComErrorToString(const _com_error& error) {
++#ifdef _MSC_VER
+   webrtc::StringBuilder string_builder;
+   // Use _bstr_t to simplify the wchar to char conversion for ErrorMessage().
+   _bstr_t error_message(error.ErrorMessage());
+   string_builder.AppendFormat("HRESULT: 0x%08X, Message: %s", error.Error(),
+                               static_cast<const char*>(error_message));
+   return string_builder.Release();
++#else
++  char buffer[1024];
++  int offset = snprintf(buffer, sizeof(buffer),
++                        "HRESULT: 0x%08lX, Message: ", error.Error());
++#ifdef _UNICODE
++  wcstombs(buffer + offset, error.ErrorMessage(), sizeof(buffer) - offset);
++#else
++  strcpy(buffer + offset, error.ErrorMessage(), sizeof(buffer) - offset);
++#endif
++  buffer[sizeof(buffer) - 1] = 0;
++  return buffer;
++#endif
+ }
+ 
+ }  // namespace utils
+diff --git a/modules/desktop_capture/win/window_capture_utils.h b/modules/desktop_capture/win/window_capture_utils.h
+index a69bc79874f2bc033fa062b1b499967e00117c4e..caea07958d7b47797f46ca209fb2beeb14d028aa 100644
+--- a/modules/desktop_capture/win/window_capture_utils.h
++++ b/modules/desktop_capture/win/window_capture_utils.h
+@@ -11,7 +11,7 @@
+ #ifndef MODULES_DESKTOP_CAPTURE_WIN_WINDOW_CAPTURE_UTILS_H_
+ #define MODULES_DESKTOP_CAPTURE_WIN_WINDOW_CAPTURE_UTILS_H_
+ 
+-#include <shlobj_core.h>
++#include <shlobj.h>
+ #include <windows.h>
+ #include <wrl/client.h>
+ 
+diff --git a/modules/video_coding/codecs/h264/h264_color_space.h b/modules/video_coding/codecs/h264/h264_color_space.h
+index 5a9357518482f1c7fca87e64f09e8401403b462c..64eb92cb5c0913f6fb06f50b14486726aa2ccf33 100644
+--- a/modules/video_coding/codecs/h264/h264_color_space.h
++++ b/modules/video_coding/codecs/h264/h264_color_space.h
+@@ -16,10 +16,6 @@
+ // #ifdef unless needed and tested.
+ #ifdef WEBRTC_USE_H264
+ 
+-#if defined(WEBRTC_WIN) && !defined(__clang__)
+-#error "See: bugs.webrtc.org/9213#c13."
+-#endif
+-
+ extern "C" {
+ #include <libavcodec/avcodec.h>
+ }  // extern "C"
+diff --git a/modules/video_coding/codecs/h264/h264_decoder_impl.h b/modules/video_coding/codecs/h264/h264_decoder_impl.h
+index 626d9e09f7c3a9512dfa216c4e39ec1278d44926..9f04543e2112f2f2fd36c7553fe174e0666d96f0 100644
+--- a/modules/video_coding/codecs/h264/h264_decoder_impl.h
++++ b/modules/video_coding/codecs/h264/h264_decoder_impl.h
+@@ -17,10 +17,6 @@
+ // #ifdef unless needed and tested.
+ #ifdef WEBRTC_USE_H264
+ 
+-#if defined(WEBRTC_WIN) && !defined(__clang__)
+-#error "See: bugs.webrtc.org/9213#c13."
+-#endif
+-
+ // CAVEAT: According to ffmpeg docs for avcodec_send_packet, ffmpeg requires a
+ // few extra padding bytes after the end of input. And in addition, docs for
+ // AV_INPUT_BUFFER_PADDING_SIZE says "If the first 23 bits of the additional
+diff --git a/modules/video_coding/codecs/h264/h264_encoder_impl.h b/modules/video_coding/codecs/h264/h264_encoder_impl.h
+index b7827193d8b1a4b0358898884cdd90c4d84fdce2..fb869b15a84417af31bf11b53562168af37bab2c 100644
+--- a/modules/video_coding/codecs/h264/h264_encoder_impl.h
++++ b/modules/video_coding/codecs/h264/h264_encoder_impl.h
+@@ -42,10 +42,6 @@
+ #include "modules/video_coding/utility/frame_sampler.h"
+ #include "third_party/openh264/src/codec/api/wels/codec_app_def.h"
+ 
+-#if defined(WEBRTC_WIN) && !defined(__clang__)
+-#error "See: bugs.webrtc.org/9213#c13."
+-#endif
+-
+ class ISVCEncoder;
+ 
+ namespace webrtc {
+diff --git a/rtc_base/BUILD.gn b/rtc_base/BUILD.gn
+index 7d9120457458f6f1ff862df26d1b7d068b9f7565..19bd408624c36793a117431b5f3dcd3aeb986a08 100644
+--- a/rtc_base/BUILD.gn
++++ b/rtc_base/BUILD.gn
+@@ -660,7 +660,11 @@ rtc_library("timeutils") {
+ 
+   libs = []
+   if (is_win) {
+-    libs += [ "winmm.lib" ]
++    if (is_mingw) {
++      libs += [ "winmm" ]
++    } else {
++      libs += [ "winmm.lib" ]
++    }
+     deps += [ ":win32" ]
+   }
+ }
+@@ -1215,11 +1219,19 @@ if (is_win) {
+       ":stringutils",
+     ]
+ 
+-    libs = [
+-      "crypt32.lib",
+-      "iphlpapi.lib",
+-      "secur32.lib",
+-    ]
++    if (is_mingw) {
++      libs = [
++        "crypt32",
++        "iphlpapi",
++        "secur32",
++      ]
++    } else {
++      libs = [
++        "crypt32",
++        "iphlpapi.lib",
++        "secur32.lib",
++      ]
++    }
+ 
+     defines = [ "_CRT_NONSTDC_NO_DEPRECATE" ]
+   }
+diff --git a/rtc_base/net_test_helpers.cc b/rtc_base/net_test_helpers.cc
+index 91ad83969cb36957fad9692e1de3f7cb454c0b52..00273b83946146e829dc304f9fcd097e16676430 100644
+--- a/rtc_base/net_test_helpers.cc
++++ b/rtc_base/net_test_helpers.cc
+@@ -12,6 +12,8 @@
+ 
+ #include "rtc_base/net_helpers.h"
+ 
++#include <memory>
++
+ #if defined(WEBRTC_WIN)
+ #include <ws2spi.h>
+ #include <ws2tcpip.h>
+diff --git a/rtc_base/platform_thread_types.cc b/rtc_base/platform_thread_types.cc
+index 20bf4afc44c82cfa659ee14666984f92f9c713ed..78536143f62b97db9c8bfb7deb8ff245f0f2c7d8 100644
+--- a/rtc_base/platform_thread_types.cc
++++ b/rtc_base/platform_thread_types.cc
+@@ -22,6 +22,7 @@
+ #endif
+ 
+ #if defined(WEBRTC_WIN)
++#include "build/build_config.h"
+ #include <iterator>
+ 
+ // The SetThreadDescription API was brought in version 1607 of Windows 10.
+diff --git a/rtc_base/system/rtc_export_template.h b/rtc_base/system/rtc_export_template.h
+index 4ac7043835d9a0bdd23a65a8624572209e88b4bc..050dc2343749b68ad215de42c7c7a65c7577c261 100644
+--- a/rtc_base/system/rtc_export_template.h
++++ b/rtc_base/system/rtc_export_template.h
+@@ -185,8 +185,10 @@
+ 
+ RTC_EXPORT_TEMPLATE_TEST(DEFAULT, );  // NOLINT
+ RTC_EXPORT_TEMPLATE_TEST(DEFAULT, __attribute__((visibility("default"))));
++#ifdef _MSC_VER
+ RTC_EXPORT_TEMPLATE_TEST(MSVC_HACK, __declspec(dllexport));
+ RTC_EXPORT_TEMPLATE_TEST(DEFAULT, __declspec(dllimport));
++#endif
+ 
+ #undef RTC_EXPORT_TEMPLATE_TEST
+ #undef RTC_EXPORT_TEMPLATE_TEST_DEFAULT_DEFAULT
+diff --git a/rtc_base/win/create_direct3d_device.h b/rtc_base/win/create_direct3d_device.h
+index 7c21f8720a4366771da1e5a8e7a668d7649df72c..66bc9a3654b75d85c3aa4aed1e7df29de737171d 100644
+--- a/rtc_base/win/create_direct3d_device.h
++++ b/rtc_base/win/create_direct3d_device.h
+@@ -11,8 +11,20 @@
+ #ifndef RTC_BASE_WIN_CREATE_DIRECT3D_DEVICE_H_
+ #define RTC_BASE_WIN_CREATE_DIRECT3D_DEVICE_H_
+ 
++#ifdef _MSC_VER
+ #include <windows.graphics.directX.direct3d11.h>
+ #include <windows.graphics.directX.direct3d11.interop.h>
++#else
++#include <windows.graphics.directx.direct3d11.h>
++#include <dxgi.h>
++#include <inspectable.h>
++
++extern "C" {
++// This function is only used in decltype(..)
++HRESULT __stdcall CreateDirect3D11DeviceFromDXGIDevice(
++    ::IDXGIDevice* dxgiDevice, ::IInspectable** graphicsDevice);
++}
++#endif
+ #include <winerror.h>
+ #include <wrl/client.h>
+ 
+diff --git a/rtc_base/win/windows_version.cc b/rtc_base/win/windows_version.cc
+index 5c1c5581f1bb9504e6faf62e0d8d6ca5c9efbf06..0394cea5e29512deca2c6a6dda041ab49bfa6065 100644
+--- a/rtc_base/win/windows_version.cc
++++ b/rtc_base/win/windows_version.cc
+@@ -18,7 +18,7 @@
+ #include "rtc_base/checks.h"
+ #include "rtc_base/string_utils.h"
+ 
+-#if !defined(__clang__) && _MSC_FULL_VER < 191125507
++#if !defined(__clang__) && defined(_MSC_VER) && _MSC_FULL_VER < 191125507
+ #error VS 2017 Update 3.2 or higher is required
+ #endif
+ 
+diff --git a/system_wrappers/BUILD.gn b/system_wrappers/BUILD.gn
+index 2fcd3c144aca34563d8c96bb67cf6125f19a0f52..68f192f16ced5c647d2f1725f89a4f63ce9da2ff 100644
+--- a/system_wrappers/BUILD.gn
++++ b/system_wrappers/BUILD.gn
+@@ -36,7 +36,11 @@ rtc_library("system_wrappers") {
+     "//third_party/abseil-cpp/absl/base:nullability",
+   ]
+   if (is_win) {
+-    libs += [ "winmm.lib" ]
++    if (is_mingw) {
++      libs += [ "winmm" ]
++    } else {
++      libs += [ "winmm.lib" ]
++    }
+ 
+     # Windows needs ../rtc_base due to include of
+     # webrtc/rtc_base/win32.h in source/clock.cc.
+diff --git a/webrtc.gni b/webrtc.gni
+index d2d3d03bd5b3cef983d2c16f7af281d8332509bf..dd50f4498cb5543a7365fb45bb0bdf40f539b1f9 100644
+--- a/webrtc.gni
++++ b/webrtc.gni
+@@ -223,7 +223,7 @@ declare_args() {
+   # When set to true, a capturer implementation that uses the
+   # Windows.Graphics.Capture APIs will be available for use. This introduces a
+   # dependency on the Win 10 SDK v10.0.17763.0.
+-  rtc_enable_win_wgc = is_win
++  rtc_enable_win_wgc = is_msvc
+ 
+   # Includes the dav1d decoder in the internal decoder factory when set to true.
+   rtc_include_dav1d_in_internal_decoder_factory = true
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 27 Nov 2026 06:43:04 +0100
+Subject: [PATCH 2/2] rtc_base: std::nullptr_t; declare GetAddrInfoExCancel for
+ mingw-w64
+
+---
+ rtc_base/async_dns_resolver.cc | 5 +++++
+ rtc_base/ssl_stream_adapter.h  | 3 ++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/rtc_base/async_dns_resolver.cc b/rtc_base/async_dns_resolver.cc
+index 13530590b3fb38a1fde05b78393a2ee53f3c212b..b10fd7a6b69ab186aef18353fbbb22f1a4893f96 100644
+--- a/rtc_base/async_dns_resolver.cc
++++ b/rtc_base/async_dns_resolver.cc
+@@ -38,6 +38,11 @@
+ #include <dispatch/dispatch.h>
+ #endif
+ 
++#if defined(WEBRTC_WIN) && defined(__MINGW32__)
++// ws2_32 exports it; mingw-w64's ws2tcpip.h doesn't declare it.
++extern "C" WINSOCK_API_LINKAGE INT WSAAPI GetAddrInfoExCancel(LPHANDLE handle);
++#endif
++
+ namespace webrtc {
+ namespace {
+ #if defined(WEBRTC_WIN)
+diff --git a/rtc_base/ssl_stream_adapter.h b/rtc_base/ssl_stream_adapter.h
+index 0568bd0310092bd6b0db7387859cc210034bcdbd..7052a0dbf4790614a407379a25ad8c162966c956 100644
+--- a/rtc_base/ssl_stream_adapter.h
++++ b/rtc_base/ssl_stream_adapter.h
+@@ -14,6 +14,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include <cstddef>
+ #include <memory>
+ #include <optional>
+ #include <set>
+@@ -129,7 +130,7 @@ class SSLStreamAdapter : public StreamInterface {
+   static std::unique_ptr<SSLStreamAdapter> Create(
+       std::unique_ptr<StreamInterface> stream,
+       absl::AnyInvocable<void(SSLHandshakeError)> handshake_error,
+-      nullptr_t /*field_trials*/) {
++      std::nullptr_t /*field_trials*/) {
+     return Create(std::move(stream), std::move(handshake_error));
+   }
+ 

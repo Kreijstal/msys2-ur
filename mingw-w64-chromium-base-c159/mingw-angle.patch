@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:32:57 +0100
+Subject: [PATCH] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                            | 37 ++++++++++++++++++++++-------
+ gni/angle.gni                       |  2 +-
+ src/libANGLE/MemoryProgramCache.cpp |  2 ++
+ src/libANGLE/angletypes.cpp         |  2 ++
+ src/libANGLE/renderer/d3d/BUILD.gn  |  6 ++++-
+ util/capture/traces_export.h        |  6 ++---
+ util/util_export.h                  |  2 +-
+ 7 files changed, 43 insertions(+), 14 deletions(-)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 5e8714b9cd4f6b607b3f2d72d7c1718e094b1a33..afc0befe53321256a0d88518b6b1b4846747ab0d 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -354,7 +354,7 @@ config("extra_warnings") {
+   }
+ 
+   # Enable more default warnings on Windows.
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [
+       "/we4244",  # Conversion: possible loss of data.
+       "/we4312",  # Conversion: greater size.
+@@ -427,7 +427,7 @@ config("build_id_config") {
+   ldflags = [ "-Wl,--build-id" ]
+ }
+ 
+-_use_copy_compiler_dll = angle_has_build && is_win
++_use_copy_compiler_dll = angle_has_build && is_win && !is_mingw
+ 
+ if (_use_copy_compiler_dll) {
+   copy("copy_compiler_dll") {
+@@ -743,12 +743,20 @@ angle_static_library("angle_gpu_info_util") {
+     deps += [ "$angle_root/src/common/vulkan:angle_vulkan_entry_points" ]
+   }
+ 
+-  if (is_win) {
++  if (is_mingw) {
++    sources += libangle_gpu_info_util_win_sources
++    libs += [
++      "setupapi",
++      "dxgi",
++    ]
++  }
++
++  if (is_msvc) {
+     sources += libangle_gpu_info_util_win_sources
+     if (!angle_is_winuwp) {
+       libs += [ "setupapi.lib" ]
+     }
+-    libs += [ "dxgi.lib" ]
++    libs += [ "dxgi" ]
+   }
+ 
+   if (is_linux || is_chromeos) {
+@@ -897,7 +905,7 @@ angle_static_library("translator") {
+     ":angle_version_info",
+   ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     # Necessary to suppress some system header xtree warnings in Release.
+     # For some reason this warning doesn't get triggered in Chromium
+     cflags = [ "/wd4718" ]
+@@ -1052,7 +1060,7 @@ config("libANGLE_config") {
+   ldflags = []
+   defines += [ "LIBANGLE_IMPLEMENTATION" ]
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/wd4530" ]  # C++ exception handler used, but unwind semantics
+                              # are not enabled.
+   }
+@@ -1152,7 +1160,14 @@ angle_source_set("libANGLE_no_vulkan") {
+     ":includes",
+   ]
+ 
+-  if (is_win && !angle_is_winuwp) {
++  if (is_mingw) {
++    libs += [
++      "gdi32",
++      "user32",
++    ]
++  }
++
++  if (is_msvc && !angle_is_winuwp) {
+     libs += [
+       "gdi32.lib",
+       "user32.lib",
+@@ -1180,7 +1195,11 @@ angle_source_set("libANGLE_no_vulkan") {
+   }
+ 
+   if (angle_enable_d3d11) {
+-    libs += [ "dxguid.lib" ]
++    if (is_mingw) {
++      libs += [ "dxguid" ]
++    } else {
++      libs += [ "dxguid.lib" ]
++    }
+   }
+ 
+   if (angle_enable_metal) {
+@@ -1578,6 +1597,7 @@ angle_static_library("libGLESv2_thin_static") {
+ 
+ angle_static_library("libGLESv2_static") {
+   sources = libglesv2_sources
++  output_name = "libGLESv2"
+   public_deps = [ ":libGLESv2_thin_static" ]
+ }
+ 
+@@ -1694,6 +1714,7 @@ if (angle_enable_vulkan) {
+ }
+ 
+ libEGL_template("libEGL_static") {
++  output_name = "libEGL"
+   target_type = "angle_static_library"
+   public_configs = [ ":angle_static_config" ]
+   deps = [ ":libGLESv2_static" ]
+diff --git a/gni/angle.gni b/gni/angle.gni
+index a34718d04adbd00c5ab1df214103f378e01b461a..93eee1b160ffeea5b1ff5cf5fe7028720e883e91 100644
+--- a/gni/angle.gni
++++ b/gni/angle.gni
+@@ -83,7 +83,7 @@ if (angle_has_build) {
+     import("//build/config/android/config.gni")
+   }
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     import("//build/config/win/visual_studio_version.gni")
+   }
+ 
+diff --git a/src/libANGLE/MemoryProgramCache.cpp b/src/libANGLE/MemoryProgramCache.cpp
+index c951d696258607de8d36040bc09c872f51a75f91..26de933d2dc8485870625fad6bb1ebb0f674a743 100644
+--- a/src/libANGLE/MemoryProgramCache.cpp
++++ b/src/libANGLE/MemoryProgramCache.cpp
+@@ -8,7 +8,9 @@
+ //   layer to warm up the cache from disk.
+ 
+ // Include zlib first, otherwise FAR gets defined elsewhere.
++#ifndef USE_SYSTEM_ZLIB
+ #define USE_SYSTEM_ZLIB
++#endif
+ #include "common/unsafe_buffers.h"
+ #include "compression_utils_portable.h"
+ 
+diff --git a/src/libANGLE/angletypes.cpp b/src/libANGLE/angletypes.cpp
+index f48d666cb7aa9fe5918199d55591bf9a994b215b..b73f91ee5be86e2af402860728535ee127bb6c40 100644
+--- a/src/libANGLE/angletypes.cpp
++++ b/src/libANGLE/angletypes.cpp
+@@ -25,7 +25,9 @@
+ #    include <zstd.h>
+ #endif
+ 
++#ifndef USE_SYSTEM_ZLIB
+ #define USE_SYSTEM_ZLIB
++#endif
+ #include "compression_utils_portable.h"
+ 
+ namespace gl
+diff --git a/src/libANGLE/renderer/d3d/BUILD.gn b/src/libANGLE/renderer/d3d/BUILD.gn
+index 8351cbf2991f19b03e876c3244e7223b88bf003e..62d5ddbd418032140a978787b7193aa0c6af577d 100644
+--- a/src/libANGLE/renderer/d3d/BUILD.gn
++++ b/src/libANGLE/renderer/d3d/BUILD.gn
+@@ -35,7 +35,11 @@ if (angle_enable_d3d11) {
+   angle_source_set("angle_d3d11_backend") {
+     sources = d3d11_backend_sources
+ 
+-    libs = [ "dxguid.lib" ]
++    if (is_mingw) {
++      libs = [ "dxguid" ]
++    } else {
++      libs = [ "dxguid.lib" ]
++    }
+ 
+     public_deps = [ ":angle_d3d_shared" ]
+     public_configs = [ ":angle_d3d11_backend_config" ]
+diff --git a/util/capture/traces_export.h b/util/capture/traces_export.h
+index 95a888cac90a72f599f1f83339846f8647420bd7..048508d434f2acf58b8bedefd772846797f1cf8f 100644
+--- a/util/capture/traces_export.h
++++ b/util/capture/traces_export.h
+@@ -13,7 +13,7 @@
+ 
+ // See util/util_export.h for details on import/export labels.
+ #if !defined(ANGLE_TRACE_EXPORT)
+-#    if defined(_WIN32)
++#    if defined(_MSC_VER)
+ #        if defined(ANGLE_TRACE_IMPLEMENTATION)
+ #            define ANGLE_TRACE_EXPORT __declspec(dllexport)
+ #        else
+@@ -27,7 +27,7 @@
+ #endif  // !defined(ANGLE_TRACE_EXPORT)
+ 
+ #if !defined(ANGLE_TRACE_LOADER_EXPORT)
+-#    if defined(_WIN32)
++#    if defined(_MSC_VER)
+ #        if defined(ANGLE_TRACE_LOADER_IMPLEMENTATION)
+ #            define ANGLE_TRACE_LOADER_EXPORT __declspec(dllexport)
+ #        else
+@@ -41,7 +41,7 @@
+ #endif  // !defined(ANGLE_TRACE_LOADER_EXPORT)
+ 
+ #if !defined(ANGLE_REPLAY_EXPORT)
+-#    if defined(_WIN32)
++#    if defined(_MSC_VER)
+ #        if defined(ANGLE_REPLAY_IMPLEMENTATION)
+ #            define ANGLE_REPLAY_EXPORT __declspec(dllexport)
+ #        else
+diff --git a/util/util_export.h b/util/util_export.h
+index 36fb6b76e1075965b99dc6fce66c35f8f1fd116e..8cd58b45ec3ed472184fbb379e4d172d342dc53d 100644
+--- a/util/util_export.h
++++ b/util/util_export.h
+@@ -12,7 +12,7 @@
+ // We define "IMPLEMENTATION" to get the dllexport label when compiling the
+ // util library. Consumers get the dllimport label by default.
+ #if !defined(ANGLE_UTIL_EXPORT)
+-#    if defined(_WIN32)
++#    if defined(_MSC_VER)
+ #        if defined(LIBANGLE_UTIL_IMPLEMENTATION)
+ #            define ANGLE_UTIL_EXPORT __declspec(dllexport)
+ #        else

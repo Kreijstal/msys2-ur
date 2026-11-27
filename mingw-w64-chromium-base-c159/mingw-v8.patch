@@ -1,0 +1,1682 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:34:30 +0100
+Subject: [PATCH 1/7] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                                    | 499 ++++++++++++++++++--
+ include/v8config.h                          |  11 +-
+ src/base/bits.h                             |  11 +-
+ src/base/debug/stack_trace_win.cc           |   2 +-
+ src/base/export-template.h                  |   2 +
+ src/base/macros.h                           |   8 +-
+ src/base/platform/platform-win32.cc         |  10 +-
+ src/base/platform/time.cc                   |   4 +-
+ src/common/assert-scope.h                   |   2 +-
+ src/diagnostics/unwinding-info-win64.cc     |   2 +-
+ src/heap/base/asm/x64/push_registers_asm.cc |  41 ++
+ src/snapshot/snapshot-utils.cc              |   2 +-
+ system_v8/args.gni                          |   9 +
+ system_v8/system_v8_targets.gni             | 400 ++++++++++++++++
+ system_v8/verify_sdk.py                     | 161 +++++++
+ 15 files changed, 1118 insertions(+), 46 deletions(-)
+ create mode 100644 system_v8/args.gni
+ create mode 100644 system_v8/system_v8_targets.gni
+ create mode 100644 system_v8/verify_sdk.py
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 091e894a4742a1a69c4eb3ceaff72524d6041545..6ff0dd783d16903dd2210aa5a1301332e7aa8c54 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1,3 +1,4 @@
++import("system_v8/args.gni")
+ # Copyright 2014 The Chromium Authors. All rights reserved.
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+@@ -40,7 +41,9 @@ if (is_ios) {
+ }
+ 
+ # For faster Windows builds. See https://crbug.com/v8/8475.
+-emit_builtins_as_inline_asm = is_win && is_clang
++if (!use_system_v8) {
++  emit_builtins_as_inline_asm = is_win && is_clang
++}
+ 
+ declare_args() {
+   # Print to stdout on Android.
+@@ -63,7 +66,7 @@ declare_args() {
+   v8_enable_future = false
+ 
+   # Sets -DENABLE_SYSTEM_INSTRUMENTATION. Enables OS-dependent event tracing
+-  v8_enable_system_instrumentation = (is_win || is_mac) && !v8_use_perfetto
++  v8_enable_system_instrumentation = (is_msvc || is_mac) && !v8_use_perfetto
+ 
+   # Sets the GUID for the ETW provider
+   v8_etw_guid = ""
+@@ -917,7 +920,7 @@ assert(!v8_enable_pointer_compression_8gb || v8_enable_pointer_compression,
+ assert(!v8_enable_sandbox || v8_enable_external_code_space,
+        "The sandbox requires the external code space")
+ 
+-assert(!v8_enable_sandbox || use_safe_libcxx,
++assert(!v8_enable_sandbox || use_safe_libcxx || use_safe_libstdcxx,
+        "The sandbox requires libc++ hardening")
+ 
+ assert(!v8_enable_memory_corruption_api || v8_enable_sandbox,
+@@ -988,10 +991,16 @@ assert(
+     !build_with_chromium || !v8_enable_partition_alloc,
+     "V8 using partition_alloc from Chromium is not implemented at the moment")
+ 
+-v8_random_seed = "314159265"
+-v8_toolset_for_shell = "host"
++if (!use_system_v8) {
++  v8_random_seed = "314159265"
++}
++if (!use_system_v8) {
++  v8_toolset_for_shell = "host"
++}
+ 
+-is_DEBUG_defined = v8_enable_verification_features || v8_dcheck_always_on
++if (!use_system_v8) {
++  is_DEBUG_defined = v8_enable_verification_features || v8_dcheck_always_on
++}
+ 
+ ###############################################################################
+ # Configurations
+@@ -1344,6 +1353,8 @@ disabled_external_cppgc_defines =
+ config("cppgc_header_features") {
+   visibility = [ ":*" ]
+ 
++  include_dirs = [ "include" ]
++
+   if (v8_generate_external_defines_header) {
+     defines = [ "V8_GN_HEADER" ]
+   } else {
+@@ -1358,7 +1369,7 @@ disabled_external_defines =
+ 
+ # Put defines here that are only used in our internal files and NEVER in
+ # external headers that embedders (such as chromium and node) might include.
+-config("features") {
++v8_sdk_internal_features = {
+   # Only targets in this file and its subdirs can depend on this.
+   visibility = [ "./*" ]
+ 
+@@ -1751,6 +1762,9 @@ config("features") {
+     defines += [ "V8_X64_16BYTE_STACK_ALIGNMENT" ]
+   }
+ }
++config("features") {
++  forward_variables_from(v8_sdk_internal_features, "*")
++}
+ 
+ config("toolchain") {
+   # Only targets in this file and its subdirs can depend on this.
+@@ -1909,14 +1923,14 @@ config("toolchain") {
+ 
+   if (v8_current_cpu == "x86") {
+     defines += [ "V8_TARGET_ARCH_IA32" ]
+-    if (is_win) {
++    if (is_msvc) {
+       # Ensure no surprising artifacts from 80bit double math with x86.
+       cflags += [ "/arch:SSE2" ]
+     }
+   }
+   if (v8_current_cpu == "x64") {
+     defines += [ "V8_TARGET_ARCH_X64" ]
+-    if (is_win) {
++    if (is_msvc) {
+       # Increase the initial stack size. The default is 1MB, this is 2MB. This
+       # applies only to executables and shared libraries produced by V8 since
+       # ldflags are not pushed to dependants.
+@@ -1948,7 +1962,7 @@ config("toolchain") {
+   }
+ 
+   if (v8_no_inline) {
+-    if (is_win) {
++    if (is_msvc) {
+       cflags += [ "/Ob0" ]
+     } else {
+       cflags += [
+@@ -2004,15 +2018,17 @@ config("toolchain") {
+     }
+   }
+ 
+-  cflags += [
+-    # Disable warnings about offsetof being used on non-standard-layout types.
+-    # offsetof is only specified for standard-layout types, but its behaviour
+-    # on non-standard-layout types is implementation defined (rather than UB),
+-    # and our supported compilers have the expected reasonable behaviour.
+-    "-Wno-invalid-offsetof",
+-  ]
++  if (!is_msvc || is_clang) {
++    cflags += [
++      # Disable warnings about offsetof being used on non-standard-layout types.
++      # offsetof is only specified for standard-layout types, but its behaviour
++      # on non-standard-layout types is implementation defined (rather than UB),
++      # and our supported compilers have the expected reasonable behaviour.
++      "-Wno-invalid-offsetof",
++    ]
++  }
+ 
+-  if (!is_clang) {
++  if (!is_clang && !is_msvc) {
+     cflags += [
+       # Disable gcc warnings for optimizations based on the assumption that
+       # signed overflow does not occur. Generates false positives (see
+@@ -2055,6 +2071,14 @@ config("toolchain") {
+       "-Wno-dangling-pointer",
+     ]
+   }
++  if (!is_clang && is_win) {
++    defines += [ "_SILENCE_CXX20_OLD_SHARED_PTR_ATOMIC_SUPPORT_DEPRECATION_WARNING" ]
++  }
++
++  # Disable "Function must return a value" errors on MSVC. Triggered by code marked unreachable
++  if (is_msvc) {
++    cflags += [ "/wd4716" ]
++  }
+ 
+   # Chromium uses a hand-picked subset of UBSan coverage. We want everything.
+   if (is_ubsan) {
+@@ -2096,6 +2120,410 @@ config("always_turbofanimize") {
+ 
+ # Only for Windows clang builds. Converts the embedded.S file produced by
+ # mksnapshot into an embedded.cc file with corresponding inline assembly.
++if (use_system_v8) {
++# BEGIN MSYS2 SYSTEM V8
++# Imported in //v8/BUILD.gn after automatic feature resolution, before sources.
++assert(target_os == "win" && target_cpu == "x64",
++       "This SDK profile currently supports Windows x64 only.")
++assert(host_os == target_os && host_cpu == target_cpu,
++       "System V8 generators require a native host/target match.")
++assert(defined(is_mingw) && is_mingw,
++       "This SDK profile requires a MinGW toolchain.")
++
++# Only a short-circuited preamble assert reads it.
++not_needed([ "is_wasm_interpreter_mode_enabled" ])
++
++_system_expected = {
++  # apply.py fills these from the installed SDK manifest.
++  version = "15.9.128.11"
++  revision = "4593f4dc1e9b7c400645778417f394ba6d52f64b"
++  runtime = system_v8_runtime
++  perfetto_include =
++      rebase_path("//third_party/perfetto/include", root_build_dir)
++  public_defines = enabled_external_defines
++  disabled_defines = disabled_external_defines
++  private_defines = v8_sdk_internal_features.defines
++  if (is_official_build) {
++    private_defines += [ "OFFICIAL_BUILD" ]
++  }
++  if (!is_debug) {
++    private_defines += [ "NDEBUG" ]
++  }
++  flags = {
++    target_cpu = target_cpu
++    target_os = target_os
++    v8_target_cpu = v8_target_cpu
++    is_debug = is_debug
++    is_official_build = is_official_build
++    is_clang = is_clang
++    use_custom_libcxx = use_custom_libcxx
++    enable_iterator_debugging = enable_iterator_debugging
++    v8_enable_i18n_support = v8_enable_i18n_support
++    icu_use_data_file = icu_use_data_file
++    v8_enable_webassembly = v8_enable_webassembly
++    v8_enable_pointer_compression = v8_enable_pointer_compression
++    v8_enable_pointer_compression_shared_cage = v8_enable_pointer_compression_shared_cage
++    v8_enable_pointer_compression_8gb = v8_enable_pointer_compression_8gb
++    v8_enable_external_code_space = v8_enable_external_code_space
++    v8_enable_sandbox = v8_enable_sandbox
++    v8_enable_sandbox_hardware_support = v8_enable_sandbox_hardware_support
++    v8_enable_31bit_smis_on_64bit_arch = v8_enable_31bit_smis_on_64bit_arch
++    v8_enable_direct_handle = v8_enable_direct_handle
++    v8_enable_map_packing = v8_enable_map_packing
++    v8_enable_v8_checks = v8_enable_v8_checks
++    v8_enable_memory_accounting_checks = v8_enable_memory_accounting_checks
++    v8_enable_verify_heap = v8_enable_verify_heap
++    v8_enable_debugging_features = v8_enable_debugging_features
++    v8_enable_slow_dchecks = v8_enable_slow_dchecks
++    v8_dcheck_always_on = v8_dcheck_always_on
++    v8_enable_short_builtin_calls = v8_enable_short_builtin_calls
++    v8_enable_lite_mode = v8_enable_lite_mode
++    v8_enable_extensible_ro_snapshot = v8_enable_extensible_ro_snapshot
++    v8_enable_javascript_promise_hooks = v8_enable_javascript_promise_hooks
++    v8_use_external_startup_data = v8_use_external_startup_data
++    v8_use_perfetto = v8_use_perfetto
++    v8_enable_partition_alloc = v8_enable_partition_alloc
++    v8_enable_temporal_support = v8_enable_temporal_support
++    v8_array_buffer_internal_field_count = v8_array_buffer_internal_field_count
++    v8_array_buffer_view_internal_field_count = v8_array_buffer_view_internal_field_count
++    v8_promise_internal_field_count = v8_promise_internal_field_count
++    v8_use_default_hasher_secret = v8_use_default_hasher_secret
++    v8_typed_array_max_size_in_heap = v8_typed_array_max_size_in_heap
++    v8_enable_object_print = v8_enable_object_print
++    v8_enable_disassembler = v8_enable_disassembler
++    v8_enable_gdbjit = v8_enable_gdbjit
++    v8_enable_etw_stack_walking = v8_enable_etw_stack_walking
++    v8_enable_system_instrumentation = v8_enable_system_instrumentation
++    cppgc_is_standalone = cppgc_is_standalone
++    cppgc_enable_caged_heap = cppgc_enable_caged_heap
++    cppgc_enable_pointer_compression = cppgc_enable_pointer_compression
++    cppgc_enable_young_generation = cppgc_enable_young_generation
++    cppgc_enable_larger_cage = cppgc_enable_larger_cage
++    cppgc_enable_slim_write_barrier = cppgc_enable_slim_write_barrier
++    cppgc_enable_api_checks = cppgc_enable_api_checks
++    cppgc_enable_slow_api_checks = cppgc_enable_slow_api_checks
++    cppgc_enable_object_names = cppgc_enable_object_names
++    cppgc_enable_verify_heap = cppgc_enable_verify_heap
++    cppgc_allow_allocations_in_prefinalizers = cppgc_allow_allocations_in_prefinalizers
++    v8_advanced_bigint_algorithms = v8_advanced_bigint_algorithms
++    v8_allocation_site_tracking = v8_allocation_site_tracking
++    v8_always_enable_maglev_graph_labeller = v8_always_enable_maglev_graph_labeller
++    v8_code_comments = v8_code_comments
++    v8_control_flow_integrity = v8_control_flow_integrity
++    v8_current_cpu = v8_current_cpu
++    v8_dict_property_const_tracking = v8_dict_property_const_tracking
++    v8_disable_write_barriers = v8_disable_write_barriers
++    v8_drumbrake_bounds_checks = v8_drumbrake_bounds_checks
++    v8_embedder_string = v8_embedder_string
++    v8_enable_allocation_folding = v8_enable_allocation_folding
++    v8_enable_atomic_object_field_writes = v8_enable_atomic_object_field_writes
++    v8_enable_black_allocated_pages = v8_enable_black_allocated_pages
++    v8_enable_builtin_jump_table_switch = v8_enable_builtin_jump_table_switch
++    v8_enable_builtins_gearbox = v8_enable_builtins_gearbox
++    v8_enable_cet_ibt = v8_enable_cet_ibt
++    v8_enable_cet_shadow_stack = v8_enable_cet_shadow_stack
++    v8_enable_continuation_preserved_embedder_data = v8_enable_continuation_preserved_embedder_data
++    v8_enable_debug_code = v8_enable_debug_code
++    v8_enable_drumbrake = v8_enable_drumbrake
++    v8_enable_drumbrake_tracing = v8_enable_drumbrake_tracing
++    v8_enable_experimental_tsa_builtins = v8_enable_experimental_tsa_builtins
++    v8_enable_future = v8_enable_future
++    v8_enable_fuzztest = v8_enable_fuzztest
++    v8_enable_global_handle_zapping = v8_enable_global_handle_zapping
++    v8_enable_heap_snapshot_verify = v8_enable_heap_snapshot_verify
++    v8_enable_hugepage = v8_enable_hugepage
++    v8_enable_lazy_source_positions = v8_enable_lazy_source_positions
++    v8_enable_local_handle_zapping = v8_enable_local_handle_zapping
++    v8_enable_local_off_stack_check = v8_enable_local_off_stack_check
++    v8_enable_maglev = v8_enable_maglev
++    v8_enable_maglev_graph_printer = v8_enable_maglev_graph_printer
++    v8_enable_memory_corruption_api = v8_enable_memory_corruption_api
++    v8_enable_memory_sealing = v8_enable_memory_sealing
++    v8_enable_precise_zone_stats = v8_enable_precise_zone_stats
++    v8_enable_private_mapping_fork_optimization = v8_enable_private_mapping_fork_optimization
++    v8_enable_regexp_interpreter_threaded_dispatch = v8_enable_regexp_interpreter_threaded_dispatch
++    v8_enable_single_generation = v8_enable_single_generation
++    v8_enable_slow_tracing = v8_enable_slow_tracing
++    v8_enable_snapshot_compression = v8_enable_snapshot_compression
++    v8_enable_snapshot_native_code_counters = v8_enable_snapshot_native_code_counters
++    v8_enable_sparkplug = v8_enable_sparkplug
++    v8_enable_static_roots = v8_enable_static_roots
++    v8_enable_static_roots_generation = v8_enable_static_roots_generation
++    v8_enable_sticky_mark_bits = v8_enable_sticky_mark_bits
++    v8_enable_swiss_name_dictionary = v8_enable_swiss_name_dictionary
++    v8_enable_test_features = v8_enable_test_features
++    v8_enable_trace_feedback_updates = v8_enable_trace_feedback_updates
++    v8_enable_trace_maps = v8_enable_trace_maps
++    v8_enable_trace_unoptimized = v8_enable_trace_unoptimized
++    v8_enable_turbofan = v8_enable_turbofan
++    v8_enable_verify_predictable = v8_enable_verify_predictable
++    v8_enable_vtunejit = v8_enable_vtunejit
++    v8_enable_vtunetracemark = v8_enable_vtunetracemark
++    v8_enable_wasm_gdb_remote_debugging = v8_enable_wasm_gdb_remote_debugging
++    v8_enable_wasm_simd256_revec = v8_enable_wasm_simd256_revec
++    v8_etw_guid = v8_etw_guid
++    v8_fuzzilli = v8_fuzzilli
++    v8_jitless = v8_jitless
++    v8_log_builtins_block_count_input = v8_log_builtins_block_count_input
++    v8_lower_limits_mode = v8_lower_limits_mode
++    v8_scriptormodule_legacy_lifetime = v8_scriptormodule_legacy_lifetime
++    v8_target_is_simulator = v8_target_is_simulator
++    v8_use_siphash = v8_use_siphash
++    v8_use_zlib = v8_use_zlib
++    v8_value_deserializer_hard_fail = v8_value_deserializer_hard_fail
++    v8_wasm_random_fuzzers = v8_wasm_random_fuzzers
++    v8_win64_unwinding_info = v8_win64_unwinding_info
++    v8_contiguous_compressed_ro_space_size_mb = v8_contiguous_compressed_ro_space_size_mb
++    v8_dumpling = v8_dumpling
++    v8_enable_apx_f = v8_enable_apx_f
++    v8_enable_avx10_1 = v8_enable_avx10_1
++    v8_enable_builtins_block_position = v8_enable_builtins_block_position
++    v8_enable_builtins_optimization = v8_enable_builtins_optimization
++    v8_enable_builtins_profiling = v8_enable_builtins_profiling
++    v8_enable_descriptor_array_lookup_table = v8_enable_descriptor_array_lookup_table
++    v8_enable_ecma402_icu4x = v8_enable_ecma402_icu4x
++    v8_enable_experimental_tq_to_tsa = v8_enable_experimental_tq_to_tsa
++    v8_enable_generated_code_validator = v8_enable_generated_code_validator
++    v8_enable_maglev_kna_btree = v8_enable_maglev_kna_btree
++    v8_enable_regexp_diagnostics = v8_enable_regexp_diagnostics
++    v8_enable_seeded_array_index_hash = v8_enable_seeded_array_index_hash
++    v8_enable_tdz_hole = v8_enable_tdz_hole
++    v8_enable_temporal_systemicu = v8_enable_temporal_systemicu
++    v8_enable_test_only_sync_points = v8_enable_test_only_sync_points
++    v8_enable_undefined_double = v8_enable_undefined_double
++    v8_enable_verification_features = v8_enable_verification_features
++    v8_enable_verify_write_barriers = v8_enable_verify_write_barriers
++    v8_logging_level = v8_logging_level
++    v8_redline = v8_redline
++    v8_riscv_enable_deprecated_riscv32 = v8_riscv_enable_deprecated_riscv32
++    v8_use_host_cpu_arm_features = v8_use_host_cpu_arm_features
++    v8_use_metagen = v8_use_metagen
++    v8_x64_16byte_stack_alignment = v8_x64_16byte_stack_alignment
++  }
++}
++_system_gen_dir = get_label_info(":system_v8_runtime", "target_gen_dir")
++_system_expected_path = "$_system_gen_dir/system-v8-expected.json"
++write_file(_system_expected_path, _system_expected, "json")
++_system_verify_args = [
++  "--expected",
++  rebase_path(_system_expected_path, root_build_dir),
++  "--pkg-config",
++  system_v8_pkg_config,
++  "--module",
++  system_v8_module,
++]
++if (system_v8_manifest != "") {
++  _system_verify_args += [
++    "--manifest",
++    system_v8_manifest,
++  ]
++}
++_system_probe =
++    exec_script("system_v8/verify_sdk.py", _system_verify_args, "json")
++
++# Depend on the manifest as well as the verifier, so package changes rerun GN.
++_system_sdk = exec_script("system_v8/verify_sdk.py",
++                          _system_verify_args,
++                          "json",
++                          _system_probe.inputs)
++
++_sdk_root = _system_sdk.sdk
++_system_libraries = _system_sdk.libraries
++_system_tools = _system_sdk.tools
++
++config("system_v8_private_headers") {
++  defines = _system_sdk.private_defines
++}
++
++config("system_v8_headers") {
++  include_dirs = [
++    _system_sdk.sdk,
++    "${_sdk_root}/v8",
++    "${_sdk_root}/v8/include",
++    "${_sdk_root}/gen",
++    "${_sdk_root}/gen/v8",
++    "${_sdk_root}/gen/v8/include",
++    "${_sdk_root}/v8/third_party/abseil-cpp",
++  ]
++  defines = _system_sdk.defines
++}
++
++# Chromium and the engine must use one tracing muxer. Keeping Chromium's
++# static client beside this DLL would split registration and tracing sessions.
++config("system_v8_perfetto_link") {
++  libs = [ _system_libraries.v8_libperfetto ]
++}
++group("system_v8_perfetto") {
++  public_configs = [ ":system_v8_perfetto_link" ]
++  public_deps = [ ":system_v8_runtime" ]
++}
++
++foreach(_name,
++        [
++          "v8",
++          "v8_libbase",
++          "v8_libplatform",
++        ]) {
++  config("system_${_name}_link") {
++    if (_name == "v8") {
++      libs = [ _system_libraries.v8 ]
++    } else if (_name == "v8_libbase") {
++      libs = [ _system_libraries.v8_libbase ]
++    } else {
++      libs = [ _system_libraries.v8_libplatform ]
++    }
++  }
++}
++
++group("v8") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_link",
++  ]
++  public_deps = [
++    ":system_v8_runtime",
++    ":v8_libbase",
++    ":v8_libplatform",
++  ]
++}
++group("v8_libbase") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_libbase_link",
++  ]
++}
++group("v8_libplatform") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_libplatform_link",
++  ]
++  public_deps = [ ":v8_libbase" ]
++}
++
++# These implementations are exported by the same V8 DLL, including heap-base
++# globals. Do not compile another copy of their source sets in the consumer.
++foreach(_name,
++        [
++          "cppgc",
++          "cppgc_base",
++          "v8_heap_base",
++          "v8_snapshot",
++        ]) {
++  group(_name) {
++    public_deps = [ ":v8" ]
++  }
++}
++foreach(_name,
++        [
++          "v8_headers",
++          "cppgc_headers",
++          "v8_config_headers",
++          "v8_internal_headers",
++          "v8_shared_internal_headers",
++          "v8_heap_base_headers",
++          "v8_libplatform_headers",
++          "v8_version",
++        ]) {
++  group(_name) {
++    public_configs = [
++      ":system_v8_headers",
++      ":system_v8_private_headers",
++    ]
++  }
++}
++
++# Copy real installed generators; consumer-specific snapshots still run in the
++# consumer graph. Generator outputs have the same locations as bundled V8.
++foreach(_name,
++        [
++          "d8",
++          "mksnapshot",
++          "torque",
++          "torque-language-server",
++        ]) {
++  copy(_name) {
++    if (_name == "d8") {
++      sources = [ _system_tools.d8 ]
++    } else if (_name == "mksnapshot") {
++      sources = [ _system_tools.mksnapshot ]
++    } else if (_name == "torque") {
++      sources = [ _system_tools.torque ]
++    } else {
++      sources = [ _system_tools.torque_language_server ]
++    }
++    outputs = [ "$root_out_dir/${_name}.exe" ]
++    deps = [ ":system_v8_runtime" ]
++  }
++}
++copy("system_v8_runtime") {
++  sources = _system_sdk.runtime_dlls
++  outputs = [ "$root_out_dir/{{source_file_part}}" ]
++}
++group("v8_shell") {
++  public_deps = [ ":d8" ]
++}
++group("v8_for_testing") {
++  testonly = true
++  public_deps = [ ":v8" ]
++}
++
++# This profile embeds its default startup snapshot in the DLL. Chromium's gin
++# context snapshot is separate and continues to use its own generator target.
++assert(!v8_use_external_startup_data,
++       "This installed SDK embeds startup data; use a matching SDK profile.")
++copy("run_mksnapshot_default") {
++  sources = [ _system_sdk.startup_blob ]
++  outputs = [ "$root_out_dir/snapshot_blob.bin" ]
++}
++group("gn_all") {
++  testonly = true
++  public_deps = [
++    ":cppgc",
++    ":d8",
++    ":v8",
++  ]
++}
++
++# Embedders such as Node.js read the engine's resolved feature set.
++generated_file("v8_generate_features_json") {
++  outputs = [ "$root_out_dir/v8_features.json" ]
++  output_conversion = "json"
++  contents = {
++    v8_deprecation_warnings = v8_deprecation_warnings
++    v8_disallow_js_in_api_interrupts_is_checked =
++        v8_disallow_js_in_api_interrupts_is_checked
++    v8_enable_31bit_smis_on_64bit_arch = v8_enable_31bit_smis_on_64bit_arch
++    v8_enable_direct_handle = v8_enable_direct_handle
++    v8_enable_extensible_ro_snapshot = v8_enable_extensible_ro_snapshot
++    v8_enable_gdbjit = v8_enable_gdbjit
++    v8_enable_hugepage = v8_enable_hugepage
++    v8_enable_i18n_support = v8_enable_i18n_support
++    v8_enable_temporal_support = v8_enable_temporal_support
++    v8_enable_temporal_systemicu = v8_enable_temporal_systemicu
++    v8_enable_ecma402_icu4x = v8_enable_ecma402_icu4x
++    v8_enable_javascript_promise_hooks = v8_enable_javascript_promise_hooks
++    v8_enable_lite_mode = v8_enable_lite_mode
++    v8_enable_map_packing = v8_enable_map_packing
++    v8_enable_object_print = v8_enable_object_print
++    v8_enable_pointer_compression = v8_enable_pointer_compression
++    v8_enable_pointer_compression_shared_cage =
++        v8_enable_pointer_compression_shared_cage
++    v8_enable_sandbox = v8_enable_sandbox
++    v8_enable_short_builtin_calls = v8_enable_short_builtin_calls
++    v8_enable_v8_checks = v8_enable_v8_checks
++    v8_enable_memory_accounting_checks = v8_enable_memory_accounting_checks
++    v8_enable_webassembly = v8_enable_webassembly
++    v8_imminent_deprecation_warnings = v8_imminent_deprecation_warnings
++    v8_optimized_debug = v8_optimized_debug
++    v8_random_seed = "0"
++    v8_support_la57 = v8_support_la57
++    v8_use_perfetto = v8_use_perfetto
++    v8_use_siphash = v8_use_siphash
++    v8_use_default_hasher_secret = v8_use_default_hasher_secret
++  }
++}
++# END MSYS2 SYSTEM V8
++} else {
+ template("asm_to_inline_asm") {
+   name = target_name
+   if (name == "default") {
+@@ -7476,7 +7904,7 @@ v8_cluster_source_set("v8_base_without_compiler") {
+   if (v8_enable_i18n_support) {
+     deps += [ ":run_gen-regexp-special-case" ]
+     sources += [ "$target_gen_dir/src/regexp/special-case.cc" ]
+-    if (is_win) {
++    if (is_msvc) {
+       deps += [ "$v8_icu_path:icudata" ]
+     }
+   } else {
+@@ -7975,11 +8403,19 @@ v8_component("v8_libbase") {
+ 
+     defines += [ "_CRT_RAND_S" ]  # for rand_s()
+ 
+-    libs = [
+-      "dbghelp.lib",
+-      "winmm.lib",
+-      "ws2_32.lib",
+-    ]
++    if (is_mingw) {
++      libs = [
++        "dbghelp",
++        "winmm",
++        "ws2_32",
++      ]
++    } else {
++      libs = [
++        "dbghelp.lib",
++        "winmm.lib",
++        "ws2_32.lib",
++      ]
++    }
+ 
+     if (v8_enable_etw_stack_walking) {
+       libs += [ "advapi32.lib" ]  # Needed for TraceLoggingProvider.h
+@@ -8210,9 +8646,11 @@ v8_source_set("v8_heap_base") {
+   ]
+ 
+   if (current_cpu == "x64") {
+-    if (is_win) {
+-      # Prefer a masm version with unwind directives.
++    if (is_win && is_msvc) {
++      # Prefer a masm version with unwind directives when using MSVC tools.
+       sources += [ "src/heap/base/asm/x64/push_registers_masm.asm" ]
++    } else if (is_win) {
++      sources += [ "src/heap/base/asm/x64/push_registers_asm.cc" ]
+     } else {
+       sources += [ "src/heap/base/asm/x64/push_registers_asm.cc" ]
+     }
+@@ -8221,7 +8659,11 @@ v8_source_set("v8_heap_base") {
+   } else if (current_cpu == "arm") {
+     sources += [ "src/heap/base/asm/arm/push_registers_asm.cc" ]
+   } else if (current_cpu == "arm64") {
+-    sources += [ "src/heap/base/asm/arm64/push_registers_asm.cc" ]
++    if (is_msvc) {
++      sources += [ "src/heap/base/asm/arm64/push_registers_asm.S" ]
++    } else {
++      sources += [ "src/heap/base/asm/arm64/push_registers_asm.cc" ]
++    }
+   } else if (current_cpu == "ppc64") {
+     sources += [ "src/heap/base/asm/ppc/push_registers_asm.cc" ]
+   } else if (current_os == "zos") {
+@@ -8635,7 +9077,7 @@ if (current_toolchain == v8_snapshot_toolchain) {
+   # disable it while taking a V8 snapshot.
+   config("disable_icf") {
+     visibility = [ ":*" ]  # Only targets in this file can depend on this.
+-    if (is_win) {
++    if (is_msvc) {
+       ldflags = [ "/OPT:NOICF" ]  # link.exe, but also lld-link.exe.
+     } else if (is_apple && !use_lld) {
+       ldflags = [ "-Wl,-no_deduplicate" ]  # ld64.
+@@ -9625,4 +10067,5 @@ if (current_toolchain == default_toolchain) {
+ 
+   write_file("$root_build_dir/gn_logs.txt", _lines)
+ }
++}  # if (use_system_v8) else
+ # LINT.ThenChange(BUILD.bazel)
+diff --git a/include/v8config.h b/include/v8config.h
+index 3063b20885ceddbd82a1edd8218bf14768364fc6..3916ba813397b37a3238a9a605008dc2ac488a1e 100644
+--- a/include/v8config.h
++++ b/include/v8config.h
+@@ -378,6 +378,13 @@ path. Add it with -I<path> to the command line
+ 
+ #if defined(__GNUC__)  // Clang in gcc mode.
+ # define V8_CC_GNU 1
++# if defined(__MINGW32__)
++#  define V8_CC_MINGW32 1
++# endif
++# if defined(__MINGW64__)
++#  define V8_CC_MINGW64 1
++# endif
++# define V8_CC_MINGW (V8_CC_MINGW32 || V8_CC_MINGW64)
+ #endif
+ 
+ # define V8_HAS_ATTRIBUTE_ALWAYS_INLINE (__has_attribute(always_inline))
+@@ -896,7 +903,7 @@ V8 shared library set USING_V8_SHARED.
+ #elif defined(_M_IX86) || defined(__i386__)
+ #define V8_HOST_ARCH_IA32 1
+ #define V8_HOST_ARCH_32_BIT 1
+-#elif defined(__AARCH64EL__) || defined(_M_ARM64)
++#elif defined(__AARCH64EL__) || defined(_M_ARM64) || defined(__aarch64__)
+ #define V8_HOST_ARCH_ARM64 1
+ #define V8_HOST_ARCH_64_BIT 1
+ #elif defined(__ARMEL__)
+@@ -942,7 +949,7 @@ V8 shared library set USING_V8_SHARED.
+ #define V8_TARGET_ARCH_X64 1
+ #elif defined(_M_IX86) || defined(__i386__)
+ #define V8_TARGET_ARCH_IA32 1
+-#elif defined(__AARCH64EL__) || defined(_M_ARM64)
++#elif defined(__AARCH64EL__) || defined(_M_ARM64) || defined(__aarch64__)
+ #define V8_TARGET_ARCH_ARM64 1
+ #elif defined(__ARMEL__)
+ #define V8_TARGET_ARCH_ARM 1
+diff --git a/src/base/bits.h b/src/base/bits.h
+index 7b7ee1cba2f5a91fbe99573257790369db5fda60..2f69872ee4d438130e0ce774785e4aa2fad21539 100644
+--- a/src/base/bits.h
++++ b/src/base/bits.h
+@@ -10,13 +10,18 @@
+ 
+ #include "src/base/base-export.h"
+ #include "src/base/macros.h"
+-#if V8_CC_MSVC
++#if V8_OS_WIN
+ #include <intrin.h>
+-#endif
+-#if V8_OS_WIN32
+ #include "src/base/win32-headers.h"
+ #endif
+ 
++#if V8_CC_MINGW
++#undef RotateLeft32
++#undef RotateLeft64
++#undef RotateRight32
++#undef RotateRight64
++#endif
++
+ namespace v8 {
+ namespace base {
+ namespace bits {
+diff --git a/src/base/debug/stack_trace_win.cc b/src/base/debug/stack_trace_win.cc
+index 7b3b430668b9d966b533378e719680c966bc5e77..727fe961c0c975b31906c267a56946e6da2537be 100644
+--- a/src/base/debug/stack_trace_win.cc
++++ b/src/base/debug/stack_trace_win.cc
+@@ -87,7 +87,7 @@ bool InitializeSymbols() {
+   }
+ 
+   wchar_t exe_path[MAX_PATH];
+-  GetModuleFileName(nullptr, exe_path, MAX_PATH);
++  GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+   std::wstring exe_path_wstring(exe_path);
+   // To get the path without the filename, we just need to remove the final
+   // slash and everything after it.
+diff --git a/src/base/export-template.h b/src/base/export-template.h
+index 861cfe4027f5a531a2fa95dfe03f45b8592ec074..810767221c62592b0d8b192840ff35873afc10d8 100644
+--- a/src/base/export-template.h
++++ b/src/base/export-template.h
+@@ -153,8 +153,10 @@
+ 
+ EXPORT_TEMPLATE_TEST(DEFAULT, );
+ EXPORT_TEMPLATE_TEST(DEFAULT, __attribute__((visibility("default"))));
++#ifdef _MSC_VER
+ EXPORT_TEMPLATE_TEST(MSVC_HACK, __declspec(dllexport));
+ EXPORT_TEMPLATE_TEST(DEFAULT, __declspec(dllimport));
++#endif
+ 
+ #undef EXPORT_TEMPLATE_TEST
+ #undef EXPORT_TEMPLATE_TEST_DEFAULT_DEFAULT
+diff --git a/src/base/macros.h b/src/base/macros.h
+index 5b5906d4ac2c67e65f266d1b598b266276dc4d0e..4517c8485a497981e2d3402631a2107cbbc5f352 100644
+--- a/src/base/macros.h
++++ b/src/base/macros.h
+@@ -359,8 +359,12 @@ V8_INLINE A implicit_cast(A x) {
+ # else
+ #  define V8_PTR_PREFIX   ""
+ # endif  // V8_HOST_ARCH_64_BIT
+-#elif V8_CC_MINGW64
+-# define V8_PTR_PREFIX    "I64"
++#elif V8_CC_MINGW
++# if V8_TARGET_ARCH_X64
++#  define V8_PTR_PREFIX   "I64"
++# else
++#  define V8_PTR_PREFIX   ""
++# endif
+ #elif V8_HOST_ARCH_64_BIT
+ # define V8_PTR_PREFIX    "l"
+ #else
+diff --git a/src/base/platform/platform-win32.cc b/src/base/platform/platform-win32.cc
+index 47c60a416297d77924d01739423124328b206bbd..57b59b99f110971d4574fec603a43d06e34cce9c 100644
+--- a/src/base/platform/platform-win32.cc
++++ b/src/base/platform/platform-win32.cc
+@@ -81,7 +81,6 @@ inline void MemoryFence() {
+   __asm__ __volatile__("xchgl %%eax,%0 ":"=r" (barrier));
+ }
+ 
+-#endif  // __MINGW64_VERSION_MAJOR
+ 
+ 
+ int localtime_s(tm* out_tm, const time_t* time) {
+@@ -134,6 +133,7 @@ int strncpy_s(char* dest, size_t dest_size, const char* source, size_t count) {
+   return 0;
+ }
+ 
++#endif  // __MINGW64_VERSION_MAJOR
+ #endif  // __MINGW32__
+ 
+ namespace v8 {
+@@ -797,13 +797,13 @@ void OS::EnsureWin32MemoryAPILoaded() {
+   static bool loaded = false;
+   if (!loaded) {
+     VirtualAlloc2 = (VirtualAlloc2_t)GetProcAddress(
+-        GetModuleHandle(L"kernelbase.dll"), "VirtualAlloc2");
++        GetModuleHandleW(L"kernelbase.dll"), "VirtualAlloc2");
+ 
+     MapViewOfFile3 = (MapViewOfFile3_t)GetProcAddress(
+-        GetModuleHandle(L"kernelbase.dll"), "MapViewOfFile3");
++        GetModuleHandleW(L"kernelbase.dll"), "MapViewOfFile3");
+ 
+     UnmapViewOfFile2 = (UnmapViewOfFile2_t)GetProcAddress(
+-        GetModuleHandle(L"kernelbase.dll"), "UnmapViewOfFile2");
++        GetModuleHandleW(L"kernelbase.dll"), "UnmapViewOfFile2");
+ 
+     loaded = true;
+   }
+@@ -1102,7 +1102,7 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
+       reinterpret_cast<DiscardVirtualMemoryFunction>(-1))
+     discard_virtual_memory =
+         reinterpret_cast<DiscardVirtualMemoryFunction>(GetProcAddress(
+-            GetModuleHandle(L"Kernel32.dll"), "DiscardVirtualMemory"));
++            GetModuleHandleW(L"Kernel32.dll"), "DiscardVirtualMemory"));
+   // Use DiscardVirtualMemory when available because it releases faster than
+   // MEM_RESET.
+   DiscardVirtualMemoryFunction discard_function = discard_virtual_memory.load();
+diff --git a/src/base/platform/time.cc b/src/base/platform/time.cc
+index 8c824e3aca1831446a844b2b30379e28e0cdff18..6013d1216a5dda6c4842352475b883c1a9524ae4 100644
+--- a/src/base/platform/time.cc
++++ b/src/base/platform/time.cc
+@@ -800,6 +800,8 @@ ThreadTicks ThreadTicks::Now() {
+   if (now != 0)
+     return ThreadTicks(now);
+   UNREACHABLE();
++#elif V8_OS_WIN
++  return ThreadTicks::GetForThread(::GetCurrentThread());
+ #elif V8_OS_DARWIN
+   return ThreadTicks(ComputeThreadTicks());
+ #elif V8_OS_FUCHSIA
+@@ -809,8 +811,6 @@ ThreadTicks ThreadTicks::Now() {
+   return ThreadTicks(ClockNow(CLOCK_THREAD_CPUTIME_ID));
+ #elif V8_OS_SOLARIS
+   return ThreadTicks(gethrvtime() / Time::kNanosecondsPerMicrosecond);
+-#elif V8_OS_WIN
+-  return ThreadTicks::GetForThread(::GetCurrentThread());
+ #else
+   UNREACHABLE();
+ #endif
+diff --git a/src/common/assert-scope.h b/src/common/assert-scope.h
+index 2dcb5b05f4c69c99640ccdb8cf20bbb24420b8be..125c66f609d75525230cd146c66dfafa3eb5949c 100644
+--- a/src/common/assert-scope.h
++++ b/src/common/assert-scope.h
+@@ -65,7 +65,7 @@ class V8_NODISCARD PerThreadAssertScope
+   PerThreadAssertScope(const PerThreadAssertScope&) = delete;
+   PerThreadAssertScope& operator=(const PerThreadAssertScope&) = delete;
+ 
+-  V8_EXPORT_PRIVATE static bool IsAllowed();
++  static bool IsAllowed();
+ 
+   void Release();
+ 
+diff --git a/src/diagnostics/unwinding-info-win64.cc b/src/diagnostics/unwinding-info-win64.cc
+index daf312db7e5b7ed0385321bb4c89d6d433b31f6f..448130462b433e71890d978d7b065545b8d470b1 100644
+--- a/src/diagnostics/unwinding-info-win64.cc
++++ b/src/diagnostics/unwinding-info-win64.cc
+@@ -473,7 +473,7 @@ static decltype(
+ void LoadNtdllUnwindingFunctionsOnce() {
+   // Load functions from the ntdll.dll module.
+   HMODULE ntdll_module =
+-      LoadLibraryEx(L"ntdll.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
++      LoadLibraryExW(L"ntdll.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+   DCHECK_NOT_NULL(ntdll_module);
+ 
+   // This fails on Windows 7.
+diff --git a/src/heap/base/asm/x64/push_registers_asm.cc b/src/heap/base/asm/x64/push_registers_asm.cc
+index d1d79dcfd5a8fce8240d8981b25c8027e220b03b..d88168bbbc0136c3c5801555782cb2c84b15c308 100644
+--- a/src/heap/base/asm/x64/push_registers_asm.cc
++++ b/src/heap/base/asm/x64/push_registers_asm.cc
+@@ -20,6 +20,46 @@
+ // at the call.
+ // Source: https://github.com/hjl-tools/x86-psABI/wiki/x86-64-psABI-1.0.pdf
+ 
++#if defined(_WIN64) && !defined(__MINGW32__)
++#error "The masm based version must be used for Windows"
++#endif
++
++#if defined(_WIN64) && defined(__MINGW32__)
++asm(
++    ".globl PushAllRegistersAndIterateStack             \n"
++    "PushAllRegistersAndIterateStack:                   \n"
++    "  push %rbp                                        \n"
++    "  mov %rsp, %rbp                                   \n"
++    "  push $0xCDCDCD                                   \n"
++    "  push %rsi                                        \n"
++    "  push %rdi                                        \n"
++    "  push %rbx                                        \n"
++    "  push %r12                                        \n"
++    "  push %r13                                        \n"
++    "  push %r14                                        \n"
++    "  push %r15                                        \n"
++    "  sub $160, %rsp                                   \n"
++    "  movdqa %xmm6, 144(%rsp)                          \n"
++    "  movdqa %xmm7, 128(%rsp)                          \n"
++    "  movdqa %xmm8, 112(%rsp)                          \n"
++    "  movdqa %xmm9, 96(%rsp)                           \n"
++    "  movdqa %xmm10, 80(%rsp)                          \n"
++    "  movdqa %xmm11, 64(%rsp)                          \n"
++    "  movdqa %xmm12, 48(%rsp)                          \n"
++    "  movdqa %xmm13, 32(%rsp)                          \n"
++    "  movdqa %xmm14, 16(%rsp)                          \n"
++    "  movdqa %xmm15, (%rsp)                            \n"
++    // Pass 1st parameter (rcx) unchanged (Stack*).
++    // Pass 2nd parameter (rdx) unchanged (StackVisitor*).
++    // Save 3rd parameter (r8; IterateStackCallback).
++    "  mov %r8, %r9                                     \n"
++    // Pass 3rd parameter as rsp (stack pointer).
++    "  mov %rsp, %r8                                    \n"
++    "  call *%r9                                        \n"
++    "  add $224, %rsp                                   \n"
++    "  pop %rbp                                         \n"
++    "  ret                                              \n");
++#else
+ #ifdef _WIN64
+ #error "The masm based version must be used for Windows"
+ #endif
+@@ -81,3 +121,4 @@ asm(
+     ".Lfunc_end0-PushAllRegistersAndIterateStack        \n"
+ #endif  // !defined(__APPLE__)
+     ".cfi_endproc                                      \n");
++#endif
+diff --git a/src/snapshot/snapshot-utils.cc b/src/snapshot/snapshot-utils.cc
+index ea04fcec0ecebd409d1ed9839dd0db3ac73160a9..e67eb478a0f49fa2a6c4f338e86a7e6a5e6d686f 100644
+--- a/src/snapshot/snapshot-utils.cc
++++ b/src/snapshot/snapshot-utils.cc
+@@ -7,7 +7,7 @@
+ #include "src/base/sanitizer/msan.h"
+ 
+ #ifdef V8_USE_ZLIB
+-#include "third_party/zlib/zlib.h"
++#include <zlib.h>
+ #endif
+ 
+ namespace v8 {
+diff --git a/system_v8/args.gni b/system_v8/args.gni
+new file mode 100644
+index 0000000000000000000000000000000000000000..d50d8c82e9da6f30ecb43a126e437b11705621a7
+--- /dev/null
++++ b/system_v8/args.gni
+@@ -0,0 +1,9 @@
++
++# MSYS2 system V8: producer and consumer must share an exact SDK interface.
++declare_args() {
++  use_system_v8 = false
++  system_v8_manifest = ""
++  system_v8_pkg_config = "pkg-config"
++  system_v8_module = "v8-c159"
++  system_v8_runtime = "ucrt64"
++}
+diff --git a/system_v8/system_v8_targets.gni b/system_v8/system_v8_targets.gni
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca2674a6732375d1fb347c9f42ea19daa56a2880
+--- /dev/null
++++ b/system_v8/system_v8_targets.gni
+@@ -0,0 +1,400 @@
++# Imported in //v8/BUILD.gn after automatic feature resolution, before sources.
++assert(target_os == "win" && target_cpu == "x64",
++       "This SDK profile currently supports Windows x64 only.")
++assert(host_os == target_os && host_cpu == target_cpu,
++       "System V8 generators require a native host/target match.")
++assert(defined(is_mingw) && is_mingw,
++       "This SDK profile requires a MinGW toolchain.")
++
++# Only a short-circuited preamble assert reads it.
++not_needed([ "is_wasm_interpreter_mode_enabled" ])
++
++_system_expected = {
++  # apply.py fills these from the installed SDK manifest.
++  version = "15.9.128.11"
++  revision = "4593f4dc1e9b7c400645778417f394ba6d52f64b"
++  runtime = system_v8_runtime
++  perfetto_include =
++      rebase_path("//third_party/perfetto/include", root_build_dir)
++  public_defines = enabled_external_defines
++  disabled_defines = disabled_external_defines
++  private_defines = v8_sdk_internal_features.defines
++  if (is_official_build) {
++    private_defines += [ "OFFICIAL_BUILD" ]
++  }
++  if (!is_debug) {
++    private_defines += [ "NDEBUG" ]
++  }
++  flags = {
++    target_cpu = target_cpu
++    target_os = target_os
++    v8_target_cpu = v8_target_cpu
++    is_debug = is_debug
++    is_official_build = is_official_build
++    is_clang = is_clang
++    use_custom_libcxx = use_custom_libcxx
++    enable_iterator_debugging = enable_iterator_debugging
++    v8_enable_i18n_support = v8_enable_i18n_support
++    icu_use_data_file = icu_use_data_file
++    v8_enable_webassembly = v8_enable_webassembly
++    v8_enable_pointer_compression = v8_enable_pointer_compression
++    v8_enable_pointer_compression_shared_cage = v8_enable_pointer_compression_shared_cage
++    v8_enable_pointer_compression_8gb = v8_enable_pointer_compression_8gb
++    v8_enable_external_code_space = v8_enable_external_code_space
++    v8_enable_sandbox = v8_enable_sandbox
++    v8_enable_sandbox_hardware_support = v8_enable_sandbox_hardware_support
++    v8_enable_31bit_smis_on_64bit_arch = v8_enable_31bit_smis_on_64bit_arch
++    v8_enable_direct_handle = v8_enable_direct_handle
++    v8_enable_map_packing = v8_enable_map_packing
++    v8_enable_v8_checks = v8_enable_v8_checks
++    v8_enable_memory_accounting_checks = v8_enable_memory_accounting_checks
++    v8_enable_verify_heap = v8_enable_verify_heap
++    v8_enable_debugging_features = v8_enable_debugging_features
++    v8_enable_slow_dchecks = v8_enable_slow_dchecks
++    v8_dcheck_always_on = v8_dcheck_always_on
++    v8_enable_short_builtin_calls = v8_enable_short_builtin_calls
++    v8_enable_lite_mode = v8_enable_lite_mode
++    v8_enable_extensible_ro_snapshot = v8_enable_extensible_ro_snapshot
++    v8_enable_javascript_promise_hooks = v8_enable_javascript_promise_hooks
++    v8_use_external_startup_data = v8_use_external_startup_data
++    v8_use_perfetto = v8_use_perfetto
++    v8_enable_partition_alloc = v8_enable_partition_alloc
++    v8_enable_temporal_support = v8_enable_temporal_support
++    v8_array_buffer_internal_field_count = v8_array_buffer_internal_field_count
++    v8_array_buffer_view_internal_field_count = v8_array_buffer_view_internal_field_count
++    v8_promise_internal_field_count = v8_promise_internal_field_count
++    v8_use_default_hasher_secret = v8_use_default_hasher_secret
++    v8_typed_array_max_size_in_heap = v8_typed_array_max_size_in_heap
++    v8_enable_object_print = v8_enable_object_print
++    v8_enable_disassembler = v8_enable_disassembler
++    v8_enable_gdbjit = v8_enable_gdbjit
++    v8_enable_etw_stack_walking = v8_enable_etw_stack_walking
++    v8_enable_system_instrumentation = v8_enable_system_instrumentation
++    cppgc_is_standalone = cppgc_is_standalone
++    cppgc_enable_caged_heap = cppgc_enable_caged_heap
++    cppgc_enable_pointer_compression = cppgc_enable_pointer_compression
++    cppgc_enable_young_generation = cppgc_enable_young_generation
++    cppgc_enable_larger_cage = cppgc_enable_larger_cage
++    cppgc_enable_slim_write_barrier = cppgc_enable_slim_write_barrier
++    cppgc_enable_api_checks = cppgc_enable_api_checks
++    cppgc_enable_slow_api_checks = cppgc_enable_slow_api_checks
++    cppgc_enable_object_names = cppgc_enable_object_names
++    cppgc_enable_verify_heap = cppgc_enable_verify_heap
++    cppgc_allow_allocations_in_prefinalizers = cppgc_allow_allocations_in_prefinalizers
++    v8_advanced_bigint_algorithms = v8_advanced_bigint_algorithms
++    v8_allocation_site_tracking = v8_allocation_site_tracking
++    v8_always_enable_maglev_graph_labeller = v8_always_enable_maglev_graph_labeller
++    v8_code_comments = v8_code_comments
++    v8_control_flow_integrity = v8_control_flow_integrity
++    v8_current_cpu = v8_current_cpu
++    v8_dict_property_const_tracking = v8_dict_property_const_tracking
++    v8_disable_write_barriers = v8_disable_write_barriers
++    v8_drumbrake_bounds_checks = v8_drumbrake_bounds_checks
++    v8_embedder_string = v8_embedder_string
++    v8_enable_allocation_folding = v8_enable_allocation_folding
++    v8_enable_atomic_object_field_writes = v8_enable_atomic_object_field_writes
++    v8_enable_black_allocated_pages = v8_enable_black_allocated_pages
++    v8_enable_builtin_jump_table_switch = v8_enable_builtin_jump_table_switch
++    v8_enable_builtins_gearbox = v8_enable_builtins_gearbox
++    v8_enable_cet_ibt = v8_enable_cet_ibt
++    v8_enable_cet_shadow_stack = v8_enable_cet_shadow_stack
++    v8_enable_continuation_preserved_embedder_data = v8_enable_continuation_preserved_embedder_data
++    v8_enable_debug_code = v8_enable_debug_code
++    v8_enable_drumbrake = v8_enable_drumbrake
++    v8_enable_drumbrake_tracing = v8_enable_drumbrake_tracing
++    v8_enable_experimental_tsa_builtins = v8_enable_experimental_tsa_builtins
++    v8_enable_future = v8_enable_future
++    v8_enable_fuzztest = v8_enable_fuzztest
++    v8_enable_global_handle_zapping = v8_enable_global_handle_zapping
++    v8_enable_heap_snapshot_verify = v8_enable_heap_snapshot_verify
++    v8_enable_hugepage = v8_enable_hugepage
++    v8_enable_lazy_source_positions = v8_enable_lazy_source_positions
++    v8_enable_local_handle_zapping = v8_enable_local_handle_zapping
++    v8_enable_local_off_stack_check = v8_enable_local_off_stack_check
++    v8_enable_maglev = v8_enable_maglev
++    v8_enable_maglev_graph_printer = v8_enable_maglev_graph_printer
++    v8_enable_memory_corruption_api = v8_enable_memory_corruption_api
++    v8_enable_memory_sealing = v8_enable_memory_sealing
++    v8_enable_precise_zone_stats = v8_enable_precise_zone_stats
++    v8_enable_private_mapping_fork_optimization = v8_enable_private_mapping_fork_optimization
++    v8_enable_regexp_interpreter_threaded_dispatch = v8_enable_regexp_interpreter_threaded_dispatch
++    v8_enable_single_generation = v8_enable_single_generation
++    v8_enable_slow_tracing = v8_enable_slow_tracing
++    v8_enable_snapshot_compression = v8_enable_snapshot_compression
++    v8_enable_snapshot_native_code_counters = v8_enable_snapshot_native_code_counters
++    v8_enable_sparkplug = v8_enable_sparkplug
++    v8_enable_static_roots = v8_enable_static_roots
++    v8_enable_static_roots_generation = v8_enable_static_roots_generation
++    v8_enable_sticky_mark_bits = v8_enable_sticky_mark_bits
++    v8_enable_swiss_name_dictionary = v8_enable_swiss_name_dictionary
++    v8_enable_test_features = v8_enable_test_features
++    v8_enable_trace_feedback_updates = v8_enable_trace_feedback_updates
++    v8_enable_trace_maps = v8_enable_trace_maps
++    v8_enable_trace_unoptimized = v8_enable_trace_unoptimized
++    v8_enable_turbofan = v8_enable_turbofan
++    v8_enable_verify_predictable = v8_enable_verify_predictable
++    v8_enable_vtunejit = v8_enable_vtunejit
++    v8_enable_vtunetracemark = v8_enable_vtunetracemark
++    v8_enable_wasm_gdb_remote_debugging = v8_enable_wasm_gdb_remote_debugging
++    v8_enable_wasm_simd256_revec = v8_enable_wasm_simd256_revec
++    v8_etw_guid = v8_etw_guid
++    v8_fuzzilli = v8_fuzzilli
++    v8_jitless = v8_jitless
++    v8_log_builtins_block_count_input = v8_log_builtins_block_count_input
++    v8_lower_limits_mode = v8_lower_limits_mode
++    v8_scriptormodule_legacy_lifetime = v8_scriptormodule_legacy_lifetime
++    v8_target_is_simulator = v8_target_is_simulator
++    v8_use_siphash = v8_use_siphash
++    v8_use_zlib = v8_use_zlib
++    v8_value_deserializer_hard_fail = v8_value_deserializer_hard_fail
++    v8_wasm_random_fuzzers = v8_wasm_random_fuzzers
++    v8_win64_unwinding_info = v8_win64_unwinding_info
++    v8_contiguous_compressed_ro_space_size_mb = v8_contiguous_compressed_ro_space_size_mb
++    v8_dumpling = v8_dumpling
++    v8_enable_apx_f = v8_enable_apx_f
++    v8_enable_avx10_1 = v8_enable_avx10_1
++    v8_enable_builtins_block_position = v8_enable_builtins_block_position
++    v8_enable_builtins_optimization = v8_enable_builtins_optimization
++    v8_enable_builtins_profiling = v8_enable_builtins_profiling
++    v8_enable_descriptor_array_lookup_table = v8_enable_descriptor_array_lookup_table
++    v8_enable_ecma402_icu4x = v8_enable_ecma402_icu4x
++    v8_enable_experimental_tq_to_tsa = v8_enable_experimental_tq_to_tsa
++    v8_enable_generated_code_validator = v8_enable_generated_code_validator
++    v8_enable_maglev_kna_btree = v8_enable_maglev_kna_btree
++    v8_enable_regexp_diagnostics = v8_enable_regexp_diagnostics
++    v8_enable_seeded_array_index_hash = v8_enable_seeded_array_index_hash
++    v8_enable_tdz_hole = v8_enable_tdz_hole
++    v8_enable_temporal_systemicu = v8_enable_temporal_systemicu
++    v8_enable_test_only_sync_points = v8_enable_test_only_sync_points
++    v8_enable_undefined_double = v8_enable_undefined_double
++    v8_enable_verification_features = v8_enable_verification_features
++    v8_enable_verify_write_barriers = v8_enable_verify_write_barriers
++    v8_logging_level = v8_logging_level
++    v8_redline = v8_redline
++    v8_riscv_enable_deprecated_riscv32 = v8_riscv_enable_deprecated_riscv32
++    v8_use_host_cpu_arm_features = v8_use_host_cpu_arm_features
++    v8_use_metagen = v8_use_metagen
++    v8_x64_16byte_stack_alignment = v8_x64_16byte_stack_alignment
++  }
++}
++_system_gen_dir = get_label_info(":system_v8_runtime", "target_gen_dir")
++_system_expected_path = "$_system_gen_dir/system-v8-expected.json"
++write_file(_system_expected_path, _system_expected, "json")
++_system_verify_args = [
++  "--expected",
++  rebase_path(_system_expected_path, root_build_dir),
++  "--pkg-config",
++  system_v8_pkg_config,
++  "--module",
++  system_v8_module,
++]
++if (system_v8_manifest != "") {
++  _system_verify_args += [
++    "--manifest",
++    system_v8_manifest,
++  ]
++}
++_system_probe =
++    exec_script("system_v8/verify_sdk.py", _system_verify_args, "json")
++
++# Depend on the manifest as well as the verifier, so package changes rerun GN.
++_system_sdk = exec_script("system_v8/verify_sdk.py",
++                          _system_verify_args,
++                          "json",
++                          _system_probe.inputs)
++
++_sdk_root = _system_sdk.sdk
++_system_libraries = _system_sdk.libraries
++_system_tools = _system_sdk.tools
++
++config("system_v8_private_headers") {
++  defines = _system_sdk.private_defines
++}
++
++config("system_v8_headers") {
++  include_dirs = [
++    _system_sdk.sdk,
++    "${_sdk_root}/v8",
++    "${_sdk_root}/v8/include",
++    "${_sdk_root}/gen",
++    "${_sdk_root}/gen/v8",
++    "${_sdk_root}/gen/v8/include",
++    "${_sdk_root}/v8/third_party/abseil-cpp",
++  ]
++  defines = _system_sdk.defines
++}
++
++# Chromium and the engine must use one tracing muxer. Keeping Chromium's
++# static client beside this DLL would split registration and tracing sessions.
++config("system_v8_perfetto_link") {
++  libs = [ _system_libraries.v8_libperfetto ]
++}
++group("system_v8_perfetto") {
++  public_configs = [ ":system_v8_perfetto_link" ]
++  public_deps = [ ":system_v8_runtime" ]
++}
++
++foreach(_name,
++        [
++          "v8",
++          "v8_libbase",
++          "v8_libplatform",
++        ]) {
++  config("system_${_name}_link") {
++    if (_name == "v8") {
++      libs = [ _system_libraries.v8 ]
++    } else if (_name == "v8_libbase") {
++      libs = [ _system_libraries.v8_libbase ]
++    } else {
++      libs = [ _system_libraries.v8_libplatform ]
++    }
++  }
++}
++
++group("v8") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_link",
++  ]
++  public_deps = [
++    ":system_v8_runtime",
++    ":v8_libbase",
++    ":v8_libplatform",
++  ]
++}
++group("v8_libbase") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_libbase_link",
++  ]
++}
++group("v8_libplatform") {
++  public_configs = [
++    ":system_v8_headers",
++    ":system_v8_libplatform_link",
++  ]
++  public_deps = [ ":v8_libbase" ]
++}
++
++# These implementations are exported by the same V8 DLL, including heap-base
++# globals. Do not compile another copy of their source sets in the consumer.
++foreach(_name,
++        [
++          "cppgc",
++          "cppgc_base",
++          "v8_heap_base",
++          "v8_snapshot",
++        ]) {
++  group(_name) {
++    public_deps = [ ":v8" ]
++  }
++}
++foreach(_name,
++        [
++          "v8_headers",
++          "cppgc_headers",
++          "v8_config_headers",
++          "v8_internal_headers",
++          "v8_shared_internal_headers",
++          "v8_heap_base_headers",
++          "v8_libplatform_headers",
++          "v8_version",
++        ]) {
++  group(_name) {
++    public_configs = [
++      ":system_v8_headers",
++      ":system_v8_private_headers",
++    ]
++  }
++}
++
++# Copy real installed generators; consumer-specific snapshots still run in the
++# consumer graph. Generator outputs have the same locations as bundled V8.
++foreach(_name,
++        [
++          "d8",
++          "mksnapshot",
++          "torque",
++          "torque-language-server",
++        ]) {
++  copy(_name) {
++    if (_name == "d8") {
++      sources = [ _system_tools.d8 ]
++    } else if (_name == "mksnapshot") {
++      sources = [ _system_tools.mksnapshot ]
++    } else if (_name == "torque") {
++      sources = [ _system_tools.torque ]
++    } else {
++      sources = [ _system_tools.torque_language_server ]
++    }
++    outputs = [ "$root_out_dir/${_name}.exe" ]
++    deps = [ ":system_v8_runtime" ]
++  }
++}
++copy("system_v8_runtime") {
++  sources = _system_sdk.runtime_dlls
++  outputs = [ "$root_out_dir/{{source_file_part}}" ]
++}
++group("v8_shell") {
++  public_deps = [ ":d8" ]
++}
++group("v8_for_testing") {
++  testonly = true
++  public_deps = [ ":v8" ]
++}
++
++# This profile embeds its default startup snapshot in the DLL. Chromium's gin
++# context snapshot is separate and continues to use its own generator target.
++assert(!v8_use_external_startup_data,
++       "This installed SDK embeds startup data; use a matching SDK profile.")
++copy("run_mksnapshot_default") {
++  sources = [ _system_sdk.startup_blob ]
++  outputs = [ "$root_out_dir/snapshot_blob.bin" ]
++}
++group("gn_all") {
++  testonly = true
++  public_deps = [
++    ":cppgc",
++    ":d8",
++    ":v8",
++  ]
++}
++
++# Embedders such as Node.js read the engine's resolved feature set.
++generated_file("v8_generate_features_json") {
++  outputs = [ "$root_out_dir/v8_features.json" ]
++  output_conversion = "json"
++  contents = {
++    v8_deprecation_warnings = v8_deprecation_warnings
++    v8_disallow_js_in_api_interrupts_is_checked =
++        v8_disallow_js_in_api_interrupts_is_checked
++    v8_enable_31bit_smis_on_64bit_arch = v8_enable_31bit_smis_on_64bit_arch
++    v8_enable_direct_handle = v8_enable_direct_handle
++    v8_enable_extensible_ro_snapshot = v8_enable_extensible_ro_snapshot
++    v8_enable_gdbjit = v8_enable_gdbjit
++    v8_enable_hugepage = v8_enable_hugepage
++    v8_enable_i18n_support = v8_enable_i18n_support
++    v8_enable_temporal_support = v8_enable_temporal_support
++    v8_enable_temporal_systemicu = v8_enable_temporal_systemicu
++    v8_enable_ecma402_icu4x = v8_enable_ecma402_icu4x
++    v8_enable_javascript_promise_hooks = v8_enable_javascript_promise_hooks
++    v8_enable_lite_mode = v8_enable_lite_mode
++    v8_enable_map_packing = v8_enable_map_packing
++    v8_enable_object_print = v8_enable_object_print
++    v8_enable_pointer_compression = v8_enable_pointer_compression
++    v8_enable_pointer_compression_shared_cage =
++        v8_enable_pointer_compression_shared_cage
++    v8_enable_sandbox = v8_enable_sandbox
++    v8_enable_short_builtin_calls = v8_enable_short_builtin_calls
++    v8_enable_v8_checks = v8_enable_v8_checks
++    v8_enable_memory_accounting_checks = v8_enable_memory_accounting_checks
++    v8_enable_webassembly = v8_enable_webassembly
++    v8_imminent_deprecation_warnings = v8_imminent_deprecation_warnings
++    v8_optimized_debug = v8_optimized_debug
++    v8_random_seed = "0"
++    v8_support_la57 = v8_support_la57
++    v8_use_perfetto = v8_use_perfetto
++    v8_use_siphash = v8_use_siphash
++    v8_use_default_hasher_secret = v8_use_default_hasher_secret
++  }
++}
+diff --git a/system_v8/verify_sdk.py b/system_v8/verify_sdk.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8613b27c2f8f61dea2db2cbedfa219aba72ed09a
+--- /dev/null
++++ b/system_v8/verify_sdk.py
+@@ -0,0 +1,161 @@
++#!/usr/bin/env python3
++"""Validate an installed V8 SDK before GN accepts any external engine targets."""
++import argparse
++import hashlib
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++
++def read(path):
++    return json.loads(path.read_text(encoding="utf-8"))
++
++
++def verify_perfetto_headers(sdk_include, consumer_include):
++    roots = [Path(sdk_include).resolve(), Path(consumer_include).resolve()]
++    headers = [{p.relative_to(root).as_posix(): p for p in root.rglob("*")
++                if p.is_file() and p.suffix in (".h", ".hh", ".hpp", ".inc")
++                # Perfetto's testonly helper target belongs to the restored
++                # content_shell harness, not the installed tracing runtime ABI.
++                and not p.relative_to(root).as_posix().startswith("perfetto/test/")}
++               for root in roots]
++    if not headers[0] or headers[0].keys() != headers[1].keys():
++        raise ValueError("consumer and SDK have different sets of Perfetto public headers")
++    inputs = []
++    for relative in sorted(headers[0]):
++        contents = []
++        for files in headers:
++            path = files[relative]
++            data = path.read_bytes().replace(b"\r\n", b"\n")
++            if relative == "perfetto/tracing/internal/track_event_macros.h":
++                # SDK patch 026 gives the exported const registry external
++                # linkage. This changes DLL linkage, not the public layout.
++                data = data.replace(b"attrs extern const ::perfetto::internal::TrackEventCategoryRegistry  \\",
++                                    b"attrs const ::perfetto::internal::TrackEventCategoryRegistry         \\")
++            contents.append(data)
++            inputs.append(path.as_posix())
++        if contents[0] != contents[1]:
++            raise ValueError(f"Perfetto public header mismatch: {relative}")
++    return inputs, len(headers[0])
++
++
++def verify(manifest_path, expected, check_hashes=False):
++    manifest_path = Path(manifest_path).resolve()
++    manifest = read(manifest_path)
++    if manifest.get("schema") != 2:
++        raise ValueError("unsupported V8 SDK manifest schema")
++    prefix = manifest_path.parent.parent.parent
++    sdk_path = (prefix / manifest["sdk"]).resolve()
++    if not sdk_path.is_relative_to(prefix):
++        raise ValueError("SDK directory escapes install prefix")
++    for key in ("version", "revision", "runtime"):
++        if manifest.get(key) != expected[key]:
++            raise ValueError(f"V8 {key} mismatch: SDK={manifest.get(key)!r}, consumer={expected[key]!r}")
++    if manifest.get("heap_base_owner") != "v8" or manifest.get("cppgc_owner") != "v8":
++        raise ValueError("this integration requires a single V8 DLL to own cppgc and heap-base")
++    actual_flags, wanted_flags = manifest["flags"], expected["flags"]
++    if set(actual_flags) != set(wanted_flags):
++        raise ValueError("consumer and SDK describe different sets of V8 ABI flags")
++    mismatches = [f"{key}: SDK={actual_flags[key]!r}, consumer={wanted_flags[key]!r}"
++                  for key in sorted(actual_flags) if actual_flags[key] != wanted_flags[key]]
++    if mismatches:
++        raise ValueError("V8 ABI mismatch:\n" + "\n".join(mismatches))
++    for key in ("public_defines", "disabled_defines", "private_defines"):
++        actual_defines, wanted_defines = manifest[key], expected[key]
++        if key == "private_defines":
++            # Shared SDK consumers always use DLL TLS access, even when the
++            # consumer itself is a non-component Chromium executable.
++            actual_defines = [d for d in actual_defines if d != "V8_TLS_USED_IN_LIBRARY"]
++            wanted_defines = [d for d in wanted_defines if d != "V8_TLS_USED_IN_LIBRARY"]
++        if sorted(actual_defines) != sorted(wanted_defines):
++            raise ValueError(f"V8 {key} mismatch")
++    required_shared = {"USING_V8_SHARED", "USING_V8_SHARED_PRIVATE", "USING_V8_BASE_SHARED",
++                       "USING_V8_PLATFORM_SHARED", "V8_TLS_USED_IN_LIBRARY"}
++    if not required_shared.union(manifest["public_defines"]).issubset(manifest["shared_defines"]):
++        raise ValueError("V8 SDK has incomplete shared-library import/TLS definitions")
++    # No producer absolute paths: every recorded file must stay inside prefix.
++    for relative, wanted_hash in manifest["sha256"].items():
++        path = (prefix / relative).resolve()
++        if not path.is_relative_to(prefix):
++            raise ValueError(f"SDK file escapes install prefix: {relative}")
++        if not path.is_file():
++            raise ValueError(f"missing V8 SDK file: {path}")
++        if check_hashes:
++            with path.open("rb") as stream:
++                actual_hash = hashlib.file_digest(stream, "sha256").hexdigest()
++            if actual_hash != wanted_hash:
++                raise ValueError(f"V8 SDK checksum mismatch: {relative}")
++    # Paths come from the manifest; its slot keeps each Chromium generation apart.
++    share = f"share/v8-{manifest['slot']}"
++    names = ["v8", "v8_libbase", "v8_libplatform"]
++    if actual_flags.get("v8_use_perfetto"):
++        names.append("v8_libperfetto")
++    for group in ("libraries", "dlls"):
++        missing = [name for name in names if name not in manifest[group]]
++        if missing:
++            raise ValueError(f"V8 SDK {group} missing: {', '.join(missing)}")
++    tools = [name for name in ("d8", "torque", "torque-language-server", "mksnapshot")
++             if name not in manifest["tools"]]
++    if tools:
++        raise ValueError(f"V8 SDK tools missing: {', '.join(tools)}")
++    required = [f"lib/v8-{manifest['slot']}/libv8_monolith.a",
++                f"{share}/static-include/perfetto_build_flags.h"]
++    required += [f"{manifest['sdk']}/{relative}" for relative in
++                 ("v8/include/v8.h", "v8/include/cppgc/heap.h", "v8/src/heap/base/stack.h")]
++    for relative in required:
++        if relative not in manifest["sha256"]:
++            raise ValueError(f"V8 SDK payload missing from manifest: {relative}")
++    for group in ("tools", "libraries", "dlls"):
++        for relative in manifest[group].values():
++            if relative not in manifest["sha256"]:
++                raise ValueError(f"untracked V8 SDK {group} path: {relative}")
++    result = {"prefix": prefix.as_posix(),
++              "sdk": sdk_path.as_posix(),
++              "defines": manifest["shared_defines"],
++              "private_defines": manifest["private_defines"]}
++    for group in ("tools", "libraries", "dlls"):
++        result[group] = {name.replace("-", "_"): (prefix / relative).as_posix()
++                         for name, relative in manifest[group].items()}
++    # GN file dependencies make upgrades regenerate the graph.
++    if manifest.get("startup_blob") not in manifest["sha256"]:
++        raise ValueError("missing matching default startup snapshot in V8 SDK")
++    result["startup_blob"] = (prefix / manifest["startup_blob"]).as_posix()
++    result["runtime_dlls"] = list(result["dlls"].values())
++    result["inputs"] = [manifest_path.as_posix()]
++    if actual_flags.get("v8_use_perfetto") and expected.get("perfetto_include"):
++        headers, count = verify_perfetto_headers(sdk_path / "v8/third_party/perfetto/include",
++                                                 expected["perfetto_include"])
++        result["inputs"] += headers
++        result["perfetto_header_count"] = count
++    return result
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--manifest")
++    parser.add_argument("--pkg-config", default="pkg-config")
++    parser.add_argument("--module", required=True)
++    parser.add_argument("--expected", required=True, type=Path)
++    parser.add_argument("--check-hashes", action="store_true")
++    args = parser.parse_args()
++    manifest = args.manifest
++    if not manifest:
++        manifest = subprocess.check_output([args.pkg_config, "--variable=manifest", args.module], text=True).strip()
++        if not manifest:
++            raise ValueError(f"pkg-config {args.module} does not expose a Chromium SDK manifest")
++    expected = read(args.expected)
++    active_runtime = os.environ.get("MSYSTEM", "").lower()
++    if active_runtime and active_runtime != expected["runtime"]:
++        raise ValueError(f"consumer shell runtime mismatch: {active_runtime} != {expected['runtime']}")
++    result = verify(manifest, expected, args.check_hashes)
++    print(json.dumps(result))
++
++
++if __name__ == "__main__":
++    try:
++        main()
++    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
++        print(f"system V8: {error}", file=sys.stderr)
++        sys.exit(1)
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 15:02:52 +0100
+Subject: [PATCH 2/7] DiyFp::Multiply is inline now; GCC rejects an exported
+ inline definition
+
+---
+ src/base/numbers/diy-fp.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/base/numbers/diy-fp.h b/src/base/numbers/diy-fp.h
+index 68b9fb14f5cd4ce0991c3658804d6dd0dbb989c7..5352117764da974f48cd89bc32ca69db5f593677 100644
+--- a/src/base/numbers/diy-fp.h
++++ b/src/base/numbers/diy-fp.h
+@@ -45,7 +45,7 @@ class DiyFp {
+   }
+ 
+   // this = this * other.
+-  V8_BASE_EXPORT void Multiply(const DiyFp& other) {
++  void Multiply(const DiyFp& other) {
+     *this = Times(*this, other);
+   }
+ 
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 15:12:24 +0100
+Subject: [PATCH 3/7] Torque links the static Abseil itself on MinGW
+
+---
+ BUILD.gn | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 6ff0dd783d16903dd2210aa5a1301332e7aa8c54..d180f71f53a5f8e87aaca8794df4124a1f03cb0f 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -8061,6 +8061,10 @@ v8_source_set("torque_base") {
+     ":v8_shared_internal_headers",
+     ":v8_simdutf",
+   ]
++  if (is_mingw) {
++    # Abseil is static on MinGW; Torque uses it directly.
++    deps += [ ":v8_abseil" ]
++  }
+ 
+   public_deps = [
+     ":v8_config_headers",
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 16:43:51 +0100
+Subject: [PATCH 4/7] ExternalReference::FromRawAddress is inline; GCC rejects
+ an exported inline definition
+
+---
+ src/codegen/external-reference.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/codegen/external-reference.h b/src/codegen/external-reference.h
+index 168226dde3ed92b96af6f8ce9ff21a4be11b70d3..943d4f7931a7b3d70fe4c1aa584d45e5bd5c9555 100644
+--- a/src/codegen/external-reference.h
++++ b/src/codegen/external-reference.h
+@@ -615,7 +615,7 @@ class ExternalReference {
+   template <typename SubjectChar, typename PatternChar>
+   static ExternalReference search_string_raw();
+ 
+-  V8_EXPORT_PRIVATE static ExternalReference FromRawAddress(Address address) {
++  static ExternalReference FromRawAddress(Address address) {
+     // Use unchecked constructor.
+     return ExternalReference{address, nullptr};
+   }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 22:03:53 +0100
+Subject: [PATCH 5/7] system V8: v8_tracing maps to the shared perfetto
+
+---
+ system_v8/system_v8_targets.gni | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/system_v8/system_v8_targets.gni b/system_v8/system_v8_targets.gni
+index ca2674a6732375d1fb347c9f42ea19daa56a2880..191afff045613afd2e50af77a6cbec578db2ea4d 100644
+--- a/system_v8/system_v8_targets.gni
++++ b/system_v8/system_v8_targets.gni
+@@ -233,6 +233,9 @@ group("system_v8_perfetto") {
+   public_configs = [ ":system_v8_perfetto_link" ]
+   public_deps = [ ":system_v8_runtime" ]
+ }
++group("v8_tracing") {
++  public_deps = [ ":system_v8_perfetto" ]
++}
+ 
+ foreach(_name,
+         [
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 22:42:32 +0100
+Subject: [PATCH 6/7] system V8: v8_tracing in the inlined system branch
+
+---
+ BUILD.gn | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index d180f71f53a5f8e87aaca8794df4124a1f03cb0f..19155ae724f8f3d6484d2c3ef1f5327ad694b14b 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -2357,6 +2357,9 @@ group("system_v8_perfetto") {
+   public_configs = [ ":system_v8_perfetto_link" ]
+   public_deps = [ ":system_v8_runtime" ]
+ }
++group("v8_tracing") {
++  public_deps = [ ":system_v8_perfetto" ]
++}
+ 
+ foreach(_name,
+         [
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 27 Nov 2026 05:42:32 +0100
+Subject: [PATCH 7/7] inspector: with system V8, inspector_headers forwards to
+ the SDK's headers
+
+---
+ src/inspector/BUILD.gn | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/inspector/BUILD.gn b/src/inspector/BUILD.gn
+index e9e28ae55ac45da76888b56d2894045d60534930..b0fff1086e552517b256f9b5c71f03c7fba2b09a 100644
+--- a/src/inspector/BUILD.gn
++++ b/src/inspector/BUILD.gn
+@@ -3,6 +3,14 @@
+ # found in the LICENSE file.
+ 
+ import("../../gni/v8.gni")
++import("../../system_v8/args.gni")
++
++if (use_system_v8) {
++  # The SDK ships v8-inspector.h and the generated inspector/*.h.
++  group("inspector_headers") {
++    public_deps = [ "../..:v8_headers" ]
++  }
++} else {
+ 
+ _inspector_protocol = v8_path_prefix + "/third_party/inspector_protocol"
+ import("$_inspector_protocol/inspector_protocol.gni")
+@@ -202,3 +210,4 @@ group("v8_generated_cc_files") {
+ 
+   deps = [ ":protocol_generated_sources" ]
+ }
++}  # if (use_system_v8) else

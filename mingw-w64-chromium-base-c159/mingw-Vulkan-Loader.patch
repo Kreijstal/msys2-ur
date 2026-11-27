@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:52:45 +0100
+Subject: [PATCH] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                | 21 +++++++++++++++++----
+ loader/loader_windows.c |  2 ++
+ 2 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 7560f700c0899abb55bd42398eabbf8c3afa5f98..18e0730d94ba3039f1514ebb9800a9e565000d46 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -37,7 +37,7 @@ if (is_win) {
+ 
+ config("vulkan_internal_config") {
+   defines = [ "VK_ENABLE_BETA_EXTENSIONS" ]
+-  if (is_clang || !is_win) {
++  if (is_clang || !is_msvc) {
+     cflags = [
+       "-Wno-conversion",
+       "-Wno-extra-semi",
+@@ -78,7 +78,7 @@ config("vulkan_loader_config") {
+   ]
+ 
+   cflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/wd4201" ]
+   }
+   if (is_linux || is_chromeos) {
+@@ -103,6 +103,9 @@ config("vulkan_loader_config") {
+     # applications created using Vulkan-Hpp can run correctly.
+     cflags += [ "-fno-sanitize=function" ]
+   }
++  if (!vulkan_loader_shared) {
++    defines += [ "BUILD_STATIC_LOADER" ]
++  }
+ }
+ 
+ if (!is_android) {
+@@ -245,7 +248,13 @@ if (!is_android) {
+         "$target_gen_dir/loader.rc",
+         "loader/vulkan-1.def",
+       ]
+-      if (!is_clang) {
++      if (!vulkan_loader_shared) {
++        sources -= [
++          "loader/loader.rc",
++          "loader/vulkan-1.def",
++        ]
++      }
++      if (is_msvc && !is_clang) {
+         cflags = [
+           "/wd4054",  # Type cast from function pointer
+           "/wd4055",  # Type cast from data pointer
+@@ -264,7 +273,11 @@ if (!is_android) {
+       if (is_clang) {
+         cflags = [ "-Wno-incompatible-pointer-types" ]
+       }
+-      libs = [ "Cfgmgr32.lib" ]
++      if (is_mingw) {
++        libs = [ "cfgmgr32" ]
++      } else {
++        libs = [ "Cfgmgr32.lib" ]
++      }
+       deps += [ ":gen_loader_rc" ]
+     }
+     if (is_linux || is_chromeos) {
+diff --git a/loader/loader_windows.c b/loader/loader_windows.c
+index 8ab074606a6433c804bb9964f8e48a07f024c4d0..04cfce4fb72b39ecb337eac899c27d79306a19eb 100644
+--- a/loader/loader_windows.c
++++ b/loader/loader_windows.c
+@@ -98,6 +98,7 @@ void windows_initialization(void) {
+ #endif
+ }
+ 
++#ifndef BUILD_STATIC_LOADER
+ BOOL WINAPI DllMain(HINSTANCE hinstance, DWORD reason, LPVOID reserved) {
+     (void)hinstance;
+     switch (reason) {
+@@ -118,6 +119,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstance, DWORD reason, LPVOID reserved) {
+     }
+     return TRUE;
+ }
++#endif
+ 
+ static wchar_t* loader_get_next_path_wide(wchar_t* path) {
+     uint32_t len;

@@ -1,0 +1,145 @@
+# Contributor: Raed Rizqie <raed.rizqie@gmail.com>
+
+_realname=chromium-base
+# Chromium generation this layer serves; names its DLLs and directories.
+_slot=c159
+pkgbase=mingw-w64-${_realname}-${_slot}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}-${_slot}"
+pkgver=159.0.8154.34
+pkgrel=3
+pkgdesc="Chromium base, mojo and ipc as shared libraries for Chromium 159 consumers (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64')
+url="https://www.chromium.org"
+msys2_repository_url="https://chromium.googlesource.com/chromium/src"
+license=('spdx:BSD-3-Clause AND Apache-2.0 AND ISC AND MIT AND OpenSSL')
+depends=("${MINGW_PACKAGE_PREFIX}-icu"
+         "${MINGW_PACKAGE_PREFIX}-v8-c159>=15.9.128.11"
+         "${MINGW_PACKAGE_PREFIX}-zlib")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
+             "${MINGW_PACKAGE_PREFIX}-ninja"
+             "${MINGW_PACKAGE_PREFIX}-nodejs"
+             "${MINGW_PACKAGE_PREFIX}-pkgconf"
+             "${MINGW_PACKAGE_PREFIX}-python"
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             "${MINGW_PACKAGE_PREFIX}-rust-bindgen"
+             "${MINGW_PACKAGE_PREFIX}-brotli"
+             "${MINGW_PACKAGE_PREFIX}-crc32c"
+             "${MINGW_PACKAGE_PREFIX}-dav1d"
+             "${MINGW_PACKAGE_PREFIX}-double-conversion"
+             "${MINGW_PACKAGE_PREFIX}-ffmpeg"
+             "${MINGW_PACKAGE_PREFIX}-flac"
+             "${MINGW_PACKAGE_PREFIX}-flatbuffers"
+             "${MINGW_PACKAGE_PREFIX}-highway"
+             "${MINGW_PACKAGE_PREFIX}-jsoncpp"
+             "${MINGW_PACKAGE_PREFIX}-libjpeg-turbo"
+             "${MINGW_PACKAGE_PREFIX}-libyuv>=1974"
+             "${MINGW_PACKAGE_PREFIX}-nasm"
+             "${MINGW_PACKAGE_PREFIX}-openh264"
+             "${MINGW_PACKAGE_PREFIX}-vulkan-memory-allocator"
+             "${MINGW_PACKAGE_PREFIX}-woff2"
+             "${MINGW_PACKAGE_PREFIX}-zstd")
+_srcdir=chromium-${pkgver}
+# Consumers apply the same patches, so their sources match the shared objects.
+# Port branches mingw/159 in github.com/Kreijstal/<name>, exported by format-patch.
+_forks=(
+  chromium:.
+  v8:v8
+  pdfium:third_party/pdfium
+  webrtc:third_party/webrtc
+  skia:third_party/skia
+  perfetto:third_party/perfetto
+  angle:third_party/angle
+  dawn:third_party/dawn
+  tensorflow:third_party/tflite/src
+  Vulkan-Headers:third_party/vulkan-headers/src
+  Vulkan-Loader:third_party/vulkan-loader/src
+  SPIRV-Tools:third_party/spirv-tools/src
+  libsrtp:third_party/libsrtp
+  chromium-cdm:media/cdm/api
+  quiche:net/third_party/quiche/src
+  boringssl:third_party/boringssl/src
+  cpuinfo:third_party/cpuinfo/src
+  openscreen:third_party/openscreen/src
+  LiteRT:third_party/litert/src)
+# Libraries taken from the system through Chromium's unbundle shims.
+_system_libs=(brotli crc32c dav1d double-conversion ffmpeg flac flatbuffers highway
+  icu jsoncpp libjpeg libyuv nasm openh264 vulkan_memory_allocator woff2 zlib zstd)
+_patches=("${_forks[@]%%:*}")
+_patches=("${_patches[@]/#/mingw-}")
+_patches=("${_patches[@]/%/.patch}")
+source=("https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${pkgver}-lite.tar.xz"
+        "${_patches[@]}"
+        BUILD.gn
+        smoke.cc
+        sdk.py
+        gate.py
+        args.gn)
+noextract=("chromium-${pkgver}-lite.tar.xz")
+sha256sums=('SKIP' "${_patches[@]/*/SKIP}" 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+prepare() {
+  rm -rf "${_srcdir}"
+  # MSYS2 copies symlinks, which fails while the target isn't extracted yet;
+  # a second pass that keeps existing files fills those in.
+  bsdtar -xf "chromium-${pkgver}-lite.tar.xz" 2>/dev/null ||
+    bsdtar -xkf "chromium-${pkgver}-lite.tar.xz" 2>/dev/null || true
+  [[ -f "${_srcdir}/chrome/VERSION" ]]
+  cd "${_srcdir}"
+  local _f
+  for _f in "${_forks[@]}"; do
+    msg2 "Applying mingw-${_f%%:*}.patch"
+    patch -Np1 -d "${_f#*:}" -i "${srcdir}/mingw-${_f%%:*}.patch"
+  done
+  python build/linux/unbundle/replace_gn_files.py --system-libraries "${_system_libs[@]}"
+  # Chromium's build scripts run node from here; use the system one.
+  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" third_party/node/win/node.exe
+  # The port carries the system-V8 branch; only drop bundled V8.
+  python -c 'import sys; sys.path[:0] = sys.argv[1:]; import apply; apply.hide_bundled(".")' \
+    "${MINGW_PREFIX}/share/v8-${_slot}/integration"
+  install -Dm644 "${srcdir}"/{BUILD.gn,smoke.cc} -t chromium_base_sdk
+}
+
+build() {
+  # Chromium passes unstable rustc flags; the system Rust is stable.
+  export RUSTC_BOOTSTRAP=1
+  # third_party/node/node.py runs the system node.
+  export NODEJS_EXECUTABLE="$(cygpath -m "${MINGW_PREFIX}/bin/node.exe")"
+  local _root="$(cygpath -m "${srcdir}/${_srcdir}")"
+  local _prefix="$(cygpath -m "${MINGW_PREFIX}")"
+  local _args="$(sed -e "s|@PREFIX@|${_prefix}|g" \
+    -e "s|@RUSTC_VERSION@|$(rustc --version)|" "${srcdir}/args.gn")
+    use_system_v8=true
+    system_v8_runtime=\"ucrt64\"
+    system_v8_manifest=\"${_prefix}/share/v8-${_slot}/build-manifest.json\"
+    is_component_build=true
+    component_output_suffix=\"-${_slot}\"
+    enable_precompiled_headers=false"
+
+  # gn and ninja take GN labels, which MSYS2 would rewrite as paths.
+  MSYS2_ARG_CONV_EXCL='*' gn gen "$(cygpath -m "${srcdir}/out")" --root="${_root}" \
+    --root-target=//chromium_base_sdk \
+    --script-executable="${_prefix}/bin/python.exe" --args="${_args}"
+  ninja -C "${srcdir}/out" chromium_base_sdk:sdk
+}
+
+check() {
+  ninja -C "${srcdir}/out" chromium_base_sdk:smoke
+  "${srcdir}/out/smoke.exe"
+}
+
+package() {
+  python "${srcdir}/sdk.py" --out "${srcdir}/out" \
+    --source "${srcdir}/${_srcdir}" \
+    --dest "$(cygpath -m "${pkgdir}${MINGW_PREFIX}")" --slot "${_slot}" \
+    --target chromium_base_sdk:sdk \
+    --chromium-version "${pkgver}" --vendor-sha256 "${sha256sums[0]}"
+  local _share="${pkgdir}${MINGW_PREFIX}/share/${_realname}-${_slot}"
+  install -Dm644 "${srcdir}"/{mingw-*.patch,BUILD.gn,gate.py} -t "${_share}/integration"
+  # Consumers apply the same patches and unbundle the same libraries.
+  printf '%s\n' "${_forks[@]}" > "${_share}/integration/forks"
+  printf '%s\n' "${_system_libs[@]}" > "${_share}/integration/system-libs"
+  install -Dm644 "${srcdir}/${_srcdir}/LICENSE" \
+    -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}-${_slot}"
+}

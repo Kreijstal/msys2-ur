@@ -1,0 +1,2974 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:50:44 +0100
+Subject: [PATCH] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ BUILD.gn                                      | 22 ++++++++++++++++---
+ core/fxcrt/fx_memory.cpp                      |  2 +-
+ fpdfsdk/fpdfxfa/cpdfxfa_context.cpp           |  6 ++---
+ fpdfsdk/fpdfxfa/cpdfxfa_context.h             |  2 +-
+ fpdfsdk/fpdfxfa/cpdfxfa_widget.h              |  2 +-
+ fxjs/cfx_isolate_wrapper.cpp                  |  2 +-
+ fxjs/cfx_isolate_wrapper.h                    |  2 +-
+ fxjs/cfx_isolate_wrapper_unittest.cpp         |  8 +++----
+ fxjs/cfx_v8_array_buffer_allocator.h          |  2 +-
+ fxjs/cfxjs_engine.cpp                         | 14 ++++++------
+ fxjs/cfxjs_engine.h                           |  8 +++----
+ fxjs/cfxjs_engine_embeddertest.cpp            | 10 ++++-----
+ fxjs/cfxjs_engine_unittest.cpp                |  4 ++--
+ fxjs/cjs_app.cpp                              |  2 +-
+ fxjs/cjs_color.cpp                            |  2 +-
+ fxjs/cjs_document.cpp                         |  2 +-
+ fxjs/cjs_event_context.cpp                    |  4 ++--
+ fxjs/cjs_field.cpp                            |  2 +-
+ fxjs/cjs_global.cpp                           |  4 ++--
+ fxjs/cjs_globalarrays.cpp                     |  4 ++--
+ fxjs/cjs_publicmethods.cpp                    |  2 +-
+ fxjs/cjs_publicmethods_embeddertest.cpp       | 10 ++++-----
+ fxjs/cjs_result.h                             |  2 +-
+ fxjs/cjs_runtime.cpp                          |  6 ++---
+ fxjs/cjs_util.cpp                             |  2 +-
+ fxjs/cjs_util.h                               |  2 +-
+ fxjs/fxv8.cpp                                 | 12 +++++-----
+ fxjs/fxv8.h                                   |  4 ++--
+ fxjs/gc/container_trace.h                     |  4 ++--
+ fxjs/gc/container_trace_unittest.cpp          |  2 +-
+ fxjs/gc/gced_tree_node.h                      |  6 ++---
+ fxjs/gc/gced_tree_node_mixin.h                |  6 ++---
+ fxjs/gc/gced_tree_node_mixin_unittest.cpp     |  4 ++--
+ fxjs/gc/gced_tree_node_unittest.cpp           |  4 ++--
+ fxjs/gc/heap.cpp                              |  8 +++----
+ fxjs/gc/heap.h                                |  2 +-
+ fxjs/gc/heap_unittest.cpp                     |  4 ++--
+ fxjs/gc/move_unittest.cpp                     |  4 ++--
+ fxjs/js_define.cpp                            |  6 ++---
+ fxjs/js_define.h                              |  2 +-
+ fxjs/xfa/cfxjse_class.cpp                     | 18 +++++++--------
+ fxjs/xfa/cfxjse_class.h                       |  4 ++--
+ fxjs/xfa/cfxjse_context.cpp                   |  8 +++----
+ fxjs/xfa/cfxjse_context.h                     |  6 ++---
+ fxjs/xfa/cfxjse_engine.cpp                    | 10 ++++-----
+ fxjs/xfa/cfxjse_engine.h                      |  6 ++---
+ fxjs/xfa/cfxjse_formcalc_context.cpp          | 10 ++++-----
+ fxjs/xfa/cfxjse_formcalc_context.h            |  6 ++---
+ fxjs/xfa/cfxjse_isolatetracker.h              |  4 ++--
+ fxjs/xfa/cfxjse_nodehelper.h                  |  2 +-
+ fxjs/xfa/cfxjse_resolveprocessor.h            |  2 +-
+ fxjs/xfa/cfxjse_runtimedata.cpp               | 12 +++++-----
+ fxjs/xfa/cfxjse_runtimedata.h                 |  4 ++--
+ fxjs/xfa/cjx_boolean.cpp                      |  2 +-
+ fxjs/xfa/cjx_container.cpp                    |  4 ++--
+ fxjs/xfa/cjx_desc.cpp                         |  2 +-
+ fxjs/xfa/cjx_draw.cpp                         |  4 ++--
+ fxjs/xfa/cjx_eventpseudomodel.cpp             |  2 +-
+ fxjs/xfa/cjx_exclgroup.cpp                    |  4 ++--
+ fxjs/xfa/cjx_field.cpp                        |  2 +-
+ fxjs/xfa/cjx_form.cpp                         |  6 ++---
+ fxjs/xfa/cjx_hostpseudomodel.cpp              |  2 +-
+ fxjs/xfa/cjx_instancemanager.cpp              |  4 ++--
+ fxjs/xfa/cjx_instancemanager.h                |  2 +-
+ fxjs/xfa/cjx_layoutpseudomodel.cpp            |  4 ++--
+ fxjs/xfa/cjx_list.cpp                         |  4 ++--
+ fxjs/xfa/cjx_manifest.cpp                     |  2 +-
+ fxjs/xfa/cjx_model.cpp                        |  2 +-
+ fxjs/xfa/cjx_node.cpp                         |  2 +-
+ fxjs/xfa/cjx_object.cpp                       |  6 ++---
+ fxjs/xfa/cjx_object.h                         |  6 ++---
+ fxjs/xfa/cjx_occur.cpp                        |  2 +-
+ fxjs/xfa/cjx_packet.cpp                       |  2 +-
+ fxjs/xfa/cjx_script.cpp                       |  2 +-
+ fxjs/xfa/cjx_signaturepseudomodel.cpp         |  2 +-
+ fxjs/xfa/cjx_subform.cpp                      |  2 +-
+ fxjs/xfa/cjx_template.cpp                     |  2 +-
+ fxjs/xfa/cjx_tree.cpp                         |  6 ++---
+ fxjs/xfa/cjx_treelist.cpp                     |  2 +-
+ fxjs/xfa/cjx_wsdlconnection.cpp               |  2 +-
+ fxjs/xfa/cjx_xfa.cpp                          |  2 +-
+ fxjs/xfa/fxjse.cpp                            |  6 ++---
+ fxjs/xfa/fxjse.h                              |  2 +-
+ pdfium.gni                                    |  8 +++----
+ samples/simple_with_v8.cc                     |  8 +++----
+ skia/BUILD.gn                                 | 20 +++++++++++------
+ testing/external_engine_embedder_test.cpp     |  6 ++---
+ testing/external_engine_embedder_test.h       |  4 ++--
+ testing/fxgc_unittest.cpp                     |  2 +-
+ testing/fxv8_unittest.cpp                     |  2 +-
+ testing/pdfium_test/pdfium_test.cc            | 10 ++++-----
+ testing/v8_initializer.cpp                    |  8 +++----
+ testing/v8_test_environment.cpp               |  8 +++----
+ testing/xfa_js_embedder_test.cpp              |  6 ++---
+ testing/xfa_js_embedder_test.h                |  6 ++---
+ third_party/BUILD.gn                          | 19 +++++++++++-----
+ xfa/fde/cfde_texteditengine.cpp               |  2 +-
+ .../crt/cfgas_stringformatter_unittest.cpp    |  2 +-
+ xfa/fwl/cfwl_app.cpp                          |  2 +-
+ xfa/fwl/cfwl_app.h                            |  6 ++---
+ xfa/fwl/cfwl_combobox.cpp                     |  2 +-
+ xfa/fwl/cfwl_datetimepicker.h                 |  2 +-
+ xfa/fwl/cfwl_edit.cpp                         |  2 +-
+ xfa/fwl/cfwl_event.h                          |  2 +-
+ xfa/fwl/cfwl_listbox.cpp                      |  2 +-
+ xfa/fwl/cfwl_message.h                        |  2 +-
+ xfa/fwl/cfwl_notedriver.h                     |  6 ++---
+ xfa/fwl/cfwl_widget.cpp                       |  2 +-
+ xfa/fwl/cfwl_widget.h                         |  8 +++----
+ xfa/fwl/cfwl_widgetmgr.h                      |  6 ++---
+ xfa/fwl/ifwl_themeprovider.h                  |  4 ++--
+ xfa/fwl/ifwl_widgetdelegate.h                 |  2 +-
+ xfa/fwl/theme/cfwl_widgettp.h                 |  2 +-
+ xfa/fxfa/cxfa_eventparam.h                    |  2 +-
+ xfa/fxfa/cxfa_ffapp.h                         |  4 ++--
+ xfa/fxfa/cxfa_ffbarcode.h                     |  4 ++--
+ xfa/fxfa/cxfa_ffcheckbutton.cpp               |  2 +-
+ xfa/fxfa/cxfa_ffcheckbutton.h                 |  2 +-
+ xfa/fxfa/cxfa_ffcombobox.cpp                  |  2 +-
+ xfa/fxfa/cxfa_ffcombobox.h                    |  2 +-
+ xfa/fxfa/cxfa_ffdoc.cpp                       |  4 ++--
+ xfa/fxfa/cxfa_ffdoc.h                         |  8 +++----
+ xfa/fxfa/cxfa_ffdocview.h                     |  6 ++---
+ xfa/fxfa/cxfa_ffimage.h                       |  2 +-
+ xfa/fxfa/cxfa_ffimageedit.cpp                 |  2 +-
+ xfa/fxfa/cxfa_ffimageedit.h                   |  4 ++--
+ xfa/fxfa/cxfa_fflistbox.cpp                   |  2 +-
+ xfa/fxfa/cxfa_fflistbox.h                     |  4 ++--
+ xfa/fxfa/cxfa_ffnotify.h                      |  6 ++---
+ xfa/fxfa/cxfa_ffpageview.h                    |  6 ++---
+ xfa/fxfa/cxfa_ffpasswordedit.h                |  4 ++--
+ xfa/fxfa/cxfa_ffpushbutton.cpp                |  2 +-
+ xfa/fxfa/cxfa_ffpushbutton.h                  |  2 +-
+ xfa/fxfa/cxfa_fftextedit.h                    |  2 +-
+ xfa/fxfa/cxfa_ffwidget.h                      |  4 ++--
+ xfa/fxfa/cxfa_ffwidgethandler.h               |  6 ++---
+ xfa/fxfa/cxfa_fontmgr.h                       |  2 +-
+ xfa/fxfa/cxfa_fwladapterwidgetmgr.h           |  2 +-
+ xfa/fxfa/cxfa_fwltheme.h                      |  6 ++---
+ xfa/fxfa/cxfa_readynodeiterator.h             |  2 +-
+ xfa/fxfa/cxfa_textlayout.h                    |  6 ++---
+ xfa/fxfa/cxfa_textparser.h                    |  2 +-
+ xfa/fxfa/cxfa_textparser_unittest.cpp         |  2 +-
+ xfa/fxfa/cxfa_textprovider.h                  |  6 ++---
+ xfa/fxfa/formcalc/cxfa_fmexpression.cpp       |  2 +-
+ xfa/fxfa/formcalc/cxfa_fmexpression.h         |  4 ++--
+ .../formcalc/cxfa_fmexpression_unittest.cpp   |  2 +-
+ xfa/fxfa/formcalc/cxfa_fmlexer.h              |  2 +-
+ xfa/fxfa/formcalc/cxfa_fmparser.cpp           |  2 +-
+ xfa/fxfa/formcalc/cxfa_fmparser.h             |  4 ++--
+ xfa/fxfa/layout/cxfa_contentlayoutitem.h      |  2 +-
+ xfa/fxfa/layout/cxfa_contentlayoutprocessor.h |  8 +++----
+ xfa/fxfa/layout/cxfa_layoutitem.h             |  6 ++---
+ xfa/fxfa/layout/cxfa_layoutprocessor.cpp      |  2 +-
+ xfa/fxfa/layout/cxfa_layoutprocessor.h        |  6 ++---
+ xfa/fxfa/layout/cxfa_viewlayoutitem.h         |  4 ++--
+ xfa/fxfa/layout/cxfa_viewlayoutprocessor.h    |  8 +++----
+ xfa/fxfa/parser/cxfa_arraynodelist.h          |  4 ++--
+ xfa/fxfa/parser/cxfa_attachnodelist.h         |  4 ++--
+ xfa/fxfa/parser/cxfa_document.h               |  8 +++----
+ xfa/fxfa/parser/cxfa_document_builder.h       |  2 +-
+ .../parser/cxfa_document_builder_unittest.cpp |  4 ++--
+ xfa/fxfa/parser/cxfa_localemgr.h              |  4 ++--
+ xfa/fxfa/parser/cxfa_localevalue.h            |  2 +-
+ xfa/fxfa/parser/cxfa_node.h                   |  6 ++---
+ xfa/fxfa/parser/cxfa_node_unittest.cpp        |  4 ++--
+ xfa/fxfa/parser/cxfa_nodeiteratortemplate.h   |  4 ++--
+ xfa/fxfa/parser/cxfa_nodelocale.h             |  4 ++--
+ xfa/fxfa/parser/cxfa_nodeowner.h              |  6 ++---
+ xfa/fxfa/parser/cxfa_object.h                 |  4 ++--
+ xfa/fxfa/parser/cxfa_thisproxy.h              |  4 ++--
+ xfa/fxfa/parser/cxfa_xmllocale.h              |  2 +-
+ xfa/fxfa/parser/gced_locale_iface.h           |  2 +-
+ 173 files changed, 398 insertions(+), 369 deletions(-)
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 6834a5e159e75f95067e0dfb3c2f1f37fa0831e3..06699711551753cf849bacc13adb8daddae50713 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -59,7 +59,7 @@ config("pdfium_common_config") {
+     defines += [ "PDF_USE_LIBYUV" ]
+   }
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     # Assume UTF-8 by default to avoid code page dependencies.
+     cflags += [ "/utf-8" ]
+   }
+@@ -71,9 +71,12 @@ config("pdfium_common_config") {
+     # Enforce style guide decision regarding CTAD usage:
+     # https://google.github.io/styleguide/cppguide.html#CTAD
+     cflags += [ "-Wctad-maybe-unsupported" ]
++  } else if (is_mingw) {
++    # Suppress myriad of incomplete enumeration warnings
++    cflags += [ "-Wno-switch" ]
+   }
+ 
+-  if (!is_win && !is_clang) {
++  if (!is_msvc && !is_clang) {
+     cflags += [
+       # GCC assumes that control can get past an exhaustive switch and then
+       # warns if there's no return there.
+@@ -168,6 +171,12 @@ config("pdfium_core_config") {
+     "//build/config/compiler:noshadowing",
+   ]
+   defines = []
++  if (is_win && !is_clang && !is_gcc && !is_mingw) {
++    cflags += [
++      "/wd4324",
++      "/wd4577",
++    ]
++  }
+   if (is_clang) {
+     cflags += [
+       "-Wcovered-switch-default",
+@@ -261,13 +270,20 @@ component("pdfium") {
+     ]
+   }
+ 
+-  if (is_win) {
++  if (is_win && !is_mingw) {
+     libs += [
+       "advapi32.lib",
+       "gdi32.lib",
+       "user32.lib",
+     ]
+   }
++  if (is_mingw) {
++    libs += [
++      "advapi32",
++      "gdi32",
++      "user32",
++    ]
++  }
+ 
+   if (is_mac) {
+     frameworks = [
+diff --git a/core/fxcrt/fx_memory.cpp b/core/fxcrt/fx_memory.cpp
+index 89170ea1e8894c97ed771f310b9ead60f6520d9e..f9d906f3109ea41dc518a3864326edb704db7e7d 100644
+--- a/core/fxcrt/fx_memory.cpp
++++ b/core/fxcrt/fx_memory.cpp
+@@ -90,7 +90,7 @@ void* FX_AlignedAlloc(size_t size, size_t alignment) {
+   DCHECK(std::has_single_bit(alignment));
+   DCHECK_EQ(alignment % sizeof(void*), 0u);
+   void* ptr = nullptr;
+-#if defined(COMPILER_MSVC)
++#if BUILDFLAG(IS_WIN)
+   ptr = _aligned_malloc(size, alignment);
+ #elif BUILDFLAG(IS_ANDROID)
+   // Android technically supports posix_memalign(), but does not expose it in
+diff --git a/fpdfsdk/fpdfxfa/cpdfxfa_context.cpp b/fpdfsdk/fpdfxfa/cpdfxfa_context.cpp
+index 75d723a40b589f8aabd5901dda1b746018cef2d0..feb9d57805a90c4b9e93faba777347c112d0ac57 100644
+--- a/fpdfsdk/fpdfxfa/cpdfxfa_context.cpp
++++ b/fpdfsdk/fpdfxfa/cpdfxfa_context.cpp
+@@ -33,9 +33,9 @@
+ #include "fxjs/ijs_runtime.h"
+ #include "public/fpdf_formfill.h"
+ #include "public/fpdfview.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-isolate.h"
++#include "cppgc/allocation.h"
++#include "v8-cppgc.h"
++#include "v8-isolate.h"
+ #include "xfa/fgas/font/cfgas_gemodule.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffapp.h"
+diff --git a/fpdfsdk/fpdfxfa/cpdfxfa_context.h b/fpdfsdk/fpdfxfa/cpdfxfa_context.h
+index f3f1b7acb24260c4974c4d68ed2ac6e1676797db..2da9cfaa853f543421eb9efa8dda698999a7b4ad 100644
+--- a/fpdfsdk/fpdfxfa/cpdfxfa_context.h
++++ b/fpdfsdk/fpdfxfa/cpdfxfa_context.h
+@@ -21,7 +21,7 @@
+ #include "fpdfsdk/fpdfxfa/cpdfxfa_page.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/cxfa_ffapp.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ 
+diff --git a/fpdfsdk/fpdfxfa/cpdfxfa_widget.h b/fpdfsdk/fpdfxfa/cpdfxfa_widget.h
+index c2f6c390d26da4e4ce3efc5973f6cbc37f0ca1eb..09612aad17ae12b244bfb7ee4101b08181b66656 100644
+--- a/fpdfsdk/fpdfxfa/cpdfxfa_widget.h
++++ b/fpdfsdk/fpdfxfa/cpdfxfa_widget.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "fpdfsdk/cpdfsdk_annot.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/cxfa_ffwidget.h"
+ 
+ class CPDFSDK_PageView;
+diff --git a/fxjs/cfx_isolate_wrapper.cpp b/fxjs/cfx_isolate_wrapper.cpp
+index 23acd2558688756d867a7ff7f1b1dcc30a9bab40..93eafa9b82662821bfda0ae47eab1ff80abc5b99 100644
+--- a/fxjs/cfx_isolate_wrapper.cpp
++++ b/fxjs/cfx_isolate_wrapper.cpp
+@@ -8,7 +8,7 @@
+ 
+ #include "fxjs/cfxjs_engine.h"
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ CFX_IsolateWrapper::CFX_IsolateWrapper(v8::Isolate* isolate)
+     : isolate_(isolate) {}
+diff --git a/fxjs/cfx_isolate_wrapper.h b/fxjs/cfx_isolate_wrapper.h
+index adcbecc6d39b7286720c374d9ece0bc7f5512f91..2ccb6d637b7917c3b02473084f81df8a0ee42d63 100644
+--- a/fxjs/cfx_isolate_wrapper.h
++++ b/fxjs/cfx_isolate_wrapper.h
+@@ -13,7 +13,7 @@
+ 
+ #include "core/fxcrt/fx_string.h"
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class CFX_IsolateWrapper {
+  public:
+diff --git a/fxjs/cfx_isolate_wrapper_unittest.cpp b/fxjs/cfx_isolate_wrapper_unittest.cpp
+index 0b1fbc39d6f56e710517bf0d6f648ed206af51fe..a6c1d4695ff0c4a316ed4b025de62489e612f0c7 100644
+--- a/fxjs/cfx_isolate_wrapper_unittest.cpp
++++ b/fxjs/cfx_isolate_wrapper_unittest.cpp
+@@ -10,10 +10,10 @@
+ 
+ #include "testing/fxv8_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-date.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-date.h"
++#include "v8-isolate.h"
+ 
+ namespace {
+ bool getter_sentinel = false;
+diff --git a/fxjs/cfx_v8_array_buffer_allocator.h b/fxjs/cfx_v8_array_buffer_allocator.h
+index 9cd055c7fcbe091d03abc8f8d703057aee794252..9da5853e114becfd45f6ff42daa5a4d30820d4b9 100644
+--- a/fxjs/cfx_v8_array_buffer_allocator.h
++++ b/fxjs/cfx_v8_array_buffer_allocator.h
+@@ -11,7 +11,7 @@
+ 
+ #include <memory>
+ 
+-#include "v8/include/v8-array-buffer.h"
++#include "v8-array-buffer.h"
+ 
+ class CFX_V8ArrayBufferAllocator final : public v8::ArrayBuffer::Allocator {
+  public:
+diff --git a/fxjs/cfxjs_engine.cpp b/fxjs/cfxjs_engine.cpp
+index 0aad165ddcb29c4ab20cf2c3fda9ea103f46a3e3..45ff36c3bd2ccd88c73f60e70edefc603fb509fc 100644
+--- a/fxjs/cfxjs_engine.cpp
++++ b/fxjs/cfxjs_engine.cpp
+@@ -18,13 +18,13 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/ijs_runtime.h"
+ #include "fxjs/xfa/cfxjse_runtimedata.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-message.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-script.h"
+-#include "v8/include/v8-util.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-isolate.h"
++#include "v8-message.h"
++#include "v8-primitive.h"
++#include "v8-script.h"
++#include "v8-util.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cfxjs_engine.h b/fxjs/cfxjs_engine.h
+index bcfe8160cc339b53a39b2b118c7a7b5f9eb086cc..1d78e75586f915505cf725dfca37959349978f22 100644
+--- a/fxjs/cfxjs_engine.h
++++ b/fxjs/cfxjs_engine.h
+@@ -24,10 +24,10 @@
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/ijs_runtime.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-template.h"
++#include "v8-forward.h"
++#include "v8-function-callback.h"
++#include "v8-persistent-handle.h"
++#include "v8-template.h"
+ 
+ class CFXJS_ObjDefinition;
+ class V8TemplateMap;
+diff --git a/fxjs/cfxjs_engine_embeddertest.cpp b/fxjs/cfxjs_engine_embeddertest.cpp
+index 7a079a9a2e3344ad156d65385692f407341185be..0778ec0a2fda3495937f673e8e1843765462e26e 100644
+--- a/fxjs/cfxjs_engine_embeddertest.cpp
++++ b/fxjs/cfxjs_engine_embeddertest.cpp
+@@ -6,11 +6,11 @@
+ 
+ #include "testing/external_engine_embedder_test.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-value.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-value.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cfxjs_engine_unittest.cpp b/fxjs/cfxjs_engine_unittest.cpp
+index 25b8ae5de4bbdf9ee1d253816bdbdbdbdadfa8c0..5a22dc20a914bf0dc5e7e1b005cc3777d436d455 100644
+--- a/fxjs/cfxjs_engine_unittest.cpp
++++ b/fxjs/cfxjs_engine_unittest.cpp
+@@ -9,8 +9,8 @@
+ #include "fxjs/cjs_object.h"
+ #include "testing/fxv8_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
+ 
+ class FXJSEngineUnitTest : public FXV8UnitTest {
+  public:
+diff --git a/fxjs/cjs_app.cpp b/fxjs/cjs_app.cpp
+index 39d2ae635829d12b62c5229f4f64c5c4001a01d3..362336767af342acb41040622ac65257ccdff8a0 100644
+--- a/fxjs/cjs_app.cpp
++++ b/fxjs/cjs_app.cpp
+@@ -21,7 +21,7 @@
+ #include "fxjs/global_timer.h"
+ #include "fxjs/ijs_event_context.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-container.h"
++#include "v8-container.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cjs_color.cpp b/fxjs/cjs_color.cpp
+index b39440d8260910f1a12fb461e385e0ca3c755011..17b66e8ccb6ab662668d5d7daaaea16960326be7 100644
+--- a/fxjs/cjs_color.cpp
++++ b/fxjs/cjs_color.cpp
+@@ -15,7 +15,7 @@
+ #include "fxjs/cjs_runtime.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_define.h"
+-#include "v8/include/v8-container.h"
++#include "v8-container.h"
+ 
+ const JSPropertySpec CJS_Color::PropertySpecs[] = {
+     {"black", get_black_static, set_black_static},
+diff --git a/fxjs/cjs_document.cpp b/fxjs/cjs_document.cpp
+index 1086e6cc82afcceb7002cb13cbcd93318e845963..605695334777623fe12c9c60de4589a15d5b59ee 100644
+--- a/fxjs/cjs_document.cpp
++++ b/fxjs/cjs_document.cpp
+@@ -34,7 +34,7 @@
+ #include "fxjs/cjs_field.h"
+ #include "fxjs/cjs_icon.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-container.h"
++#include "v8-container.h"
+ 
+ const JSPropertySpec CJS_Document::PropertySpecs[] = {
+     {"ADBE", get_ADBE_static, set_ADBE_static},
+diff --git a/fxjs/cjs_event_context.cpp b/fxjs/cjs_event_context.cpp
+index 4ce542fec29bd4ec3349d191a28a9b31d16f9d0e..a73cd4d92e983ff4db3f3fb1424555570e4c0cdb 100644
+--- a/fxjs/cjs_event_context.cpp
++++ b/fxjs/cjs_event_context.cpp
+@@ -14,8 +14,8 @@
+ #include "fxjs/cjs_runtime.h"
+ #include "fxjs/js_define.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
+ 
+ CJS_EventContext::CJS_EventContext(CJS_Runtime* pRuntime)
+     : runtime_(pRuntime), form_fill_env_(pRuntime->GetFormFillEnv()) {}
+diff --git a/fxjs/cjs_field.cpp b/fxjs/cjs_field.cpp
+index 40419c2e59614ccf80033526d714e96ac6cd2871..b699e8eca1b8377e8bcbf5baa5572cc053ababf7 100644
+--- a/fxjs/cjs_field.cpp
++++ b/fxjs/cjs_field.cpp
+@@ -30,7 +30,7 @@
+ #include "fxjs/cjs_icon.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-container.h"
++#include "v8-container.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cjs_global.cpp b/fxjs/cjs_global.cpp
+index e23b8d445597bae80997fa709a5874dfeb17f48e..2cadfc13102413acc50142f05adfc6b3adeca051 100644
+--- a/fxjs/cjs_global.cpp
++++ b/fxjs/cjs_global.cpp
+@@ -21,8 +21,8 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_define.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-container.h"
++#include "v8-isolate.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cjs_globalarrays.cpp b/fxjs/cjs_globalarrays.cpp
+index 91cdba5f529f3833b2b28a40153af7b9d2370811..093dea3f93f8cb742d165e8035f1818a132bde41 100644
+--- a/fxjs/cjs_globalarrays.cpp
++++ b/fxjs/cjs_globalarrays.cpp
+@@ -9,8 +9,8 @@
+ #include <iterator>
+ 
+ #include "core/fxcrt/numerics/safe_conversions.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-container.h"
++#include "v8-isolate.h"
+ 
+ #define GLOBAL_ARRAY(rt, name, ...)                                       \
+   {                                                                       \
+diff --git a/fxjs/cjs_publicmethods.cpp b/fxjs/cjs_publicmethods.cpp
+index bcd974a1a14c93906518c937141c907af90bf596..79fb402f88c4b2f534726c1147cb75f3d549e452 100644
+--- a/fxjs/cjs_publicmethods.cpp
++++ b/fxjs/cjs_publicmethods.cpp
+@@ -42,7 +42,7 @@
+ #include "fxjs/fx_date_helpers.h"
+ #include "fxjs/js_define.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-container.h"
++#include "v8-container.h"
+ 
+ // static
+ const JSMethodSpec CJS_PublicMethods::GlobalFunctionSpecs[] = {
+diff --git a/fxjs/cjs_publicmethods_embeddertest.cpp b/fxjs/cjs_publicmethods_embeddertest.cpp
+index 1d56261c39ec043455133b7a7ce54880ec4df244..c40c1807009ee88f0095511d2e284a4c17e52d49 100644
+--- a/fxjs/cjs_publicmethods_embeddertest.cpp
++++ b/fxjs/cjs_publicmethods_embeddertest.cpp
+@@ -12,11 +12,11 @@
+ #include "testing/external_engine_embedder_test.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-container.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
++#include "v8-value.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/cjs_result.h b/fxjs/cjs_result.h
+index 2e9479729f913b8ef89a2f6eea5ec8c365c62132..16edf939f20c4361f6a445efc118987c4284a43e 100644
+--- a/fxjs/cjs_result.h
++++ b/fxjs/cjs_result.h
+@@ -10,7 +10,7 @@
+ #include <optional>
+ 
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class CJS_Result {
+  public:
+diff --git a/fxjs/cjs_runtime.cpp b/fxjs/cjs_runtime.cpp
+index 47b7938b7df164d19a8919868974a8ead2206132..5737619d1a9cb603c243fd419367fe2adcc8ce20 100644
+--- a/fxjs/cjs_runtime.cpp
++++ b/fxjs/cjs_runtime.cpp
+@@ -40,9 +40,9 @@
+ #include "fxjs/cjs_zoomtype.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_define.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-exception.h"
++#include "v8-isolate.h"
+ 
+ CJS_Runtime::CJS_Runtime(CPDFSDK_FormFillEnvironment* pFormFillEnv)
+     : form_fill_env_(pFormFillEnv) {
+diff --git a/fxjs/cjs_util.cpp b/fxjs/cjs_util.cpp
+index 2e79260fa977fa75e2cf1054a599438fdca6c73d..9a38553d50ae20cdf6ad857b78d5af7d6edee210 100644
+--- a/fxjs/cjs_util.cpp
++++ b/fxjs/cjs_util.cpp
+@@ -26,7 +26,7 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_define.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-date.h"
++#include "v8-date.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <ctype.h>
+diff --git a/fxjs/cjs_util.h b/fxjs/cjs_util.h
+index 25f237295464fee2409a5a868632426d4d12ac5b..2356926852c782ab5176820d3cf789be24f0b03a 100644
+--- a/fxjs/cjs_util.h
++++ b/fxjs/cjs_util.h
+@@ -11,7 +11,7 @@
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/cjs_object.h"
+ #include "fxjs/js_define.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class CJS_Util final : public CJS_Object {
+  public:
+diff --git a/fxjs/fxv8.cpp b/fxjs/fxv8.cpp
+index ee39d92ededf4f9f930642c4cdfdfb24edb24240..6b4864948439f10feef464b9dc86e8fca5f2b02e 100644
+--- a/fxjs/fxv8.cpp
++++ b/fxjs/fxv8.cpp
+@@ -8,12 +8,12 @@
+ 
+ #include "core/fxcrt/compiler_specific.h"
+ #include "core/fxcrt/numerics/safe_conversions.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-date.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-value.h"
++#include "v8-container.h"
++#include "v8-date.h"
++#include "v8-exception.h"
++#include "v8-isolate.h"
++#include "v8-primitive.h"
++#include "v8-value.h"
+ 
+ namespace fxv8 {
+ 
+diff --git a/fxjs/fxv8.h b/fxjs/fxv8.h
+index d77f0a817654dbb84b135896c9912fe6be2416dd..7bbf6f9934b0de45f24bc53682dea0c6a054b716 100644
+--- a/fxjs/fxv8.h
++++ b/fxjs/fxv8.h
+@@ -13,8 +13,8 @@
+ 
+ #include "core/fxcrt/fx_string.h"
+ #include "core/fxcrt/span.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-object.h"
++#include "v8-forward.h"
++#include "v8-object.h"
+ 
+ // The fxv8 functions soften up the interface to the V8 API. In particular,
+ // PDFium uses size_t for sizes and indices, but V8 mostly uses ints, so
+diff --git a/fxjs/gc/container_trace.h b/fxjs/gc/container_trace.h
+index 5419bba34c2949f1eb7c0d597522139d45ef411f..9b19d9ecc64d9f3516cd2eb971a611c5e77b2322 100644
+--- a/fxjs/gc/container_trace.h
++++ b/fxjs/gc/container_trace.h
+@@ -10,8 +10,8 @@
+ #include <set>
+ #include <vector>
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ 
+ namespace fxgc {
+ 
+diff --git a/fxjs/gc/container_trace_unittest.cpp b/fxjs/gc/container_trace_unittest.cpp
+index 9273afe5c82b23d59a62b676d5fcf30b9ee35f9f..d01573a5e32ae6f0e9a3f06193991f7b0dfad7e1 100644
+--- a/fxjs/gc/container_trace_unittest.cpp
++++ b/fxjs/gc/container_trace_unittest.cpp
+@@ -12,7 +12,7 @@
+ #include <vector>
+ 
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/member.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/gc/gced_tree_node.h b/fxjs/gc/gced_tree_node.h
+index 1a397373595b89a6b29515d8a0781d5701f7631a..3ee15142a046ba2997530421c498b02601952404 100644
+--- a/fxjs/gc/gced_tree_node.h
++++ b/fxjs/gc/gced_tree_node.h
+@@ -6,9 +6,9 @@
+ #define FXJS_GC_GCED_TREE_NODE_H_
+ 
+ #include "core/fxcrt/tree_node.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ 
+ namespace fxjs {
+ 
+diff --git a/fxjs/gc/gced_tree_node_mixin.h b/fxjs/gc/gced_tree_node_mixin.h
+index 3f7b5bbf39ed9220f48aad8111f2ff1247b492f7..df4cca3e745b752ac96e4e5da317f99f7f8b5f38 100644
+--- a/fxjs/gc/gced_tree_node_mixin.h
++++ b/fxjs/gc/gced_tree_node_mixin.h
+@@ -6,9 +6,9 @@
+ #define FXJS_GC_GCED_TREE_NODE_MIXIN_H_
+ 
+ #include "core/fxcrt/tree_node.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ 
+ namespace fxjs {
+ 
+diff --git a/fxjs/gc/gced_tree_node_mixin_unittest.cpp b/fxjs/gc/gced_tree_node_mixin_unittest.cpp
+index 2cd098ed6fa47932ceadd201a14080dab95c6aeb..a72d40145904ea5410998b385f7a642825f5a6b0 100644
+--- a/fxjs/gc/gced_tree_node_mixin_unittest.cpp
++++ b/fxjs/gc/gced_tree_node_mixin_unittest.cpp
+@@ -11,8 +11,8 @@
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "testing/v8_test_environment.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/allocation.h"
++#include "cppgc/persistent.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/gc/gced_tree_node_unittest.cpp b/fxjs/gc/gced_tree_node_unittest.cpp
+index a456a313f4b9c9865b3293399ddbd2d5fb702965..5d6113523df25aa88e1d07258e3c97d8482525bf 100644
+--- a/fxjs/gc/gced_tree_node_unittest.cpp
++++ b/fxjs/gc/gced_tree_node_unittest.cpp
+@@ -11,8 +11,8 @@
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "testing/v8_test_environment.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/allocation.h"
++#include "cppgc/persistent.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/gc/heap.cpp b/fxjs/gc/heap.cpp
+index 119e9cdf04c69289ed7caed9433f5d5a2a867fc9..6f2219d4a574ea7ca8c475a5149bfc2a6505394a 100644
+--- a/fxjs/gc/heap.cpp
++++ b/fxjs/gc/heap.cpp
+@@ -11,10 +11,10 @@
+ #include "core/fxcrt/check.h"
+ #include "core/fxcrt/check_op.h"
+ #include "core/fxcrt/fx_system.h"
+-#include "v8/include/cppgc/heap.h"
+-#include "v8/include/v8-cppgc.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-platform.h"
++#include "cppgc/heap.h"
++#include "v8-cppgc.h"
++#include "v8-isolate.h"
++#include "v8-platform.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/gc/heap.h b/fxjs/gc/heap.h
+index 70653cae00adf7bcfbb15c8be72c1898088e0405..8b8cd4d8f04feb2a8dfc74ec9b55c5b1b3ce5334 100644
+--- a/fxjs/gc/heap.h
++++ b/fxjs/gc/heap.h
+@@ -9,7 +9,7 @@
+ #include <variant>
+ 
+ #include "core/fxcrt/unowned_ptr_exclusion.h"
+-#include "v8/include/cppgc/allocation.h"
++#include "cppgc/allocation.h"
+ 
+ namespace cppgc {
+ class Heap;
+diff --git a/fxjs/gc/heap_unittest.cpp b/fxjs/gc/heap_unittest.cpp
+index 737b75877f279ea76f64c763ab4cbbf4dc1684ce..c09a5c62692ef6a8416810f146c272db8cdff38e 100644
+--- a/fxjs/gc/heap_unittest.cpp
++++ b/fxjs/gc/heap_unittest.cpp
+@@ -11,8 +11,8 @@
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "testing/v8_test_environment.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/allocation.h"
++#include "cppgc/persistent.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/gc/move_unittest.cpp b/fxjs/gc/move_unittest.cpp
+index 3d5a8095903b409b8b1d9c86bc7cc54a3a27dfef..b3c2f179de353f4ab22bbccf0b9fe09531190599 100644
+--- a/fxjs/gc/move_unittest.cpp
++++ b/fxjs/gc/move_unittest.cpp
+@@ -7,8 +7,8 @@
+ #include "fxjs/gc/heap.h"
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/member.h"
++#include "cppgc/persistent.h"
+ 
+ namespace {
+ 
+diff --git a/fxjs/js_define.cpp b/fxjs/js_define.cpp
+index 9fa717d393a35d45df93e4ebfb3260fe2c41ad1e..bb92701f87f73fc76268e851b6a1af47c4d22683 100644
+--- a/fxjs/js_define.cpp
++++ b/fxjs/js_define.cpp
+@@ -19,9 +19,9 @@
+ #include "fxjs/cjs_object.h"
+ #include "fxjs/fx_date_helpers.h"
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
+ 
+ void JSDestructor(v8::Local<v8::Object> obj) {
+   CFXJS_Engine::SetBinding(obj, nullptr);
+diff --git a/fxjs/js_define.h b/fxjs/js_define.h
+index dcb33f3808314f857f75681a3f94d3d71908837c..3737781e1fc0c9c3c3dbd1a4fa3c700ecaf2f1e0 100644
+--- a/fxjs/js_define.h
++++ b/fxjs/js_define.h
+@@ -15,7 +15,7 @@
+ #include "fxjs/cjs_result.h"
+ #include "fxjs/cjs_runtime.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-local-handle.h"
+ 
+ class CJS_Object;
+ 
+diff --git a/fxjs/xfa/cfxjse_class.cpp b/fxjs/xfa/cfxjse_class.cpp
+index d8102edf4dcdb64624f18f42c947b5ed32875ba1..f47f2ea2ffa1ab7b57e07c4f3b9394aa79fab520 100644
+--- a/fxjs/xfa/cfxjse_class.cpp
++++ b/fxjs/xfa/cfxjse_class.cpp
+@@ -17,15 +17,15 @@
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_context.h"
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
++#include "v8-container.h"
++#include "v8-external.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-isolate.h"
++#include "v8-object.h"
++#include "v8-persistent-handle.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
+ 
+ using pdfium::fxjse::kClassTag;
+ using pdfium::fxjse::kFuncTag;
+diff --git a/fxjs/xfa/cfxjse_class.h b/fxjs/xfa/cfxjse_class.h
+index 58271303fede592ed925766c0a57959e15ef0513..a00d3f27a7a839108dbaccf44458e3c80e726b6f 100644
+--- a/fxjs/xfa/cfxjse_class.h
++++ b/fxjs/xfa/cfxjse_class.h
+@@ -9,8 +9,8 @@
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "fxjs/xfa/fxjse.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ class CFXJSE_Context;
+ struct FXJSE_CLASS_DESCRIPTOR;
+diff --git a/fxjs/xfa/cfxjse_context.cpp b/fxjs/xfa/cfxjse_context.cpp
+index bdb512ffa2fcb57b58f2a62a206a6085eb5d74ad..a2ab03425bebdb68107762652cf55099a077abc8 100644
+--- a/fxjs/xfa/cfxjse_context.cpp
++++ b/fxjs/xfa/cfxjse_context.cpp
+@@ -18,10 +18,10 @@
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+ #include "fxjs/xfa/cfxjse_runtimedata.h"
+ #include "fxjs/xfa/cjx_object.h"
+-#include "v8/include/v8-exception.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-message.h"
+-#include "v8/include/v8-script.h"
++#include "v8-exception.h"
++#include "v8-function.h"
++#include "v8-message.h"
++#include "v8-script.h"
+ #include "xfa/fxfa/parser/cxfa_thisproxy.h"
+ 
+ namespace {
+diff --git a/fxjs/xfa/cfxjse_context.h b/fxjs/xfa/cfxjse_context.h
+index fb736624b099ee1aa5c5fb2fe325e16ec142b15f..62854c0ad335b3ee019ce39d83f33b3837425670 100644
+--- a/fxjs/xfa/cfxjse_context.h
++++ b/fxjs/xfa/cfxjse_context.h
+@@ -12,9 +12,9 @@
+ 
+ #include "core/fxcrt/bytestring.h"
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "cppgc/persistent.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ class CFXJSE_Class;
+ class CFXJSE_HostObject;
+diff --git a/fxjs/xfa/cfxjse_engine.cpp b/fxjs/xfa/cfxjse_engine.cpp
+index 15f4bc94b9a52825ce3d9b07fc510c62a390ad5c..23e160856b0283fbb4753c71e3b3d3ecebc0c8b5 100644
+--- a/fxjs/xfa/cfxjse_engine.cpp
++++ b/fxjs/xfa/cfxjse_engine.cpp
+@@ -23,11 +23,11 @@
+ #include "fxjs/xfa/cfxjse_nodehelper.h"
+ #include "fxjs/xfa/cfxjse_resolveprocessor.h"
+ #include "fxjs/xfa/cjx_object.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-function.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-function-callback.h"
++#include "v8-function.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-persistent-handle.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+diff --git a/fxjs/xfa/cfxjse_engine.h b/fxjs/xfa/cfxjse_engine.h
+index 683b849d86d831c7182cfb86eee1b1e7142aa169..d0436cf99b8c40ba13d2a074d84327dec262b4e5 100644
+--- a/fxjs/xfa/cfxjse_engine.h
++++ b/fxjs/xfa/cfxjse_engine.h
+@@ -18,9 +18,9 @@
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/gc/containers.h"
+ #include "fxjs/xfa/cfxjse_context.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "cppgc/persistent.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_script.h"
+diff --git a/fxjs/xfa/cfxjse_formcalc_context.cpp b/fxjs/xfa/cfxjse_formcalc_context.cpp
+index 7b1f7912ac3b967fed60dc86d29f8d825d52b976..b321bf1144f96bb63c639088b3c0af75c1d260fa 100644
+--- a/fxjs/xfa/cfxjse_formcalc_context.cpp
++++ b/fxjs/xfa/cfxjse_formcalc_context.cpp
+@@ -38,11 +38,11 @@
+ #include "fxjs/xfa/cfxjse_engine.h"
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+ #include "fxjs/xfa/cjx_object.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-function-callback.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-container.h"
++#include "v8-function-callback.h"
++#include "v8-local-handle.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fgas/crt/cfgas_decimal.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmparser.h"
+diff --git a/fxjs/xfa/cfxjse_formcalc_context.h b/fxjs/xfa/cfxjse_formcalc_context.h
+index 9d82d137f1ce7c9ab948f04792a4f60b2c49adfd..47f22b663cebf818128095fbd392a0fe18dcd632 100644
+--- a/fxjs/xfa/cfxjse_formcalc_context.h
++++ b/fxjs/xfa/cfxjse_formcalc_context.h
+@@ -16,9 +16,9 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widetext_buffer.h"
+ #include "fxjs/xfa/fxjse.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "cppgc/persistent.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ class CFXJSE_Context;
+ class CXFA_Document;
+diff --git a/fxjs/xfa/cfxjse_isolatetracker.h b/fxjs/xfa/cfxjse_isolatetracker.h
+index 89db8d7044c27524198224c826997aa580b7ca5f..01ae6a36c7344a78d484b1e2aaaabf1c71c086a2 100644
+--- a/fxjs/xfa/cfxjse_isolatetracker.h
++++ b/fxjs/xfa/cfxjse_isolatetracker.h
+@@ -8,8 +8,8 @@
+ #define FXJS_XFA_CFXJSE_ISOLATETRACKER_H_
+ 
+ #include "core/fxcrt/fx_memory.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
+ 
+ class CFXJSE_Context;
+ 
+diff --git a/fxjs/xfa/cfxjse_nodehelper.h b/fxjs/xfa/cfxjse_nodehelper.h
+index 616c382ca73d273be76a0f6ede04dfb16fd7d616..eb500cd9d233c74bf28f58ea074bf598c3db978d 100644
+--- a/fxjs/xfa/cfxjse_nodehelper.h
++++ b/fxjs/xfa/cfxjse_nodehelper.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ class CXFA_Node;
+diff --git a/fxjs/xfa/cfxjse_resolveprocessor.h b/fxjs/xfa/cfxjse_resolveprocessor.h
+index 0b3322133f76271f3aef5a28aaad87acb79afce8..23632b9996fb8bce34a9a776b3e2542734c65c34 100644
+--- a/fxjs/xfa/cfxjse_resolveprocessor.h
++++ b/fxjs/xfa/cfxjse_resolveprocessor.h
+@@ -12,7 +12,7 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ #include "xfa/fxfa/parser/xfa_basic_data.h"
+ 
+diff --git a/fxjs/xfa/cfxjse_runtimedata.cpp b/fxjs/xfa/cfxjse_runtimedata.cpp
+index 8b9ca82e049f79b7e4ef668970f236544b64f288..859851f5f0e5f983b4aef03cf6da10c5d3a5e679 100644
+--- a/fxjs/xfa/cfxjse_runtimedata.cpp
++++ b/fxjs/xfa/cfxjse_runtimedata.cpp
+@@ -11,12 +11,12 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+ #include "fxjs/xfa/cfxjse_runtimedata.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-external.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-template.h"
++#include "v8-context.h"
++#include "v8-external.h"
++#include "v8-isolate.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
++#include "v8-template.h"
+ 
+ CFXJSE_RuntimeData::CFXJSE_RuntimeData() = default;
+ 
+diff --git a/fxjs/xfa/cfxjse_runtimedata.h b/fxjs/xfa/cfxjse_runtimedata.h
+index 9f95931951042c276d847c6d837404ed007de667..96196f176d985f57f777dd6056d68ab36d64af0e 100644
+--- a/fxjs/xfa/cfxjse_runtimedata.h
++++ b/fxjs/xfa/cfxjse_runtimedata.h
+@@ -10,8 +10,8 @@
+ #include <memory>
+ 
+ #include "fxjs/cfxjs_engine.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-persistent-handle.h"
++#include "v8-forward.h"
++#include "v8-persistent-handle.h"
+ 
+ class CFXJSE_RuntimeData final : public CFXJS_PerIsolateData::ExtensionIface {
+  public:
+diff --git a/fxjs/xfa/cjx_boolean.cpp b/fxjs/xfa/cjx_boolean.cpp
+index a3e17da589ad4eac7f2158cc7e50fcb49d1cba7d..5ac140e9db1521e0493249e8517023bdccfd8734 100644
+--- a/fxjs/xfa/cjx_boolean.cpp
++++ b/fxjs/xfa/cjx_boolean.cpp
+@@ -8,7 +8,7 @@
+ 
+ #include "core/fxcrt/fx_string.h"
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_boolean.h"
+ 
+ CJX_Boolean::CJX_Boolean(CXFA_Boolean* node) : CJX_Object(node) {}
+diff --git a/fxjs/xfa/cjx_container.cpp b/fxjs/xfa/cjx_container.cpp
+index 34183ef555344e7a0c6dea8af0e1135a24f0dfbd..79cb4bd542cde2f2b589d270ff72bf1a6171f2f2 100644
+--- a/fxjs/xfa/cjx_container.cpp
++++ b/fxjs/xfa/cjx_container.cpp
+@@ -9,8 +9,8 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/xfa/cfxjse_class.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-object.h"
++#include "cppgc/allocation.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/parser/cxfa_arraynodelist.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_field.h"
+diff --git a/fxjs/xfa/cjx_desc.cpp b/fxjs/xfa/cjx_desc.cpp
+index c8ead4dbbe07bade155d9dfb196c8e86efe69ed3..ff9a17bd16bbadb8ea7776f228eb842cefe6e129 100644
+--- a/fxjs/xfa/cjx_desc.cpp
++++ b/fxjs/xfa/cjx_desc.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_desc.h"
+ 
+ const CJX_MethodSpec CJX_Desc::MethodSpecs[] = {{"metadata", metadata_static}};
+diff --git a/fxjs/xfa/cjx_draw.cpp b/fxjs/xfa/cjx_draw.cpp
+index 9015decb1f97ddca436e408ccecf02e3d52a6ba8..68fcbeb4e91acbe13c46a250f0ae0f6fd236b0fd 100644
+--- a/fxjs/xfa/cjx_draw.cpp
++++ b/fxjs/xfa/cjx_draw.cpp
+@@ -8,8 +8,8 @@
+ 
+ #include "core/fxcrt/check.h"
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-primitive.h"
+-#include "v8/include/v8-value.h"
++#include "v8-primitive.h"
++#include "v8-value.h"
+ #include "xfa/fxfa/parser/cxfa_draw.h"
+ 
+ CJX_Draw::CJX_Draw(CXFA_Draw* node) : CJX_Container(node) {}
+diff --git a/fxjs/xfa/cjx_eventpseudomodel.cpp b/fxjs/xfa/cjx_eventpseudomodel.cpp
+index 2fb881fe474421859d668af98f6f9f993f25ad98..4ca101c8b9c7f1189a4954acc407448b6f1bbc5f 100644
+--- a/fxjs/xfa/cjx_eventpseudomodel.cpp
++++ b/fxjs/xfa/cjx_eventpseudomodel.cpp
+@@ -13,7 +13,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/parser/cscript_eventpseudomodel.h"
+diff --git a/fxjs/xfa/cjx_exclgroup.cpp b/fxjs/xfa/cjx_exclgroup.cpp
+index 4aa5476b506d6e25902d659ea8779df2a434b386..cd066a91b52207ea4edbb3294b10ca15b41e24a8 100644
+--- a/fxjs/xfa/cjx_exclgroup.cpp
++++ b/fxjs/xfa/cjx_exclgroup.cpp
+@@ -10,8 +10,8 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/fxfa.h"
+diff --git a/fxjs/xfa/cjx_field.cpp b/fxjs/xfa/cjx_field.cpp
+index 02b58edbf1f9e3e57d609e95ef32666f43850d12..0bfc1ef141098edb19134091d04ed2d10839fca6 100644
+--- a/fxjs/xfa/cjx_field.cpp
++++ b/fxjs/xfa/cjx_field.cpp
+@@ -11,7 +11,7 @@
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fgas/crt/cfgas_decimal.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+diff --git a/fxjs/xfa/cjx_form.cpp b/fxjs/xfa/cjx_form.cpp
+index ac69a28b8737c1ab61a3cc04da8b398d15f740bb..249cfdec0f9ee843d3edf3cd2e5fe2bf2b795e54 100644
+--- a/fxjs/xfa/cjx_form.cpp
++++ b/fxjs/xfa/cjx_form.cpp
+@@ -10,9 +10,9 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "cppgc/allocation.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/parser/cxfa_arraynodelist.h"
+diff --git a/fxjs/xfa/cjx_hostpseudomodel.cpp b/fxjs/xfa/cjx_hostpseudomodel.cpp
+index 7bb36a761f70ea0fe67446fa9d9b693c41137910..bc1c8ea500b1535c725dcffff2ca75cf79bc6782 100644
+--- a/fxjs/xfa/cjx_hostpseudomodel.cpp
++++ b/fxjs/xfa/cjx_hostpseudomodel.cpp
+@@ -11,7 +11,7 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/parser/cscript_hostpseudomodel.h"
+diff --git a/fxjs/xfa/cjx_instancemanager.cpp b/fxjs/xfa/cjx_instancemanager.cpp
+index 87eb97251c657e66ec3ec30fe51c6b3bd197eda1..29482d2474ba358ad6cb839c4043d8eb1453b6e4 100644
+--- a/fxjs/xfa/cjx_instancemanager.cpp
++++ b/fxjs/xfa/cjx_instancemanager.cpp
+@@ -13,8 +13,8 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+diff --git a/fxjs/xfa/cjx_instancemanager.h b/fxjs/xfa/cjx_instancemanager.h
+index 96210e8b2090aeaaf71a90f5d1dfa05b019d5bff..5082debb44cc72593eca3e9798eec4782bd4a75c 100644
+--- a/fxjs/xfa/cjx_instancemanager.h
++++ b/fxjs/xfa/cjx_instancemanager.h
+@@ -9,7 +9,7 @@
+ 
+ #include "fxjs/xfa/cjx_node.h"
+ #include "fxjs/xfa/jse_define.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ class CXFA_InstanceManager;
+ 
+diff --git a/fxjs/xfa/cjx_layoutpseudomodel.cpp b/fxjs/xfa/cjx_layoutpseudomodel.cpp
+index e0633afb81961926360d090f3c69b62fb539b02b..ca951d5ab85412cda4d7cd24a07c5a6790dc3dbf 100644
+--- a/fxjs/xfa/cjx_layoutpseudomodel.cpp
++++ b/fxjs/xfa/cjx_layoutpseudomodel.cpp
+@@ -15,8 +15,8 @@
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_class.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-object.h"
++#include "cppgc/allocation.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/layout/cxfa_contentlayoutitem.h"
+ #include "xfa/fxfa/layout/cxfa_layoutitem.h"
+diff --git a/fxjs/xfa/cjx_list.cpp b/fxjs/xfa/cjx_list.cpp
+index 018226bcd11f98390bb7b39881367af0ae325f2d..39d6fdd3007b9396785f08ea6b857e4321fa7753 100644
+--- a/fxjs/xfa/cjx_list.cpp
++++ b/fxjs/xfa/cjx_list.cpp
+@@ -12,8 +12,8 @@
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_class.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_list.h"
+ #include "xfa/fxfa/parser/cxfa_node.h"
+diff --git a/fxjs/xfa/cjx_manifest.cpp b/fxjs/xfa/cjx_manifest.cpp
+index 0cceaae19fa67cc1679b11cb2c1cf710ce6bf234..990d954a27b9edff6b8d7aec110c8a643d8e656a 100644
+--- a/fxjs/xfa/cjx_manifest.cpp
++++ b/fxjs/xfa/cjx_manifest.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_manifest.h"
+ 
+ const CJX_MethodSpec CJX_Manifest::MethodSpecs[] = {
+diff --git a/fxjs/xfa/cjx_model.cpp b/fxjs/xfa/cjx_model.cpp
+index f7f22ca5688fea53a16367b4314ee697c5043b23..6e9e31c03be210e90b5a2de8d311221d340dd986 100644
+--- a/fxjs/xfa/cjx_model.cpp
++++ b/fxjs/xfa/cjx_model.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/parser/cxfa_delta.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/xfa_basic_data.h"
+diff --git a/fxjs/xfa/cjx_node.cpp b/fxjs/xfa/cjx_node.cpp
+index 5f05684c70ace95f9a49883ed9cf325a5bd3601a..b24a6f8497c9081cdce39603cba2072f74c67555 100644
+--- a/fxjs/xfa/cjx_node.cpp
++++ b/fxjs/xfa/cjx_node.cpp
+@@ -21,7 +21,7 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+diff --git a/fxjs/xfa/cjx_object.cpp b/fxjs/xfa/cjx_object.cpp
+index f4d813d3f9c243ff0ce86fa4c81149c3b83be1ab..f8179e8bd3cedbeaafbb880828d64b4221377f5d 100644
+--- a/fxjs/xfa/cjx_object.cpp
++++ b/fxjs/xfa/cjx_object.cpp
+@@ -27,9 +27,9 @@
+ #include "fxjs/xfa/cjx_draw.h"
+ #include "fxjs/xfa/cjx_field.h"
+ #include "fxjs/xfa/cjx_instancemanager.h"
+-#include "v8/include/v8-forward.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-forward.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fgas/crt/cfgas_decimal.h"
+ #include "xfa/fgas/graphics/cfgas_gecolor.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+diff --git a/fxjs/xfa/cjx_object.h b/fxjs/xfa/cjx_object.h
+index d3f57e62c731b435d2012a99d6b7d6b5400edd3c..5af57cb210ae20080d4ecc009d3b27bf0bd0b997 100644
+--- a/fxjs/xfa/cjx_object.h
++++ b/fxjs/xfa/cjx_object.h
+@@ -17,9 +17,9 @@
+ #include "fxjs/gc/heap.h"
+ #include "fxjs/xfa/fxjse.h"
+ #include "fxjs/xfa/jse_define.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/v8-forward.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "v8-forward.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ class CFXJSE_Engine;
+diff --git a/fxjs/xfa/cjx_occur.cpp b/fxjs/xfa/cjx_occur.cpp
+index e42f8448ccaf9ebb6598eff069812f01b3637edf..e7362731f2deebe6ec6cc1c69c5bb2ba167f989b 100644
+--- a/fxjs/xfa/cjx_occur.cpp
++++ b/fxjs/xfa/cjx_occur.cpp
+@@ -7,7 +7,7 @@
+ #include "fxjs/xfa/cjx_occur.h"
+ 
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_occur.h"
+ 
+ CJX_Occur::CJX_Occur(CXFA_Occur* node) : CJX_Node(node) {}
+diff --git a/fxjs/xfa/cjx_packet.cpp b/fxjs/xfa/cjx_packet.cpp
+index 1aea31f17b9c523099926300b935c7897926e6f5..d0d890e30ff2d165f958938143c027c797646697 100644
+--- a/fxjs/xfa/cjx_packet.cpp
++++ b/fxjs/xfa/cjx_packet.cpp
+@@ -15,7 +15,7 @@
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/parser/cxfa_packet.h"
+diff --git a/fxjs/xfa/cjx_script.cpp b/fxjs/xfa/cjx_script.cpp
+index 2c02b2bf6a72b0573c0c76a726ef7bdf29b92623..3abab31b4d439ba88bfbc8e1d6c21409eea9afc8 100644
+--- a/fxjs/xfa/cjx_script.cpp
++++ b/fxjs/xfa/cjx_script.cpp
+@@ -7,7 +7,7 @@
+ #include "fxjs/xfa/cjx_script.h"
+ 
+ #include "fxjs/fxv8.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_script.h"
+ 
+ CJX_Script::CJX_Script(CXFA_Script* node) : CJX_Node(node) {}
+diff --git a/fxjs/xfa/cjx_signaturepseudomodel.cpp b/fxjs/xfa/cjx_signaturepseudomodel.cpp
+index dac10f5dd9f8ff81eaf5fdd3cbd2075a379fea23..5a53199ba8156ff2899686dc86320df5c5d575ac 100644
+--- a/fxjs/xfa/cjx_signaturepseudomodel.cpp
++++ b/fxjs/xfa/cjx_signaturepseudomodel.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cscript_signaturepseudomodel.h"
+ 
+ const CJX_MethodSpec CJX_SignaturePseudoModel::MethodSpecs[] = {
+diff --git a/fxjs/xfa/cjx_subform.cpp b/fxjs/xfa/cjx_subform.cpp
+index 0314fcef8e380ad898cb4fd4dd7d2e32a8338ba9..d4f3642405fdb871454807643eab36655c10441d 100644
+--- a/fxjs/xfa/cjx_subform.cpp
++++ b/fxjs/xfa/cjx_subform.cpp
+@@ -11,7 +11,7 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffnotify.h"
+ #include "xfa/fxfa/fxfa.h"
+diff --git a/fxjs/xfa/cjx_template.cpp b/fxjs/xfa/cjx_template.cpp
+index 358cb3d1264b116642e86aa8558a96c86379a141..16922f4e133325f98d88649491bf22a2572f69e0 100644
+--- a/fxjs/xfa/cjx_template.cpp
++++ b/fxjs/xfa/cjx_template.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_template.h"
+ 
+diff --git a/fxjs/xfa/cjx_tree.cpp b/fxjs/xfa/cjx_tree.cpp
+index 6d14cca33935a3f1e18eaa91e7d405a3d4708e35..6287f84d26d3f8dc09635076298b8ef8f96434c4 100644
+--- a/fxjs/xfa/cjx_tree.cpp
++++ b/fxjs/xfa/cjx_tree.cpp
+@@ -12,9 +12,9 @@
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_class.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-primitive.h"
++#include "cppgc/allocation.h"
++#include "v8-object.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_arraynodelist.h"
+ #include "xfa/fxfa/parser/cxfa_attachnodelist.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+diff --git a/fxjs/xfa/cjx_treelist.cpp b/fxjs/xfa/cjx_treelist.cpp
+index bee46b09c6f208b053f985a4e68aebc4bec93990..92a5b3955b41c35eee88401bb49cfbe60e2a63bf 100644
+--- a/fxjs/xfa/cjx_treelist.cpp
++++ b/fxjs/xfa/cjx_treelist.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/js_resources.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_node.h"
+ #include "xfa/fxfa/parser/cxfa_treelist.h"
+diff --git a/fxjs/xfa/cjx_wsdlconnection.cpp b/fxjs/xfa/cjx_wsdlconnection.cpp
+index 30c56997f5187d29089714359eb154eea4581ed6..d8f1b53d27111113dfde29c4c09323870af02e57 100644
+--- a/fxjs/xfa/cjx_wsdlconnection.cpp
++++ b/fxjs/xfa/cjx_wsdlconnection.cpp
+@@ -9,7 +9,7 @@
+ #include "core/fxcrt/span.h"
+ #include "fxjs/cfx_isolate_wrapper.h"
+ #include "fxjs/js_resources.h"
+-#include "v8/include/v8-primitive.h"
++#include "v8-primitive.h"
+ #include "xfa/fxfa/parser/cxfa_wsdlconnection.h"
+ 
+ const CJX_MethodSpec CJX_WsdlConnection::MethodSpecs[] = {
+diff --git a/fxjs/xfa/cjx_xfa.cpp b/fxjs/xfa/cjx_xfa.cpp
+index bd06deb10a962ff9dea2ea0678630e4aa5f1e654..52b7014253ad7fbb404f85591583a8cefaedec51 100644
+--- a/fxjs/xfa/cjx_xfa.cpp
++++ b/fxjs/xfa/cjx_xfa.cpp
+@@ -8,7 +8,7 @@
+ 
+ #include "fxjs/fxv8.h"
+ #include "fxjs/xfa/cfxjse_engine.h"
+-#include "v8/include/v8-object.h"
++#include "v8-object.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ #include "xfa/fxfa/parser/cxfa_xfa.h"
+ 
+diff --git a/fxjs/xfa/fxjse.cpp b/fxjs/xfa/fxjse.cpp
+index 72d3ce4f4cf7a51cf851413d37634ff9ad5cdbc4..fded2060ed7fbf08e257dad235d80d2e36a0e673 100644
+--- a/fxjs/xfa/fxjse.cpp
++++ b/fxjs/xfa/fxjse.cpp
+@@ -9,9 +9,9 @@
+ #include "fxjs/fxv8.h"
+ #include "fxjs/xfa/cfxjse_context.h"
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-object.h"
+-#include "v8/include/v8-template.h"
++#include "v8-isolate.h"
++#include "v8-object.h"
++#include "v8-template.h"
+ 
+ namespace pdfium::fxjse {
+ 
+diff --git a/fxjs/xfa/fxjse.h b/fxjs/xfa/fxjse.h
+index 08ddc3e4f17ea730842379d95a2724ba9bc0c44a..6d63b6bafe4e3fd9b51bd82bf1eaab8f360d6d17 100644
+--- a/fxjs/xfa/fxjse.h
++++ b/fxjs/xfa/fxjse.h
+@@ -11,7 +11,7 @@
+ 
+ #include "core/fxcrt/fx_string.h"
+ #include "core/fxcrt/span.h"
+-#include "v8/include/v8-forward.h"
++#include "v8-forward.h"
+ 
+ namespace pdfium {
+ namespace fxjse {
+diff --git a/pdfium.gni b/pdfium.gni
+index 41b3672b181121efa40f077f1af6ce282a7419a2..2166d7ac26ec9551bfc5859319154ccbbb9d913c 100644
+--- a/pdfium.gni
++++ b/pdfium.gni
+@@ -55,7 +55,7 @@ declare_args() {
+   # If enabled, coexists in build with FreeType library and the default font
+   # library is selectable at runtime.
+   # Note that Fontations requires Skia and Rust support.
+-  pdf_enable_fontations = pdf_enable_fontations_override
++  pdf_enable_fontations = pdf_enable_fontations_override && enable_rust_cxx
+ 
+   # Build PDFium with Rust-based BMP decoder. If enabled, it ensures that PDFium
+   # doesn't depend on its native C++ BMP decoder. Note that
+@@ -87,13 +87,13 @@ declare_args() {
+   use_system_libopenjpeg2 = false
+ 
+   # Don't build against bundled libpng.
+-  use_system_libpng = false
++  pdfium_use_system_libpng = false
+ 
+   # Don't build against bundled libtiff.
+-  use_system_libtiff = false
++  pdfium_use_system_libtiff = false
+ 
+   # Don't build against bundled zlib.
+-  use_system_zlib = false
++  pdfium_use_system_zlib = false
+ }
+ 
+ assert(!pdf_is_complete_lib || !is_component_build,
+diff --git a/samples/simple_with_v8.cc b/samples/simple_with_v8.cc
+index 028669f39331b057240309b2b10c8059368eaad1..a70d1a01366ffb69736a9a700c7c2286919462c1 100644
+--- a/samples/simple_with_v8.cc
++++ b/samples/simple_with_v8.cc
+@@ -11,10 +11,10 @@
+ #include "public/fpdf_edit.h"
+ #include "public/fpdf_formfill.h"
+ #include "public/fpdfview.h"
+-#include "v8/include/libplatform/libplatform.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-initialization.h"
+-#include "v8/include/v8-isolate.h"
++#include "libplatform/libplatform.h"
++#include "v8-array-buffer.h"
++#include "v8-initialization.h"
++#include "v8-isolate.h"
+ 
+ int main(int argc, const char* argv[]) {
+   // V8 must be initialized before the PDFium library if using V8.
+diff --git a/skia/BUILD.gn b/skia/BUILD.gn
+index d174c8f363173bac85ea4781d8d7d8e367577ba5..69df0710a3850f32a1023a7a8df9e6fdb5cbae84 100644
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -279,11 +279,13 @@ config("skia_library_config") {
+       # starts up, depending on the actual device memory).
+       "SK_DEFAULT_FONT_CACHE_LIMIT=1048576",  # 1024 * 1024
+     ]
++  } else if (is_mingw) {
++    defines += [ "SK_DEFAULT_FONT_CACHE_COUNT_LIMIT=256" ]
+   } else {
+     defines += [ "SK_DEFAULT_FONT_CACHE_LIMIT=20971520" ]  # 20 * 1024 * 1024
+   }
+ 
+-  if (is_win) {
++  if (is_msvc) {
+     defines += [
+       # On windows, GDI handles are a scarse system-wide resource so we have to
+       # keep the glyph cache, which holds up to 4 GDI handles per entry, to a
+@@ -355,7 +357,11 @@ component("skia") {
+   ]
+ 
+   if (is_win) {
+-    libs = [ "fontsub.lib" ]
++    if (is_mingw) {
++      libs = [ "fontsub" ]
++    } else {
++      libs = [ "fontsub.lib" ]
++    }
+   }
+ 
+   # Select Skia ports.
+@@ -554,7 +560,7 @@ skia_source_set("skia_core_and_effects") {
+ if (current_cpu == "x86" || current_cpu == "x64") {
+   skia_source_set("skia_opts_hsw") {
+     sources = skia_opts.hsw_sources
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-mavx2",
+         "-mbmi",
+@@ -563,7 +569,7 @@ if (current_cpu == "x86" || current_cpu == "x64") {
+         "-mfma",
+       ]
+     }
+-    if (is_win) {
++    if (is_msvc) {
+       cflags = [ "/arch:AVX2" ]
+     }
+     visibility = [ ":skia_opts" ]
+@@ -601,7 +607,7 @@ skia_source_set("skia_opts") {
+ if (current_cpu == "x64") {
+   skia_source_set("skcms_TransformHsw") {
+     sources = skcms_TransformHsw
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-w",
+         "-march=haswell",
+@@ -615,7 +621,7 @@ if (current_cpu == "x64") {
+ 
+   skia_source_set("skcms_TransformSkx") {
+     sources = skcms_TransformSkx
+-    if (!is_win) {
++    if (!is_msvc) {
+       cflags = [
+         "-w",
+         "-march=skylake-avx512",
+@@ -639,7 +645,7 @@ if (current_cpu == "x64") {
+ }
+ 
+ source_set("skcms_TransformBaseline_and_public") {
+-  if (!is_win || is_clang) {
++  if (!is_msvc || is_clang) {
+     cflags = [
+       "-w",
+       "-std=c11",
+diff --git a/testing/external_engine_embedder_test.cpp b/testing/external_engine_embedder_test.cpp
+index f587647d87a3ff095416b9f6e784d47044f7b883..e5703ed52d40b359bec3a1faa202ab2956a30049 100644
+--- a/testing/external_engine_embedder_test.cpp
++++ b/testing/external_engine_embedder_test.cpp
+@@ -8,9 +8,9 @@
+ 
+ #include "fxjs/cfxjs_engine.h"
+ #include "testing/v8_test_environment.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-context.h"
++#include "v8-isolate.h"
++#include "v8-local-handle.h"
+ 
+ ExternalEngineEmbedderTest::ExternalEngineEmbedderTest() = default;
+ 
+diff --git a/testing/external_engine_embedder_test.h b/testing/external_engine_embedder_test.h
+index d346048040fe845c13ad09648a9893dc4894d919..09a1be3782aa73b26c762d5b6648d8413de16d18 100644
+--- a/testing/external_engine_embedder_test.h
++++ b/testing/external_engine_embedder_test.h
+@@ -8,8 +8,8 @@
+ #include <memory>
+ 
+ #include "testing/js_embedder_test.h"
+-#include "v8/include/v8-context.h"
+-#include "v8/include/v8-local-handle.h"
++#include "v8-context.h"
++#include "v8-local-handle.h"
+ 
+ class CFXJS_Engine;
+ 
+diff --git a/testing/fxgc_unittest.cpp b/testing/fxgc_unittest.cpp
+index 31c6b3125ee5801c75ac70cc37bb6fe55a38fda5..196d3d66d28a6f66a6b0b169b8af3bef8c958a1d 100644
+--- a/testing/fxgc_unittest.cpp
++++ b/testing/fxgc_unittest.cpp
+@@ -7,7 +7,7 @@
+ #include "fxjs/gc/heap.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "testing/v8_test_environment.h"
+-#include "v8/include/libplatform/libplatform.h"
++#include "libplatform/libplatform.h"
+ 
+ FXGCUnitTest::FXGCUnitTest() = default;
+ 
+diff --git a/testing/fxv8_unittest.cpp b/testing/fxv8_unittest.cpp
+index fdd4c0843a6149c8501472cb920149ea0b71e43a..3d1ebc6f478406c94703fb614f01c6c1c508da1b 100644
+--- a/testing/fxv8_unittest.cpp
++++ b/testing/fxv8_unittest.cpp
+@@ -7,7 +7,7 @@
+ #include <memory>
+ 
+ #include "fxjs/cfx_v8_array_buffer_allocator.h"
+-#include "v8/include/v8-isolate.h"
++#include "v8-isolate.h"
+ 
+ void FXV8UnitTest::V8IsolateDeleter::operator()(v8::Isolate* ptr) const {
+   ptr->Dispose();
+diff --git a/testing/pdfium_test/pdfium_test.cc b/testing/pdfium_test/pdfium_test.cc
+index dd881e2fe76542d804aa16ef49c0ccfd01fc5567..48abb7aef0583ccc7733ff4fc5285e2f3779a83c 100644
+--- a/testing/pdfium_test/pdfium_test.cc
++++ b/testing/pdfium_test/pdfium_test.cc
+@@ -93,11 +93,11 @@
+ 
+ #ifdef PDF_ENABLE_V8
+ #include "testing/v8_initializer.h"
+-#include "v8/include/libplatform/libplatform.h"
+-#include "v8/include/v8-array-buffer.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-platform.h"
+-#include "v8/include/v8-snapshot.h"
++#include "libplatform/libplatform.h"
++#include "v8-array-buffer.h"
++#include "v8-isolate.h"
++#include "v8-platform.h"
++#include "v8-snapshot.h"
+ #endif  // PDF_ENABLE_V8
+ 
+ #ifdef PDF_ENABLE_XFA
+diff --git a/testing/v8_initializer.cpp b/testing/v8_initializer.cpp
+index 95d860276c2122fadca9465226d8a7e4a5ddeb0e..941f44a75e453336e2f62899a4ba897ef36439de 100644
+--- a/testing/v8_initializer.cpp
++++ b/testing/v8_initializer.cpp
+@@ -15,12 +15,12 @@
+ #include "public/fpdfview.h"
+ #include "testing/utils/file_util.h"
+ #include "testing/utils/path_service.h"
+-#include "v8/include/libplatform/libplatform.h"
+-#include "v8/include/v8-initialization.h"
+-#include "v8/include/v8-snapshot.h"
++#include "libplatform/libplatform.h"
++#include "v8-initialization.h"
++#include "v8-snapshot.h"
+ 
+ #ifdef PDF_ENABLE_XFA
+-#include "v8/include/cppgc/platform.h"
++#include "cppgc/platform.h"
+ #endif
+ 
+ namespace {
+diff --git a/testing/v8_test_environment.cpp b/testing/v8_test_environment.cpp
+index f971695b6a632a49b34f73cd2b9377c5eb4a1e07..3bd469b923bc79aef872a0be263d585e55f7af1b 100644
+--- a/testing/v8_test_environment.cpp
++++ b/testing/v8_test_environment.cpp
+@@ -10,10 +10,10 @@
+ #include "core/fxcrt/check.h"
+ #include "core/fxcrt/fx_system.h"
+ #include "testing/v8_initializer.h"
+-#include "v8/include/libplatform/libplatform.h"
+-#include "v8/include/v8-isolate.h"
+-#include "v8/include/v8-platform.h"
+-#include "v8/include/v8-snapshot.h"
++#include "libplatform/libplatform.h"
++#include "v8-isolate.h"
++#include "v8-platform.h"
++#include "v8-snapshot.h"
+ 
+ #ifdef V8_USE_EXTERNAL_STARTUP_DATA
+ #include <stdlib.h>
+diff --git a/testing/xfa_js_embedder_test.cpp b/testing/xfa_js_embedder_test.cpp
+index 9bbdfabe62e9af87fb7f74618eedbe3f5b065f7b..c113ccc590e386aa931c9c32365c805fc8c61c93 100644
+--- a/testing/xfa_js_embedder_test.cpp
++++ b/testing/xfa_js_embedder_test.cpp
+@@ -15,9 +15,9 @@
+ #include "fxjs/xfa/cfxjse_engine.h"
+ #include "fxjs/xfa/cfxjse_isolatetracker.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/v8-container.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-container.h"
++#include "v8-local-handle.h"
++#include "v8-value.h"
+ 
+ XFAJSEmbedderTest::XFAJSEmbedderTest() = default;
+ 
+diff --git a/testing/xfa_js_embedder_test.h b/testing/xfa_js_embedder_test.h
+index 2152a7a59d3e61cd0ebe8c76850d90c45b15f337..22e3d54d073d7eb089fd3261829df978e99d8c6f 100644
+--- a/testing/xfa_js_embedder_test.h
++++ b/testing/xfa_js_embedder_test.h
+@@ -9,9 +9,9 @@
+ 
+ #include "core/fxcrt/string_view_template.h"
+ #include "testing/js_embedder_test.h"
+-#include "v8/include/v8-local-handle.h"
+-#include "v8/include/v8-persistent-handle.h"
+-#include "v8/include/v8-value.h"
++#include "v8-local-handle.h"
++#include "v8-persistent-handle.h"
++#include "v8-value.h"
+ 
+ class CFXJSE_Engine;
+ class CXFA_Document;
+diff --git a/third_party/BUILD.gn b/third_party/BUILD.gn
+index 1a1b380fe571e7a5556a87f8326bfdd055daa8df..6791a780c47c101498eab524b85521cba1950ae8 100644
+--- a/third_party/BUILD.gn
++++ b/third_party/BUILD.gn
+@@ -363,7 +363,7 @@ config("system_zlib_config") {
+ }
+ 
+ group("zlib") {
+-  if (use_system_zlib) {
++  if (pdfium_use_system_zlib) {
+     public_configs = [ ":system_zlib_config" ]
+   } else {
+     public_deps = [ "//third_party/zlib" ]
+@@ -485,8 +485,8 @@ source_set("fx_libopenjpeg") {
+ 
+ if (!pdf_enable_rust_png) {
+   assert(
+-      use_system_libpng || checkout_libpng,
+-      "Cannot use bundled libpng without checkout_libpng. Enable pdf_enable_rust_png or use_system_libpng.")
++      pdfium_use_system_libpng || checkout_libpng,
++      "Cannot use bundled libpng without checkout_libpng. Enable pdf_enable_rust_png or pdfium_use_system_libpng.")
+ 
+   config("system_libpng_config") {
+     libs = [ "png" ]
+@@ -494,7 +494,7 @@ if (!pdf_enable_rust_png) {
+   }
+ 
+   group("png") {
+-    if (use_system_libpng) {
++    if (pdfium_use_system_libpng) {
+       public_configs = [ ":system_libpng_config" ]
+     } else {
+       public_deps = [ "//third_party/libpng" ]
+@@ -503,7 +503,7 @@ if (!pdf_enable_rust_png) {
+ }
+ 
+ if (pdf_enable_xfa) {
+-  if (use_system_libtiff) {
++  if (pdfium_use_system_libtiff) {
+     config("system_tiff_config") {
+       libs = [ "tiff" ]
+       defines = [ "USE_SYSTEM_LIBTIFF" ]
+@@ -524,6 +524,13 @@ if (pdf_enable_xfa) {
+       if (is_win) {
+         # Need to undefine the macro since it is redefined in tif_jpeg.c.
+         configs -= [ "//build/config/win:lean_and_mean" ]
++        if (is_mingw) {
++          cflags = [
++            "-Wno-integer-overflow",
++            "-Wno-overflow",
++            "-Wno-shift-count-overflow"
++          ]
++        }
+       }
+       public_configs = [ ":fx_tiff_config" ]
+       deps = [
+@@ -582,7 +589,7 @@ if (pdf_enable_xfa) {
+   }
+ 
+   group("tiff") {
+-    if (use_system_libtiff) {
++    if (pdfium_use_system_libtiff) {
+       public_configs = [ ":system_tiff_config" ]
+     } else {
+       public_deps = [ ":fx_tiff" ]
+diff --git a/xfa/fde/cfde_texteditengine.cpp b/xfa/fde/cfde_texteditengine.cpp
+index 4d115fc617e3a258f47a09a51b40ee95a07a51eb..e93758c571bfa2e6cee36590739ea433aa88cc15 100644
+--- a/xfa/fde/cfde_texteditengine.cpp
++++ b/xfa/fde/cfde_texteditengine.cpp
+@@ -881,7 +881,7 @@ WideString CFDE_TextEditEngine::Delete(size_t start_idx,
+   AdjustGap(start_idx + length, 0);
+ 
+   WideString ret(
+-      WideStringView(pdfium::span(content_).subspan(start_idx, length)));
++      WideStringView(pdfium::span<WideString::CharType>(content_).subspan(start_idx, length)));
+ 
+   if (add_operation == RecordOperation::kInsertRecord) {
+     AddOperationRecord(std::make_unique<DeleteOperation>(this, start_idx, ret));
+diff --git a/xfa/fgas/crt/cfgas_stringformatter_unittest.cpp b/xfa/fgas/crt/cfgas_stringformatter_unittest.cpp
+index 91d94914cfac13ea13a4255caec3c518cf8f5003..52af1de21d9eb336e47d4d767b7d93cdd2be5657 100644
+--- a/xfa/fgas/crt/cfgas_stringformatter_unittest.cpp
++++ b/xfa/fgas/crt/cfgas_stringformatter_unittest.cpp
+@@ -16,7 +16,7 @@
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "testing/scoped_set_tz.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/parser/cxfa_localemgr.h"
+ 
+ using ::testing::ElementsAre;
+diff --git a/xfa/fwl/cfwl_app.cpp b/xfa/fwl/cfwl_app.cpp
+index d542af9a4fa4278ea4798ccb03f6931fea51a849..b2c6bf48408adbe9f6dba72e66f4aea43384e048 100644
+--- a/xfa/fwl/cfwl_app.cpp
++++ b/xfa/fwl/cfwl_app.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include "xfa/fwl/cfwl_app.h"
+ 
+-#include "v8/include/cppgc/allocation.h"
++#include "cppgc/allocation.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+ #include "xfa/fwl/cfwl_widget.h"
+ #include "xfa/fwl/cfwl_widgetmgr.h"
+diff --git a/xfa/fwl/cfwl_app.h b/xfa/fwl/cfwl_app.h
+index e29a2bc2c56f8bc47eca0c318978b4ed74b71897..9d6fa744f2b26692c61b1684d9d1b8d72f527522 100644
+--- a/xfa/fwl/cfwl_app.h
++++ b/xfa/fwl/cfwl_app.h
+@@ -9,9 +9,9 @@
+ 
+ #include "core/fxcrt/cfx_timer.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_widgetmgr.h"
+ 
+ namespace pdfium {
+diff --git a/xfa/fwl/cfwl_combobox.cpp b/xfa/fwl/cfwl_combobox.cpp
+index 84c74032d08f620a22acd7c5f20cd0287a3e535c..c2b7f2f719420df07c55cbace8841304f2bc8fc7 100644
+--- a/xfa/fwl/cfwl_combobox.cpp
++++ b/xfa/fwl/cfwl_combobox.cpp
+@@ -6,7 +6,7 @@
+ 
+ #include "xfa/fwl/cfwl_combobox.h"
+ 
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fde/cfde_texteditengine.h"
+ #include "xfa/fde/cfde_textout.h"
+ #include "xfa/fwl/cfwl_app.h"
+diff --git a/xfa/fwl/cfwl_datetimepicker.h b/xfa/fwl/cfwl_datetimepicker.h
+index 6b918f5b648143d18e03dcfc02c86136c35de61b..3a2b60a97a20042c1656a4045c910650949355b6 100644
+--- a/xfa/fwl/cfwl_datetimepicker.h
++++ b/xfa/fwl/cfwl_datetimepicker.h
+@@ -9,7 +9,7 @@
+ 
+ #include <utility>
+ 
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/member.h"
+ #include "xfa/fwl/cfwl_datetimeedit.h"
+ #include "xfa/fwl/cfwl_event.h"
+ #include "xfa/fwl/cfwl_monthcalendar.h"
+diff --git a/xfa/fwl/cfwl_edit.cpp b/xfa/fwl/cfwl_edit.cpp
+index 8543c5acf5339392bea16bae638f5d84c21b6b26..d255270f715bf6e2f365db1ad9a1ef611865df6d 100644
+--- a/xfa/fwl/cfwl_edit.cpp
++++ b/xfa/fwl/cfwl_edit.cpp
+@@ -16,7 +16,7 @@
+ #include "core/fxcrt/numerics/safe_conversions.h"
+ #include "core/fxge/cfx_renderdevice.h"
+ #include "core/fxge/text_char_pos.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fde/cfde_textout.h"
+ #include "xfa/fgas/font/cfgas_gefont.h"
+ #include "xfa/fgas/graphics/cfgas_gegraphics.h"
+diff --git a/xfa/fwl/cfwl_event.h b/xfa/fwl/cfwl_event.h
+index c5a619db1be357a9874872ea12035ab6bda5c387..122333d44d4f69f3db915f1d2f00f97fc78d50c8 100644
+--- a/xfa/fwl/cfwl_event.h
++++ b/xfa/fwl/cfwl_event.h
+@@ -8,7 +8,7 @@
+ #define XFA_FWL_CFWL_EVENT_H_
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ 
+ namespace pdfium {
+ 
+diff --git a/xfa/fwl/cfwl_listbox.cpp b/xfa/fwl/cfwl_listbox.cpp
+index 4517e7fe06987f0de194702acf8afcc69ccf64b0..ff01af275b2b9e95a6e6073292252c00425dcedf 100644
+--- a/xfa/fwl/cfwl_listbox.cpp
++++ b/xfa/fwl/cfwl_listbox.cpp
+@@ -13,7 +13,7 @@
+ #include "core/fxcrt/containers/unique_ptr_adapters.h"
+ #include "core/fxcrt/numerics/safe_conversions.h"
+ #include "core/fxcrt/stl_util.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fde/cfde_textout.h"
+ #include "xfa/fgas/graphics/cfgas_gegraphics.h"
+ #include "xfa/fwl/cfwl_app.h"
+diff --git a/xfa/fwl/cfwl_message.h b/xfa/fwl/cfwl_message.h
+index bd0a9cc3d308af040b86b3eb92032bfb04b1ba76..721e8829791fc26b09aed04e3cd66083390a1e92 100644
+--- a/xfa/fwl/cfwl_message.h
++++ b/xfa/fwl/cfwl_message.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/mask.h"
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ 
+ namespace pdfium {
+ 
+diff --git a/xfa/fwl/cfwl_notedriver.h b/xfa/fwl/cfwl_notedriver.h
+index ad314f494249b2f30fdab75a2ba349c4d09320a4..fea31869755218d93ce3fa45a53d9b815922c904 100644
+--- a/xfa/fwl/cfwl_notedriver.h
++++ b/xfa/fwl/cfwl_notedriver.h
+@@ -12,9 +12,9 @@
+ #include <set>
+ 
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fgas/graphics/cfgas_gegraphics.h"
+ #include "xfa/fwl/cfwl_widget.h"
+ 
+diff --git a/xfa/fwl/cfwl_widget.cpp b/xfa/fwl/cfwl_widget.cpp
+index 28e79768b9ee0fbcdae6d754f4b30015cacf6bcc..4afa7c7e1281f02e3e369abbf5a268530f00b588 100644
+--- a/xfa/fwl/cfwl_widget.cpp
++++ b/xfa/fwl/cfwl_widget.cpp
+@@ -11,7 +11,7 @@
+ #include <vector>
+ 
+ #include "core/fxcrt/check.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fde/cfde_textout.h"
+ #include "xfa/fwl/cfwl_app.h"
+ #include "xfa/fwl/cfwl_combobox.h"
+diff --git a/xfa/fwl/cfwl_widget.h b/xfa/fwl/cfwl_widget.h
+index 93553ea35e822ac24332624aab546de7dde04cf2..6cfd11a434eb5af2af99e4b0fc786cd1ffdf49b7 100644
+--- a/xfa/fwl/cfwl_widget.h
++++ b/xfa/fwl/cfwl_widget.h
+@@ -15,10 +15,10 @@
+ #include "core/fxcrt/widestring.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/macros.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/macros.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fde/cfde_data.h"
+ #include "xfa/fwl/cfwl_themepart.h"
+ #include "xfa/fwl/cfwl_widgetmgr.h"
+diff --git a/xfa/fwl/cfwl_widgetmgr.h b/xfa/fwl/cfwl_widgetmgr.h
+index 6d9028c53f88de59c550ebff759ad0bf935849d8..ff8b10504973e42071fbf5015c57e776e6aab1cd 100644
+--- a/xfa/fwl/cfwl_widgetmgr.h
++++ b/xfa/fwl/cfwl_widgetmgr.h
+@@ -12,9 +12,9 @@
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "fxjs/gc/gced_tree_node.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ 
+ class CFGAS_GEGraphics;
+ 
+diff --git a/xfa/fwl/ifwl_themeprovider.h b/xfa/fwl/ifwl_themeprovider.h
+index a8bbf0220fea5359f78480870fc06267ca655303..c0635b4ddf3e8120f0947166ec2139037b8a41f3 100644
+--- a/xfa/fwl/ifwl_themeprovider.h
++++ b/xfa/fwl/ifwl_themeprovider.h
+@@ -11,8 +11,8 @@
+ #include "core/fxcrt/retain_ptr.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ 
+ class CFGAS_GEFont;
+ 
+diff --git a/xfa/fwl/ifwl_widgetdelegate.h b/xfa/fwl/ifwl_widgetdelegate.h
+index fb8d4b1dfc044018b0d15db573a807e903d72d30..bf8b68894d8a4c398835e825242d3d3b62fa088b 100644
+--- a/xfa/fwl/ifwl_widgetdelegate.h
++++ b/xfa/fwl/ifwl_widgetdelegate.h
+@@ -7,7 +7,7 @@
+ #ifndef XFA_FWL_IFWL_WIDGETDELEGATE_H_
+ #define XFA_FWL_IFWL_WIDGETDELEGATE_H_
+ 
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ 
+ class CFGAS_GEGraphics;
+ class CFX_Matrix;
+diff --git a/xfa/fwl/theme/cfwl_widgettp.h b/xfa/fwl/theme/cfwl_widgettp.h
+index 9bd32edafbfe59c5a7f4c0b7158dce4046c80de1..38892bad944a74e4e8d629d8767fb7e25c081390 100644
+--- a/xfa/fwl/theme/cfwl_widgettp.h
++++ b/xfa/fwl/theme/cfwl_widgettp.h
+@@ -14,7 +14,7 @@
+ #include "core/fxcrt/fx_system.h"
+ #include "core/fxcrt/retain_ptr.h"
+ #include "core/fxge/dib/fx_dib.h"
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ #include "xfa/fwl/theme/cfwl_utils.h"
+ 
+ class CFGAS_GEGraphics;
+diff --git a/xfa/fxfa/cxfa_eventparam.h b/xfa/fxfa/cxfa_eventparam.h
+index 9fddd23ab4c4b0e6913affeac653d5fd5e206bbf..d35912fd4657166d78230deb2f01e5c94b8b203b 100644
+--- a/xfa/fxfa/cxfa_eventparam.h
++++ b/xfa/fxfa/cxfa_eventparam.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ enum XFA_EVENTTYPE : uint8_t {
+diff --git a/xfa/fxfa/cxfa_ffapp.h b/xfa/fxfa/cxfa_ffapp.h
+index bc0245af0176b852c94557ffb03a68f21b77b359..e7ee6ed6fa4974c66191477001b44a58d2a5850d 100644
+--- a/xfa/fxfa/cxfa_ffapp.h
++++ b/xfa/fxfa/cxfa_ffapp.h
+@@ -10,8 +10,8 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ #include "xfa/fwl/cfwl_app.h"
+ 
+ class CXFA_FFDoc;
+diff --git a/xfa/fxfa/cxfa_ffbarcode.h b/xfa/fxfa/cxfa_ffbarcode.h
+index 0db3a9d4e25b2eaca06a413da33332c9ed5831a7..3da9fd922559aa117478b1474e7723805fa80127 100644
+--- a/xfa/fxfa/cxfa_ffbarcode.h
++++ b/xfa/fxfa/cxfa_ffbarcode.h
+@@ -8,8 +8,8 @@
+ #define XFA_FXFA_CXFA_FFBARCODE_H_
+ 
+ #include "fxbarcode/BC_Library.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_ffpageview.h"
+ #include "xfa/fxfa/cxfa_fftextedit.h"
+ 
+diff --git a/xfa/fxfa/cxfa_ffcheckbutton.cpp b/xfa/fxfa/cxfa_ffcheckbutton.cpp
+index 33c61c8389927517909dd9c7cfbcfe3db6e682f0..8224f77b997ee14f7d70fdfa0a60a62594f9d77d 100644
+--- a/xfa/fxfa/cxfa_ffcheckbutton.cpp
++++ b/xfa/fxfa/cxfa_ffcheckbutton.cpp
+@@ -7,7 +7,7 @@
+ #include "xfa/fxfa/cxfa_ffcheckbutton.h"
+ 
+ #include "core/fxcrt/check.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_checkbox.h"
+ #include "xfa/fwl/cfwl_messagemouse.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+diff --git a/xfa/fxfa/cxfa_ffcheckbutton.h b/xfa/fxfa/cxfa_ffcheckbutton.h
+index 15959918a0362d31e7ca3bae4db91c1707b31ed7..0bdc4f680a49ee389a038dc270750816248ea8da 100644
+--- a/xfa/fxfa/cxfa_ffcheckbutton.h
++++ b/xfa/fxfa/cxfa_ffcheckbutton.h
+@@ -7,7 +7,7 @@
+ #ifndef XFA_FXFA_CXFA_FFCHECKBUTTON_H_
+ #define XFA_FXFA_CXFA_FFCHECKBUTTON_H_
+ 
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/cxfa_fffield.h"
+ #include "xfa/fxfa/cxfa_ffpageview.h"
+ #include "xfa/fxfa/parser/cxfa_node.h"
+diff --git a/xfa/fxfa/cxfa_ffcombobox.cpp b/xfa/fxfa/cxfa_ffcombobox.cpp
+index 3601852ea260b62c9be4f524a7ac568c74d32846..d8e544e10bb1c5d96a6b63eef521949d55b55cc0 100644
+--- a/xfa/fxfa/cxfa_ffcombobox.cpp
++++ b/xfa/fxfa/cxfa_ffcombobox.cpp
+@@ -10,7 +10,7 @@
+ #include <vector>
+ 
+ #include "core/fxcrt/check.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_combobox.h"
+ #include "xfa/fwl/cfwl_eventselectchanged.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+diff --git a/xfa/fxfa/cxfa_ffcombobox.h b/xfa/fxfa/cxfa_ffcombobox.h
+index 6295e707e29efda06526d864a7cba6377e390767..29d75b5dd3501d7feb4a307b7ebc8396cbd32e9f 100644
+--- a/xfa/fxfa/cxfa_ffcombobox.h
++++ b/xfa/fxfa/cxfa_ffcombobox.h
+@@ -7,7 +7,7 @@
+ #ifndef XFA_FXFA_CXFA_FFCOMBOBOX_H_
+ #define XFA_FXFA_CXFA_FFCOMBOBOX_H_
+ 
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/cxfa_ffdropdown.h"
+ 
+ class CXFA_EventParam;
+diff --git a/xfa/fxfa/cxfa_ffdoc.cpp b/xfa/fxfa/cxfa_ffdoc.cpp
+index 170bc6330be6e6f6586c5b6cd5f5198100f12e1f..f393cdabe9a78b92bf818395d46f6bb03224cdb6 100644
+--- a/xfa/fxfa/cxfa_ffdoc.cpp
++++ b/xfa/fxfa/cxfa_ffdoc.cpp
+@@ -24,8 +24,8 @@
+ #include "core/fxcrt/xml/cfx_xmlparser.h"
+ #include "core/fxge/dib/cfx_dibitmap.h"
+ #include "fxjs/xfa/cjx_object.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/heap.h"
++#include "cppgc/allocation.h"
++#include "cppgc/heap.h"
+ #include "xfa/fgas/font/cfgas_gefont.h"
+ #include "xfa/fgas/font/cfgas_pdffontmgr.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+diff --git a/xfa/fxfa/cxfa_ffdoc.h b/xfa/fxfa/cxfa_ffdoc.h
+index e500083ed56cfb02fb2c8c5ada72d2e3dee4663c..b4ef9e481d5005521dd5039bb6b4859e05af78cf 100644
+--- a/xfa/fxfa/cxfa_ffdoc.h
++++ b/xfa/fxfa/cxfa_ffdoc.h
+@@ -17,10 +17,10 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/fxfa.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ 
+diff --git a/xfa/fxfa/cxfa_ffdocview.h b/xfa/fxfa/cxfa_ffdocview.h
+index d17e1f3a386ec96c3c6dc0f72050353900662c56..0e073705643be3f252a1560404abbdc40cf110aa 100644
+--- a/xfa/fxfa/cxfa_ffdocview.h
++++ b/xfa/fxfa/cxfa_ffdocview.h
+@@ -12,9 +12,9 @@
+ 
+ #include "core/fxcrt/span.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+ #include "xfa/fxfa/cxfa_ffwidget.h"
+diff --git a/xfa/fxfa/cxfa_ffimage.h b/xfa/fxfa/cxfa_ffimage.h
+index f007862030d79269c6e4ce926cf8c550f999f17c..d3cb436c1779cbc97fbcd63248d5fd7c9680701f 100644
+--- a/xfa/fxfa/cxfa_ffimage.h
++++ b/xfa/fxfa/cxfa_ffimage.h
+@@ -7,7 +7,7 @@
+ #ifndef XFA_FXFA_CXFA_FFIMAGE_H_
+ #define XFA_FXFA_CXFA_FFIMAGE_H_
+ 
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fxfa/cxfa_ffwidget.h"
+ 
+ class CXFA_FFImage final : public CXFA_FFWidget {
+diff --git a/xfa/fxfa/cxfa_ffimageedit.cpp b/xfa/fxfa/cxfa_ffimageedit.cpp
+index e21dbe851894cb1567c2a9c6c41968bc1df710c1..d5b959351b6e25c9ee23ecc0a59f02d1f8cc86ea 100644
+--- a/xfa/fxfa/cxfa_ffimageedit.cpp
++++ b/xfa/fxfa/cxfa_ffimageedit.cpp
+@@ -10,7 +10,7 @@
+ 
+ #include "core/fxcrt/check.h"
+ #include "core/fxge/dib/cfx_dibitmap.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_app.h"
+ #include "xfa/fwl/cfwl_messagemouse.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+diff --git a/xfa/fxfa/cxfa_ffimageedit.h b/xfa/fxfa/cxfa_ffimageedit.h
+index f6fab71cfa225cdb61374ef1639231c390f749bc..0081a2f98e226424e184e593c3d7fb462c12bd15 100644
+--- a/xfa/fxfa/cxfa_ffimageedit.h
++++ b/xfa/fxfa/cxfa_ffimageedit.h
+@@ -7,8 +7,8 @@
+ #ifndef XFA_FXFA_CXFA_FFIMAGEEDIT_H_
+ #define XFA_FXFA_CXFA_FFIMAGEEDIT_H_
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fxfa/cxfa_fffield.h"
+ 
+ class CXFA_FFImageEdit final : public CXFA_FFField {
+diff --git a/xfa/fxfa/cxfa_fflistbox.cpp b/xfa/fxfa/cxfa_fflistbox.cpp
+index 4353a3e40f6eb72c25666003b4e3e5caed3f9614..eb5dec90c2491cfedd5a80708fc14098a8fc77ca 100644
+--- a/xfa/fxfa/cxfa_fflistbox.cpp
++++ b/xfa/fxfa/cxfa_fflistbox.cpp
+@@ -12,7 +12,7 @@
+ 
+ #include "core/fxcrt/check.h"
+ #include "core/fxcrt/stl_util.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_listbox.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+ #include "xfa/fwl/cfwl_widget.h"
+diff --git a/xfa/fxfa/cxfa_fflistbox.h b/xfa/fxfa/cxfa_fflistbox.h
+index 5312c6631b1d93bc2b4b66e7ea3a8f61a1fe4354..cf758d1c07ebe9fc51984bf6edae052629328cb2 100644
+--- a/xfa/fxfa/cxfa_fflistbox.h
++++ b/xfa/fxfa/cxfa_fflistbox.h
+@@ -7,8 +7,8 @@
+ #ifndef XFA_FXFA_CXFA_FFLISTBOX_H_
+ #define XFA_FXFA_CXFA_FFLISTBOX_H_
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fxfa/cxfa_ffdropdown.h"
+ 
+ class CXFA_FFListBox final : public CXFA_FFDropDown {
+diff --git a/xfa/fxfa/cxfa_ffnotify.h b/xfa/fxfa/cxfa_ffnotify.h
+index f186fe6d3d4e611497133144b1e731369f62add1..ff0437ef7a64540969d3311d0cadf9229f3be7a7 100644
+--- a/xfa/fxfa/cxfa_ffnotify.h
++++ b/xfa/fxfa/cxfa_ffnotify.h
+@@ -9,9 +9,9 @@
+ 
+ #include "core/fxcrt/mask.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+ #include "xfa/fxfa/cxfa_ffapp.h"
+ #include "xfa/fxfa/cxfa_ffdoc.h"
+diff --git a/xfa/fxfa/cxfa_ffpageview.h b/xfa/fxfa/cxfa_ffpageview.h
+index 5c3601459a6843c85427f4c60ea2209c9502593b..bde2f8f390f0ccededd8a777bd1b9be33552050d 100644
+--- a/xfa/fxfa/cxfa_ffpageview.h
++++ b/xfa/fxfa/cxfa_ffpageview.h
+@@ -12,9 +12,9 @@
+ #include "core/fxcrt/mask.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_ffwidget.h"
+ #include "xfa/fxfa/layout/cxfa_contentlayoutitem.h"
+ #include "xfa/fxfa/layout/cxfa_traversestrategy_layoutitem.h"
+diff --git a/xfa/fxfa/cxfa_ffpasswordedit.h b/xfa/fxfa/cxfa_ffpasswordedit.h
+index b8f649ba756c1b032045c2e4e880aaeaaff3a453..c179df9c7d872d10d03a43d38ee9eb03625859e6 100644
+--- a/xfa/fxfa/cxfa_ffpasswordedit.h
++++ b/xfa/fxfa/cxfa_ffpasswordedit.h
+@@ -8,8 +8,8 @@
+ #define XFA_FXFA_CXFA_FFPASSWORDEDIT_H_
+ 
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_fftextedit.h"
+ 
+ class CXFA_PasswordEdit;
+diff --git a/xfa/fxfa/cxfa_ffpushbutton.cpp b/xfa/fxfa/cxfa_ffpushbutton.cpp
+index 96140acaf037885aa8cbebce60c51198f13ef3ba..d57b6d2796147fa705527de95a466be2604524b1 100644
+--- a/xfa/fxfa/cxfa_ffpushbutton.cpp
++++ b/xfa/fxfa/cxfa_ffpushbutton.cpp
+@@ -8,7 +8,7 @@
+ 
+ #include "core/fxcrt/check.h"
+ #include "core/fxcrt/mask.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fgas/graphics/cfgas_gecolor.h"
+ #include "xfa/fgas/graphics/cfgas_gepath.h"
+ #include "xfa/fwl/cfwl_notedriver.h"
+diff --git a/xfa/fxfa/cxfa_ffpushbutton.h b/xfa/fxfa/cxfa_ffpushbutton.h
+index 8ffa72501ed751500b84d581aea71491ba9a4fea..d26ea413dac836da10abc2fdeac89df42c97c44d 100644
+--- a/xfa/fxfa/cxfa_ffpushbutton.h
++++ b/xfa/fxfa/cxfa_ffpushbutton.h
+@@ -9,7 +9,7 @@
+ 
+ #include <stdint.h>
+ 
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/cxfa_fffield.h"
+ 
+ class CXFA_Button;
+diff --git a/xfa/fxfa/cxfa_fftextedit.h b/xfa/fxfa/cxfa_fftextedit.h
+index 7d1cef17d83ca2710eeeaf6d64132ae72e7cc983..872d16292b455dee37ca2f7996a1b3b8fbe5df63 100644
+--- a/xfa/fxfa/cxfa_fftextedit.h
++++ b/xfa/fxfa/cxfa_fftextedit.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "core/fxcrt/widestring.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fxfa/cxfa_fffield.h"
+ 
+ class CFX_Matrix;
+diff --git a/xfa/fxfa/cxfa_ffwidget.h b/xfa/fxfa/cxfa_ffwidget.h
+index 5ae5a77040d146dd206c2af4c23b22121676526a..588c2410533896f5844a4f8069915e3bc99539a5 100644
+--- a/xfa/fxfa/cxfa_ffwidget.h
++++ b/xfa/fxfa/cxfa_ffwidget.h
+@@ -15,8 +15,8 @@
+ #include "core/fxcrt/retain_ptr.h"
+ #include "core/fxge/cfx_graphstatedata.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_app.h"
+ #include "xfa/fwl/cfwl_messagemouse.h"
+ #include "xfa/fwl/cfwl_widget.h"
+diff --git a/xfa/fxfa/cxfa_ffwidgethandler.h b/xfa/fxfa/cxfa_ffwidgethandler.h
+index 67783b035535d2f4c4d0e78dca3b3d332e01bf6a..9f86dc2952b1ef94eb68be4ae1f6d32158edf7ba 100644
+--- a/xfa/fxfa/cxfa_ffwidgethandler.h
++++ b/xfa/fxfa/cxfa_ffwidgethandler.h
+@@ -10,9 +10,9 @@
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "core/fxcrt/mask.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fwl/cfwl_message.h"
+ #include "xfa/fwl/fwl_widgetdef.h"
+ #include "xfa/fxfa/cxfa_eventparam.h"
+diff --git a/xfa/fxfa/cxfa_fontmgr.h b/xfa/fxfa/cxfa_fontmgr.h
+index c7dad734d73cb23af8e9057d45bf8b7025d0654e..dfc8a32890cf14ebb0928c23d96fe2ac1c02b9d9 100644
+--- a/xfa/fxfa/cxfa_fontmgr.h
++++ b/xfa/fxfa/cxfa_fontmgr.h
+@@ -13,7 +13,7 @@
+ #include "core/fxcrt/fx_string.h"
+ #include "core/fxcrt/retain_ptr.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ 
+ class CFGAS_GEFont;
+ class CXFA_FFDoc;
+diff --git a/xfa/fxfa/cxfa_fwladapterwidgetmgr.h b/xfa/fxfa/cxfa_fwladapterwidgetmgr.h
+index f3161eb36dd32cff2db589c18bf85d47479fe715..0762ff71e98af36c3c5b50abae63646d28e7b0a0 100644
+--- a/xfa/fxfa/cxfa_fwladapterwidgetmgr.h
++++ b/xfa/fxfa/cxfa_fwladapterwidgetmgr.h
+@@ -8,7 +8,7 @@
+ #define XFA_FXFA_CXFA_FWLADAPTERWIDGETMGR_H_
+ 
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ #include "xfa/fwl/cfwl_widgetmgr.h"
+ 
+ class CFX_RectF;
+diff --git a/xfa/fxfa/cxfa_fwltheme.h b/xfa/fxfa/cxfa_fwltheme.h
+index 59bb31ca8df119ed6bb3d23839bdcd33275f7a37..130ce396e0754dfa8e1ed0e7dd87403d9a407078 100644
+--- a/xfa/fxfa/cxfa_fwltheme.h
++++ b/xfa/fxfa/cxfa_fwltheme.h
+@@ -12,9 +12,9 @@
+ #include "core/fxcrt/retain_ptr.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
+ #include "xfa/fwl/ifwl_themeprovider.h"
+ 
+ class CXFA_FFApp;
+diff --git a/xfa/fxfa/cxfa_readynodeiterator.h b/xfa/fxfa/cxfa_readynodeiterator.h
+index cd3e7e6e2fffd3dbe08313d243434f95cff60b7c..502fe42cb6b1ee7d7926dab16e619a3397c250c5 100644
+--- a/xfa/fxfa/cxfa_readynodeiterator.h
++++ b/xfa/fxfa/cxfa_readynodeiterator.h
+@@ -8,7 +8,7 @@
+ #define XFA_FXFA_CXFA_READYNODEITERATOR_H_
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ #include "xfa/fxfa/parser/cxfa_traversestrategy_xfacontainernode.h"
+ 
+ class CXFA_Node;
+diff --git a/xfa/fxfa/cxfa_textlayout.h b/xfa/fxfa/cxfa_textlayout.h
+index 97324a48f2f3c6290a8a981c10818da2948f192f..3e0fb94e8ca98f53c9d7cb491656d13b62568a25 100644
+--- a/xfa/fxfa/cxfa_textlayout.h
++++ b/xfa/fxfa/cxfa_textlayout.h
+@@ -18,9 +18,9 @@
+ #include "core/fxcrt/widestring.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fgas/layout/cfgas_char.h"
+ #include "xfa/fgas/layout/cfgas_textpiece.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+diff --git a/xfa/fxfa/cxfa_textparser.h b/xfa/fxfa/cxfa_textparser.h
+index 839cc7a51fec184256d767f7d30ca430b810bdbe..cb39d678c85d6af64f20a13a34619ae661645a52 100644
+--- a/xfa/fxfa/cxfa_textparser.h
++++ b/xfa/fxfa/cxfa_textparser.h
+@@ -21,7 +21,7 @@
+ #include "core/fxcrt/widestring.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ class CFGAS_GEFont;
+diff --git a/xfa/fxfa/cxfa_textparser_unittest.cpp b/xfa/fxfa/cxfa_textparser_unittest.cpp
+index 298362e978099fa039f9bf6be1b26f543fc14ae1..4725504a34c78c443e1b2da3a8fab193e2e35e04 100644
+--- a/xfa/fxfa/cxfa_textparser_unittest.cpp
++++ b/xfa/fxfa/cxfa_textparser_unittest.cpp
+@@ -7,7 +7,7 @@
+ #include "fxjs/gc/heap.h"
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/heap.h"
++#include "cppgc/heap.h"
+ 
+ class CXFA_TestTextParser final : public CXFA_TextParser {
+  public:
+diff --git a/xfa/fxfa/cxfa_textprovider.h b/xfa/fxfa/cxfa_textprovider.h
+index aff6b6b61cdc1a0a171a16acf510b72bb035c487..ad93b863a36a2e9f98994451b37143b138eb473b 100644
+--- a/xfa/fxfa/cxfa_textprovider.h
++++ b/xfa/fxfa/cxfa_textprovider.h
+@@ -11,9 +11,9 @@
+ 
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_textlayout.h"
+ 
+ class CXFA_Font;
+diff --git a/xfa/fxfa/formcalc/cxfa_fmexpression.cpp b/xfa/fxfa/formcalc/cxfa_fmexpression.cpp
+index 9752ec6cb08afb9f8ab3f065b360f90e83f07217..c82caa343bfef41ed0cdb45e0d6adf9ed9857af3 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmexpression.cpp
++++ b/xfa/fxfa/formcalc/cxfa_fmexpression.cpp
+@@ -14,7 +14,7 @@
+ #include "core/fxcrt/fx_extension.h"
+ #include "core/fxcrt/widetext_buffer.h"
+ #include "fxjs/gc/container_trace.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmtojavascriptdepth.h"
+ 
+ namespace {
+diff --git a/xfa/fxfa/formcalc/cxfa_fmexpression.h b/xfa/fxfa/formcalc/cxfa_fmexpression.h
+index a304c9c27bedfd73f260d984a82df9b192d0f46e..ebdcf175bbcc1e20224b5d760638c1af350e6bcb 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmexpression.h
++++ b/xfa/fxfa/formcalc/cxfa_fmexpression.h
+@@ -13,8 +13,8 @@
+ #include "core/fxcrt/widestring.h"
+ #include "core/fxcrt/widetext_buffer.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmlexer.h"
+ 
+ class CXFA_FMExpression : public cppgc::GarbageCollected<CXFA_FMExpression> {
+diff --git a/xfa/fxfa/formcalc/cxfa_fmexpression_unittest.cpp b/xfa/fxfa/formcalc/cxfa_fmexpression_unittest.cpp
+index f68c599b5418b52536e48ba752c954b7b0206c35..25deff13d94ad7004564c811ac80571134814409 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmexpression_unittest.cpp
++++ b/xfa/fxfa/formcalc/cxfa_fmexpression_unittest.cpp
+@@ -10,7 +10,7 @@
+ #include "core/fxcrt/widetext_buffer.h"
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/heap.h"
++#include "cppgc/heap.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmlexer.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmtojavascriptdepth.h"
+ 
+diff --git a/xfa/fxfa/formcalc/cxfa_fmlexer.h b/xfa/fxfa/formcalc/cxfa_fmlexer.h
+index 058efca9a51a4188e890810aedb3c8277de87c88..aa36f854032ba6c3aaa56728e3c0565f935f1269 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmlexer.h
++++ b/xfa/fxfa/formcalc/cxfa_fmlexer.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/raw_span.h"
+ #include "core/fxcrt/widestring.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ 
+ enum XFA_FM_TOKEN {
+   TOKand,
+diff --git a/xfa/fxfa/formcalc/cxfa_fmparser.cpp b/xfa/fxfa/formcalc/cxfa_fmparser.cpp
+index 1212ccf66d07e5bb57588cb6356ebc514912e93d..9e8e4b9e93f7b710780ab80e66f2cec1a9427fc2 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmparser.cpp
++++ b/xfa/fxfa/formcalc/cxfa_fmparser.cpp
+@@ -10,7 +10,7 @@
+ #include <vector>
+ 
+ #include "core/fxcrt/autorestorer.h"
+-#include "v8/include/cppgc/heap.h"
++#include "cppgc/heap.h"
+ 
+ namespace {
+ 
+diff --git a/xfa/fxfa/formcalc/cxfa_fmparser.h b/xfa/fxfa/formcalc/cxfa_fmparser.h
+index a4d3bfebe9148cc22ecc0c0458bb2cfbf942b76b..e9d7e666df7be8d55c901ce0f72a44bca4e9949d 100644
+--- a/xfa/fxfa/formcalc/cxfa_fmparser.h
++++ b/xfa/fxfa/formcalc/cxfa_fmparser.h
+@@ -13,8 +13,8 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/unowned_ptr_exclusion.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/macros.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/macros.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmexpression.h"
+ #include "xfa/fxfa/formcalc/cxfa_fmlexer.h"
+ 
+diff --git a/xfa/fxfa/layout/cxfa_contentlayoutitem.h b/xfa/fxfa/layout/cxfa_contentlayoutitem.h
+index 6124289e0e038f58080ada4f31817a43bc76b6e7..407e75b27fe9a52dd4132b13ce8a9960fc491cc8 100644
+--- a/xfa/fxfa/layout/cxfa_contentlayoutitem.h
++++ b/xfa/fxfa/layout/cxfa_contentlayoutitem.h
+@@ -9,7 +9,7 @@
+ 
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "core/fxcrt/mask.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/fxfa.h"
+ #include "xfa/fxfa/layout/cxfa_layoutitem.h"
+ 
+diff --git a/xfa/fxfa/layout/cxfa_contentlayoutprocessor.h b/xfa/fxfa/layout/cxfa_contentlayoutprocessor.h
+index c06b6d40c80ee82f5a6055df80e06317caeee317..7c059ef98d886354eb7561a40fefe35d3754fd24 100644
+--- a/xfa/fxfa/layout/cxfa_contentlayoutprocessor.h
++++ b/xfa/fxfa/layout/cxfa_contentlayoutprocessor.h
+@@ -19,10 +19,10 @@
+ #include "core/fxcrt/fx_coordinates.h"
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/macros.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/macros.h"
++#include "cppgc/member.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ constexpr float kXFALayoutPrecision = 0.0005f;
+diff --git a/xfa/fxfa/layout/cxfa_layoutitem.h b/xfa/fxfa/layout/cxfa_layoutitem.h
+index 0b782b9e2ca9dbef23deb39eb443ecf0db816794..f962ea87d0c84c102b07e33f6ee34d951e63d753 100644
+--- a/xfa/fxfa/layout/cxfa_layoutitem.h
++++ b/xfa/fxfa/layout/cxfa_layoutitem.h
+@@ -9,9 +9,9 @@
+ 
+ #include "fxjs/gc/gced_tree_node.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
++#include "cppgc/visitor.h"
+ 
+ class CXFA_ContentLayoutItem;
+ class CXFA_Node;
+diff --git a/xfa/fxfa/layout/cxfa_layoutprocessor.cpp b/xfa/fxfa/layout/cxfa_layoutprocessor.cpp
+index a0e5d6d122b547efbd48d31244b6c168086ff1b9..cb60b1f57d84b91162662f201ffdc5c1ecb482c0 100644
+--- a/xfa/fxfa/layout/cxfa_layoutprocessor.cpp
++++ b/xfa/fxfa/layout/cxfa_layoutprocessor.cpp
+@@ -8,7 +8,7 @@
+ 
+ #include "fxjs/gc/container_trace.h"
+ #include "fxjs/xfa/cjx_object.h"
+-#include "v8/include/cppgc/heap.h"
++#include "cppgc/heap.h"
+ #include "xfa/fxfa/layout/cxfa_contentlayoutitem.h"
+ #include "xfa/fxfa/layout/cxfa_contentlayoutprocessor.h"
+ #include "xfa/fxfa/layout/cxfa_viewlayoutprocessor.h"
+diff --git a/xfa/fxfa/layout/cxfa_layoutprocessor.h b/xfa/fxfa/layout/cxfa_layoutprocessor.h
+index b2ffd801012bb1b4b67243bf0d112b6255cd5319..f18d50ad928a2713de877eddc9859ebdae051600 100644
+--- a/xfa/fxfa/layout/cxfa_layoutprocessor.h
++++ b/xfa/fxfa/layout/cxfa_layoutprocessor.h
+@@ -11,9 +11,9 @@
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ 
+ class CXFA_ContentLayoutProcessor;
+diff --git a/xfa/fxfa/layout/cxfa_viewlayoutitem.h b/xfa/fxfa/layout/cxfa_viewlayoutitem.h
+index 76cc52f4287e764b355a6c59260b26e756952e32..f96ded57745084c0b3016cbcf36693fa1d2d5ef1 100644
+--- a/xfa/fxfa/layout/cxfa_viewlayoutitem.h
++++ b/xfa/fxfa/layout/cxfa_viewlayoutitem.h
+@@ -8,8 +8,8 @@
+ #define XFA_FXFA_LAYOUT_CXFA_VIEWLAYOUTITEM_H_
+ 
+ #include "core/fxcrt/fx_coordinates.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/layout/cxfa_layoutitem.h"
+ 
+ class CXFA_FFPageView;
+diff --git a/xfa/fxfa/layout/cxfa_viewlayoutprocessor.h b/xfa/fxfa/layout/cxfa_viewlayoutprocessor.h
+index dbc4b77fd39404e6382158d5cfdc232a10bb695e..5ade4203d50b90dd2870e37306e01e9fdbf2341c 100644
+--- a/xfa/fxfa/layout/cxfa_viewlayoutprocessor.h
++++ b/xfa/fxfa/layout/cxfa_viewlayoutprocessor.h
+@@ -16,10 +16,10 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/unowned_ptr_exclusion.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/prefinalizer.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/prefinalizer.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/layout/cxfa_contentlayoutprocessor.h"
+ 
+ class CXFA_LayoutItem;
+diff --git a/xfa/fxfa/parser/cxfa_arraynodelist.h b/xfa/fxfa/parser/cxfa_arraynodelist.h
+index e8599a4a78b5bb2b8dc7c6b02fc6775de08dca63..b92ca6c5128ec1ba0b465f121cc2ca8609a3385c 100644
+--- a/xfa/fxfa/parser/cxfa_arraynodelist.h
++++ b/xfa/fxfa/parser/cxfa_arraynodelist.h
+@@ -9,8 +9,8 @@
+ 
+ #include <vector>
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/parser/cxfa_treelist.h"
+ 
+ class CXFA_Document;
+diff --git a/xfa/fxfa/parser/cxfa_attachnodelist.h b/xfa/fxfa/parser/cxfa_attachnodelist.h
+index 5e42ac7967cf41131162576780b7249882a78283..6117c35c76afc727da8ab2b1ba230587d2cce050 100644
+--- a/xfa/fxfa/parser/cxfa_attachnodelist.h
++++ b/xfa/fxfa/parser/cxfa_attachnodelist.h
+@@ -7,8 +7,8 @@
+ #ifndef XFA_FXFA_PARSER_CXFA_ATTACHNODELIST_H_
+ #define XFA_FXFA_PARSER_CXFA_ATTACHNODELIST_H_
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/parser/cxfa_treelist.h"
+ 
+ class CXFA_Document;
+diff --git a/xfa/fxfa/parser/cxfa_document.h b/xfa/fxfa/parser/cxfa_document.h
+index 10255f2fd7959871223c665f2f5fabece2bcad98..0a930fcc69ed4048b6996b0a5fbc962e361c3a84 100644
+--- a/xfa/fxfa/parser/cxfa_document.h
++++ b/xfa/fxfa/parser/cxfa_document.h
+@@ -19,10 +19,10 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/persistent.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/fxfa.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ #include "xfa/fxfa/parser/cxfa_localemgr.h"
+diff --git a/xfa/fxfa/parser/cxfa_document_builder.h b/xfa/fxfa/parser/cxfa_document_builder.h
+index 5453af67d8b9da90bc40eff0764b4032046e4a09..4ecb6a407dd1fa05fd0073dc1d6d0de349e6e133 100644
+--- a/xfa/fxfa/parser/cxfa_document_builder.h
++++ b/xfa/fxfa/parser/cxfa_document_builder.h
+@@ -8,7 +8,7 @@
+ #define XFA_FXFA_PARSER_CXFA_DOCUMENT_BUILDER_H_
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ class CFX_XMLDocument;
+diff --git a/xfa/fxfa/parser/cxfa_document_builder_unittest.cpp b/xfa/fxfa/parser/cxfa_document_builder_unittest.cpp
+index acb6161f1d9fd0fc3081f284eb891edbd6cc4a9a..cd44636c72c68cd0e3c8d7f735a91a686fed2145 100644
+--- a/xfa/fxfa/parser/cxfa_document_builder_unittest.cpp
++++ b/xfa/fxfa/parser/cxfa_document_builder_unittest.cpp
+@@ -11,8 +11,8 @@
+ #include "core/fxcrt/xml/cfx_xmlparser.h"
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/allocation.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ 
+ class CXFADocumentBuilderTest : public FXGCUnitTest {
+diff --git a/xfa/fxfa/parser/cxfa_localemgr.h b/xfa/fxfa/parser/cxfa_localemgr.h
+index 611505b228107c51b4301cf3e3dfdf0646009ef0..6d3352ae370d51e78e349166a95ec1509552ce91 100644
+--- a/xfa/fxfa/parser/cxfa_localemgr.h
++++ b/xfa/fxfa/parser/cxfa_localemgr.h
+@@ -13,8 +13,8 @@
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ #include "xfa/fgas/crt/locale_mgr_iface.h"
+ #include "xfa/fxfa/parser/gced_locale_iface.h"
+ 
+diff --git a/xfa/fxfa/parser/cxfa_localevalue.h b/xfa/fxfa/parser/cxfa_localevalue.h
+index 8b117bf5573ae1a1764cde3dc58ffa9f84e4aead..9d6e1bfe13e3e104353c701ab843e874f2efdd07 100644
+--- a/xfa/fxfa/parser/cxfa_localevalue.h
++++ b/xfa/fxfa/parser/cxfa_localevalue.h
+@@ -11,7 +11,7 @@
+ 
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "core/fxcrt/widestring.h"
+-#include "v8/include/cppgc/macros.h"
++#include "cppgc/macros.h"
+ #include "xfa/fxfa/parser/cxfa_node.h"
+ 
+ class CFX_DateTime;
+diff --git a/xfa/fxfa/parser/cxfa_node.h b/xfa/fxfa/parser/cxfa_node.h
+index cfaea5893f531659cf49c361858bfe5d057fea99..5db2e704c8613733224b0d7a7057218292ba08de 100644
+--- a/xfa/fxfa/parser/cxfa_node.h
++++ b/xfa/fxfa/parser/cxfa_node.h
+@@ -24,9 +24,9 @@
+ #include "core/fxcrt/widestring.h"
+ #include "core/fxge/dib/fx_dib.h"
+ #include "fxjs/gc/gced_tree_node_mixin.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/persistent.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/persistent.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/cxfa_ffwidget_type.h"
+ #include "xfa/fxfa/fxfa.h"
+ #include "xfa/fxfa/parser/cxfa_object.h"
+diff --git a/xfa/fxfa/parser/cxfa_node_unittest.cpp b/xfa/fxfa/parser/cxfa_node_unittest.cpp
+index e00772c5a0ed7f61b785121f80f87a1082867351..a1348ed3762f2deff2318a0be44e8c039fa25013 100644
+--- a/xfa/fxfa/parser/cxfa_node_unittest.cpp
++++ b/xfa/fxfa/parser/cxfa_node_unittest.cpp
+@@ -8,8 +8,8 @@
+ #include "fxjs/xfa/cjx_node.h"
+ #include "testing/fxgc_unittest.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#include "v8/include/cppgc/allocation.h"
+-#include "v8/include/cppgc/persistent.h"
++#include "cppgc/allocation.h"
++#include "cppgc/persistent.h"
+ #include "xfa/fxfa/parser/cxfa_document.h"
+ 
+ namespace {
+diff --git a/xfa/fxfa/parser/cxfa_nodeiteratortemplate.h b/xfa/fxfa/parser/cxfa_nodeiteratortemplate.h
+index 05d65e3ab7f69ce7e5938ecd36e2d78600f3eecc..a4e841e13f620ebb5fe662405e31b810058b0acd 100644
+--- a/xfa/fxfa/parser/cxfa_nodeiteratortemplate.h
++++ b/xfa/fxfa/parser/cxfa_nodeiteratortemplate.h
+@@ -9,8 +9,8 @@
+ 
+ #include <type_traits>
+ #include "core/fxcrt/unowned_ptr.h"
+-#include "v8/include/cppgc/macros.h"
+-#include "v8/include/cppgc/type-traits.h"
++#include "cppgc/macros.h"
++#include "cppgc/type-traits.h"
+ 
+ template <class NodeType,
+           class TraverseStrategy,
+diff --git a/xfa/fxfa/parser/cxfa_nodelocale.h b/xfa/fxfa/parser/cxfa_nodelocale.h
+index 472108f204e585d256b394ccf9b49f17fe1027ea..84a6ce63e131afdc320b83e44a1e316acabcef46 100644
+--- a/xfa/fxfa/parser/cxfa_nodelocale.h
++++ b/xfa/fxfa/parser/cxfa_nodelocale.h
+@@ -8,8 +8,8 @@
+ #define XFA_FXFA_PARSER_CXFA_NODELOCALE_H_
+ 
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ #include "xfa/fxfa/parser/gced_locale_iface.h"
+ 
+diff --git a/xfa/fxfa/parser/cxfa_nodeowner.h b/xfa/fxfa/parser/cxfa_nodeowner.h
+index 553316b98837c883b6f7038eddb5ec31051ea640..0574f471ebf317c7d01bc1708e3bdbfb25292c83 100644
+--- a/xfa/fxfa/parser/cxfa_nodeowner.h
++++ b/xfa/fxfa/parser/cxfa_nodeowner.h
+@@ -10,9 +10,9 @@
+ #include <vector>
+ 
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ 
+ class CXFA_List;
+ 
+diff --git a/xfa/fxfa/parser/cxfa_object.h b/xfa/fxfa/parser/cxfa_object.h
+index 203e09bd27cee26fcd73a9e8a94b4ea9aadd997b..cb32c15c19abeb9bc607f6e2feaa7b8cddc921ab 100644
+--- a/xfa/fxfa/parser/cxfa_object.h
++++ b/xfa/fxfa/parser/cxfa_object.h
+@@ -10,8 +10,8 @@
+ #include "core/fxcrt/fx_string.h"
+ #include "fxjs/gc/heap.h"
+ #include "fxjs/xfa/fxjse.h"
+-#include "v8/include/cppgc/garbage-collected.h"
+-#include "v8/include/cppgc/member.h"
++#include "cppgc/garbage-collected.h"
++#include "cppgc/member.h"
+ #include "xfa/fxfa/fxfa_basic.h"
+ 
+ namespace cppgc {
+diff --git a/xfa/fxfa/parser/cxfa_thisproxy.h b/xfa/fxfa/parser/cxfa_thisproxy.h
+index 1c175ad10c190129c51b405a2dd1a12f2ba3344f..f179ed2d7721859e1c4d92285f5b160fe03f7d3a 100644
+--- a/xfa/fxfa/parser/cxfa_thisproxy.h
++++ b/xfa/fxfa/parser/cxfa_thisproxy.h
+@@ -7,8 +7,8 @@
+ #ifndef XFA_FXFA_PARSER_CXFA_THISPROXY_H_
+ #define XFA_FXFA_PARSER_CXFA_THISPROXY_H_
+ 
+-#include "v8/include/cppgc/member.h"
+-#include "v8/include/cppgc/visitor.h"
++#include "cppgc/member.h"
++#include "cppgc/visitor.h"
+ #include "xfa/fxfa/parser/cxfa_object.h"
+ 
+ class CXFA_Node;
+diff --git a/xfa/fxfa/parser/cxfa_xmllocale.h b/xfa/fxfa/parser/cxfa_xmllocale.h
+index f1ce0a842ceea019698b083f92c9a0b92e8a7205..8c0579172d7d2aa70ec0577ec14a61bb660da065 100644
+--- a/xfa/fxfa/parser/cxfa_xmllocale.h
++++ b/xfa/fxfa/parser/cxfa_xmllocale.h
+@@ -12,7 +12,7 @@
+ #include "core/fxcrt/span.h"
+ #include "core/fxcrt/unowned_ptr.h"
+ #include "fxjs/gc/heap.h"
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ #include "xfa/fxfa/parser/gced_locale_iface.h"
+ 
+ class CFX_XMLDocument;
+diff --git a/xfa/fxfa/parser/gced_locale_iface.h b/xfa/fxfa/parser/gced_locale_iface.h
+index 7d4ca636bff200852e7219e67c318af178cefbfa..061648b9ac776328c28f48b8ac073a7b8a1b8000 100644
+--- a/xfa/fxfa/parser/gced_locale_iface.h
++++ b/xfa/fxfa/parser/gced_locale_iface.h
+@@ -7,7 +7,7 @@
+ #ifndef XFA_FXFA_PARSER_GCED_LOCALE_IFACE_H_
+ #define XFA_FXFA_PARSER_GCED_LOCALE_IFACE_H_
+ 
+-#include "v8/include/cppgc/garbage-collected.h"
++#include "cppgc/garbage-collected.h"
+ #include "xfa/fgas/crt/locale_iface.h"
+ 
+ class GCedLocaleIface : public cppgc::GarbageCollected<GCedLocaleIface>,

@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 29 Nov 2026 09:41:14 +0100
+Subject: [PATCH 1/2] litert: cast GetProcAddress result to void* for GCC
+
+---
+ litert/cc/internal/litert_shared_library_windows.h | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/litert/cc/internal/litert_shared_library_windows.h b/litert/cc/internal/litert_shared_library_windows.h
+index 1b213b1ce1eadf384b0b172c97eec02493f7f7cd..24439d525be31d22d9e86b5a843930acd7dd9425 100644
+--- a/litert/cc/internal/litert_shared_library_windows.h
++++ b/litert/cc/internal/litert_shared_library_windows.h
+@@ -135,7 +135,8 @@ inline void* DlSym(void* handle, const char* symbol) {
+     handle = GetModuleHandle(NULL);
+   }
+ 
+-  void* address = GetProcAddress(static_cast<HMODULE>(handle), symbol);
++  void* address = reinterpret_cast<void*>(
++      GetProcAddress(static_cast<HMODULE>(handle), symbol));
+   if (!address) {
+     DWORD error = GetLastError();
+     g_last_error = "Failed to find symbol '" + std::string(symbol) +
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Tue, 1 Dec 2026 22:36:05 +0100
+Subject: [PATCH 2/2] litert: keep the Windows dlerror string in a
+ function-local thread_local
+
+MinGW GCC emits the TLS init function of an inline thread_local variable
+as a strong symbol in every object, so links fail with duplicates.
+---
+ .../internal/litert_shared_library_windows.h  | 23 +++++++++++--------
+ 1 file changed, 14 insertions(+), 9 deletions(-)
+
+diff --git a/litert/cc/internal/litert_shared_library_windows.h b/litert/cc/internal/litert_shared_library_windows.h
+index 24439d525be31d22d9e86b5a843930acd7dd9425..03856fec3c679534a69e333ab2283b13f2a77e93 100644
+--- a/litert/cc/internal/litert_shared_library_windows.h
++++ b/litert/cc/internal/litert_shared_library_windows.h
+@@ -37,7 +37,12 @@
+ 
+ namespace litert::internal::shared_library_windows {
+ 
+-inline thread_local std::string g_last_error;
++// Function-local: MinGW GCC emits the TLS init function of an inline
++// thread_local variable as a duplicate strong symbol.
++inline std::string& LastError() {
++  static thread_local std::string error;
++  return error;
++}
+ 
+ inline std::string GetWindowsErrorString(DWORD error_code) {
+   if (error_code == 0) {
+@@ -62,7 +67,7 @@ inline std::string GetWindowsErrorString(DWORD error_code) {
+ }
+ 
+ inline const char* DlError() {
+-  return g_last_error.empty() ? nullptr : g_last_error.c_str();
++  return LastError().empty() ? nullptr : LastError().c_str();
+ }
+ 
+ inline bool IsAbsolutePath(const std::string& path) {
+@@ -70,7 +75,7 @@ inline bool IsAbsolutePath(const std::string& path) {
+ }
+ 
+ inline void* DlOpen(const char* filename, int flags) {
+-  g_last_error.clear();
++  LastError().clear();
+ 
+   if (!filename) {
+     return GetModuleHandle(NULL);
+@@ -107,11 +112,11 @@ inline void* DlOpen(const char* filename, int flags) {
+   }
+   if (!handle) {
+     DWORD error = GetLastError();
+-    g_last_error = "Failed to load library '" + requested_name + "'";
++    LastError() = "Failed to load library '" + requested_name + "'";
+     if (fallback_name != requested_name) {
+-      g_last_error += " or fallback '" + fallback_name + "'";
++      LastError() += " or fallback '" + fallback_name + "'";
+     }
+-    g_last_error += ": " + GetWindowsErrorString(error);
++    LastError() += ": " + GetWindowsErrorString(error);
+   }
+ 
+   return handle;
+@@ -124,10 +129,10 @@ inline void DlClose(void* handle) {
+ }
+ 
+ inline void* DlSym(void* handle, const char* symbol) {
+-  g_last_error.clear();
++  LastError().clear();
+ 
+   if (!handle || !symbol) {
+-    g_last_error = "Invalid handle or symbol name";
++    LastError() = "Invalid handle or symbol name";
+     return nullptr;
+   }
+ 
+@@ -139,7 +144,7 @@ inline void* DlSym(void* handle, const char* symbol) {
+       GetProcAddress(static_cast<HMODULE>(handle), symbol));
+   if (!address) {
+     DWORD error = GetLastError();
+-    g_last_error = "Failed to find symbol '" + std::string(symbol) +
++    LastError() = "Failed to find symbol '" + std::string(symbol) +
+                    "': " + GetWindowsErrorString(error);
+   }
+ 

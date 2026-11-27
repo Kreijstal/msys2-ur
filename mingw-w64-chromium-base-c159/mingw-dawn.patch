@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Thu, 26 Nov 2026 13:51:39 +0100
+Subject: [PATCH 1/2] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+
+---
+ scripts/dawn_features.gni         | 4 ++--
+ src/dawn/common/BUILD.gn          | 2 +-
+ src/dawn/native/BUILD.gn          | 2 +-
+ src/dawn/partition_alloc/BUILD.gn | 4 ++--
+ src/dawn/tests/BUILD.gn           | 4 ++--
+ src/tint/BUILD.gn                 | 4 ++--
+ 6 files changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/scripts/dawn_features.gni b/scripts/dawn_features.gni
+index 9605846a7f07a2e29eb6ffe6504a8cf8d724d0e4..a10cd992df215a8ba3384cc5237fc31d1a5b8d89 100644
+--- a/scripts/dawn_features.gni
++++ b/scripts/dawn_features.gni
+@@ -130,10 +130,10 @@ declare_args() {
+   dawn_complete_static_libs = false
+ 
+   # Enables the compilation of Dawn's D3D11 backend
+-  dawn_enable_d3d11 = is_win
++  dawn_enable_d3d11 = is_win && !is_mingw
+ 
+   # Enables the compilation of Dawn's D3D12 backend
+-  dawn_enable_d3d12 = is_win
++  dawn_enable_d3d12 = is_win && !is_mingw
+ 
+   # Enables the compilation of Dawn's Metal backend
+   dawn_enable_metal = is_mac || is_ios
+diff --git a/src/dawn/common/BUILD.gn b/src/dawn/common/BUILD.gn
+index 6669c9ea2f9caff08b9770657a830e739a431882..7fb99742bb013f88acc46d295d32d9204bae3bdb 100644
+--- a/src/dawn/common/BUILD.gn
++++ b/src/dawn/common/BUILD.gn
+@@ -97,7 +97,7 @@ config("internal_config") {
+ 
+   cflags = []
+ 
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # Dawn extends wgpu enums with internal enums.
+     # MSVC considers these invalid switch values. crbug.com/dawn/397.
+     cflags += [ "/wd4063" ]
+diff --git a/src/dawn/native/BUILD.gn b/src/dawn/native/BUILD.gn
+index c88d9de7dad5043350b3ade7eef1eb933fc64ff9..87713ce736f296da55de721116a4df170a326482 100644
+--- a/src/dawn/native/BUILD.gn
++++ b/src/dawn/native/BUILD.gn
+@@ -495,7 +495,7 @@ source_set("sources") {
+     # So we only link to it in debug build when compiling for UWP.
+     # In win32 we load dxgi.dll using LoadLibrary
+     # so no need for static linking.
+-    libs += [ "dxgi.lib" ]
++    libs += [ "dxgi" ]
+   }
+ 
+   # TODO(dawn:766):
+diff --git a/src/dawn/partition_alloc/BUILD.gn b/src/dawn/partition_alloc/BUILD.gn
+index 8aabe851b412fe2c5a954ac6c32746819ffffe15..c09de96d291a5c3ce0c33282cd8e20d4bcaaec98 100644
+--- a/src/dawn/partition_alloc/BUILD.gn
++++ b/src/dawn/partition_alloc/BUILD.gn
+@@ -23,8 +23,8 @@ if (defined(dawn_partition_alloc_dir) && !is_wasm) {
+ 
+   # PartitionAlloc do not fully support MSVC cl.exe compiler. The condition
+   # is_clang || !is_win is the one used by partition_alloc.
+-  is_clang_or_gcc = is_clang || !is_win
+-  assert(is_clang_or_gcc, "PartitionAlloc is not fully supported on MSVC")
++#  is_clang_or_gcc = is_clang || !is_win || is_mingw
++#  assert(is_clang_or_gcc, "PartitionAlloc is not fully supported on MSVC")
+ 
+   group("partition_alloc") {
+     public_deps = [ "${dawn_partition_alloc_dir}:partition_alloc" ]
+diff --git a/src/dawn/tests/BUILD.gn b/src/dawn/tests/BUILD.gn
+index cdcf8ab1ee6a1c30ccc32113b81e98b2095c3a39..ad2170572db4ac8466226ea26465b9007ae3470f 100644
+--- a/src/dawn/tests/BUILD.gn
++++ b/src/dawn/tests/BUILD.gn
+@@ -746,9 +746,9 @@ source_set("end2end_tests_sources") {
+ 
+   if (dawn_enable_d3d11 || dawn_enable_d3d12) {
+     libs += [
+-      "d3d11.lib",
++      "d3d11",
+       "d3d12.lib",
+-      "dxgi.lib",
++      "dxgi",
+     ]
+ 
+     sources += [ "end2end/VideoViewsTests_win.cpp" ]
+diff --git a/src/tint/BUILD.gn b/src/tint/BUILD.gn
+index 68f2d022cba336281da063835cdfa3d37709707f..39824d28ab68ab70dbee9338c7f410cc8772a08e 100644
+--- a/src/tint/BUILD.gn
++++ b/src/tint/BUILD.gn
+@@ -56,7 +56,7 @@ config("tint_common_config") {
+   # Some versions of MSVC ignores the [[noreturn]] on ~InternalCompilerError(),
+   # triggering a warning if it is the last statement on a function that has a
+   # return value.
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     cflags = [ "/wd4715" ]
+   }
+ }
+@@ -170,7 +170,7 @@ config("tint_public_config") {
+     "${tint_root_dir}/include/",
+   ]
+ 
+-  if (!is_clang && is_win) {
++  if (!is_clang && is_msvc) {
+     # MSVC needs a flag to enable a standard-compliant preprocessor.
+     cflags = [ "/Zc:preprocessor" ]
+   }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 27 Nov 2026 09:19:09 +0100
+Subject: [PATCH 2/2] generate-sources-gn: fall back to the Go on PATH when the
+ CIPD Go is absent
+
+---
+ tools/generate-sources-gn.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/tools/generate-sources-gn.py b/tools/generate-sources-gn.py
+index 85d11bbd8416350f6dbe14c15a4846744797b437..d8526eeb37c096eca14254d912fd3962db56489f 100644
+--- a/tools/generate-sources-gn.py
++++ b/tools/generate-sources-gn.py
+@@ -27,6 +27,7 @@
+ # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ import os
++import shutil
+ import subprocess
+ import sys
+ 
+@@ -44,6 +45,9 @@ def main() -> int:
+                              cipd_deps.get_cipd_platform(), 'bin', 'go')
+     if sys.platform == 'win32':
+         go_binary += '.exe'
++    # No CIPD Go in release tarballs; use the one on PATH.
++    if not os.path.exists(go_binary) and shutil.which('go'):
++        go_binary = shutil.which('go')
+ 
+     tool_dir = os.path.relpath(os.path.join(CMD_DIR, 'gen', 'sources'),
+                                DAWN_ROOT)
