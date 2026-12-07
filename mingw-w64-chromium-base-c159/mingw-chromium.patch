@@ -2517,12 +2517,13 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static bool state = [] {
      // Mitigate the issues caused by loading DLLs on a background thread
      // (http://crbug/973868).
-@@ -201,9 +204,13 @@ bool* GetRegisteredWithManagementStateStorage() {
+@@ -201,9 +204,14 @@ bool* GetRegisteredWithManagementStateStorage() {
    }();
  
    return &state;
 +#else
-+  return nullptr;
++  static bool state = false;
++  return &state;
 +#endif
  }
  
@@ -2531,7 +2532,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static std::optional<DSREG_JOIN_TYPE> state = [] {
      base::ElapsedTimer timer;
  
-@@ -244,6 +251,9 @@ std::optional<DSREG_JOIN_TYPE>& GetAzureADJoinStateStorage() {
+@@ -244,6 +252,9 @@ std::optional<DSREG_JOIN_TYPE>& GetAzureADJoinStateStorage() {
                              timer.Elapsed());
      return join_type;
    }();
@@ -2541,7 +2542,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    return state;
  }
  
-@@ -467,6 +477,7 @@ std::optional<PinUser32AndGdi32TrialState> g_pin_user32_and_gdi32_trial_state;
+@@ -467,6 +478,7 @@ std::optional<PinUser32AndGdi32TrialState> g_pin_user32_and_gdi32_trial_state;
  // Convertible(5), or Detachable(6).
  // https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-deployment-deviceform
  bool& IsDeviceFormConvertible() {
@@ -2549,7 +2550,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static bool is_convertible = [] {
      DWORD deviceForm = DEVICEFAMILYDEVICEFORM_UNKNOWN;
      using lpfnRtlGetDeviceFamilyInfo =
-@@ -485,6 +496,7 @@ bool& IsDeviceFormConvertible() {
+@@ -485,6 +497,7 @@ bool& IsDeviceFormConvertible() {
             (deviceForm == DEVICEFAMILYDEVICEFORM_DETACHABLE);
    }();
    return is_convertible;
@@ -2557,7 +2558,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  }
  
  // Returns a reference to a cached boolean that is true if the device hardware
-@@ -643,6 +655,7 @@ bool QueryDeviceConvertibility() {
+@@ -643,6 +656,7 @@ bool QueryDeviceConvertibility() {
  // it to always return UserInteractionMode_Touch which as per documentation
  // indicates tablet mode.
  bool IsWindows10TabletMode(HWND hwnd) {
@@ -2565,7 +2566,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    ScopedHString view_settings_guid = ScopedHString::Create(
        RuntimeClass_Windows_UI_ViewManagement_UIViewSettings);
    Microsoft::WRL::ComPtr<IUIViewSettingsInterop> view_settings_interop;
-@@ -667,6 +680,9 @@ bool IsWindows10TabletMode(HWND hwnd) {
+@@ -667,6 +681,9 @@ bool IsWindows10TabletMode(HWND hwnd) {
    }
  
    return mode == ABI::Windows::UI::ViewManagement::UserInteractionMode_Touch;
@@ -2575,7 +2576,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  }
  
  void IsDeviceSlateWithKeyboard(HWND hwnd,
-@@ -851,7 +867,9 @@ void SetAbortBehaviorForCrashReporting() {
+@@ -851,7 +868,9 @@ void SetAbortBehaviorForCrashReporting() {
    // Disabling the _CALL_REPORTFAULT behavior is important since otherwise it
    // has the sideffect of clearing our exception filter, which means we
    // don't get any crash.
@@ -2585,7 +2586,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  
    // Set a SIGABRT handler for good measure. We will crash even if the default
    // is left in place, however this allows us to crash earlier. And it also
-@@ -1108,13 +1126,17 @@ bool GetLoadedModulesSnapshot(HANDLE process, std::vector<HMODULE>* snapshot) {
+@@ -1108,13 +1127,17 @@ bool GetLoadedModulesSnapshot(HANDLE process, std::vector<HMODULE>* snapshot) {
  }
  
  void EnableFlicks(HWND hwnd) {
