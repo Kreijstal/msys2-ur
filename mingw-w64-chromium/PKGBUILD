@@ -4,7 +4,7 @@ _realname=chromium
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 pkgver=159.0.8154.34
-pkgrel=1
+pkgrel=2
 _slot=c159
 pkgdesc="Web browser from the Chromium project, unbundled, on the shared Chromium 159 base and V8 (mingw-w64)"
 arch=('any')
@@ -45,7 +45,8 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}"
          "${MINGW_PACKAGE_PREFIX}-woff2"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
-makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+makedepends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}-5"
+             "${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
              "${MINGW_PACKAGE_PREFIX}-go"
@@ -157,6 +158,11 @@ EOF
 }
 
 build() {
+  # Default to one Ninja job per CPU; NINJAFLAGS can lower memory use.
+  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
+  local -a _ninja_flags
+  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
+
   # Chromium passes unstable rustc flags; the system Rust is stable.
   export RUSTC_BOOTSTRAP=1
   # third_party/node/node.py runs the system node.
@@ -183,7 +189,7 @@ build() {
     --manifest "${_prefix}/share/chromium-base-${_slot}/manifest.json" \
     --source "${_root}" --out "$(cygpath -m "${_out}")"
 
-  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja ${NINJAFLAGS} -C "${_out}" chrome
+  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja "${_ninja_flags[@]}" -C "${_out}" chrome
 }
 
 check() {

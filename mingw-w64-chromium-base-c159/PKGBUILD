@@ -6,7 +6,7 @@ _slot=c159
 pkgbase=mingw-w64-${_realname}-${_slot}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}-${_slot}"
 pkgver=159.0.8154.34
-pkgrel=4
+pkgrel=5
 pkgdesc="Chromium base, mojo and ipc as shared libraries for Chromium 159 consumers (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
@@ -102,6 +102,11 @@ prepare() {
 }
 
 build() {
+  # Default to one Ninja job per CPU; NINJAFLAGS can lower memory use.
+  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
+  local -a _ninja_flags
+  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
+
   # Chromium passes unstable rustc flags; the system Rust is stable.
   export RUSTC_BOOTSTRAP=1
   # third_party/node/node.py runs the system node.
@@ -121,7 +126,7 @@ build() {
   MSYS2_ARG_CONV_EXCL='*' gn gen "$(cygpath -m "${srcdir}/out")" --root="${_root}" \
     --root-target=//chromium_base_sdk \
     --script-executable="${_prefix}/bin/python.exe" --args="${_args}"
-  ninja -C "${srcdir}/out" chromium_base_sdk:sdk
+  ninja "${_ninja_flags[@]}" -C "${srcdir}/out" chromium_base_sdk:sdk
 }
 
 check() {
