@@ -1,0 +1,78 @@
+Keep known MinGW name and macro collisions outside the jumbo units.
+
+Adapted for Qt WebEngine 6.11.2 from msys2/MINGW-packages commit
+445675b045ac9d3de8fc75cb22e01df0525a4891, patch 0037.
+Our V8 is built separately, so its bundled-target hunks are omitted.
+Local validation scope is recorded in tests/jumbo-build.
+
+--- a/src/3rdparty/chromium/content/browser/BUILD.gn
++++ b/src/3rdparty/chromium/content/browser/BUILD.gn
+@@ -2537,7 +2537,9 @@
+     ]
+   }
+ 
+-  jumbo_excluded_sources = []
++  # Unqualified features:: resolves to content::features when merged with
++  # files that open that namespace.
++  jumbo_excluded_sources = [ "renderer_host/render_frame_host_impl.cc" ]
+ 
+   if (enable_bluetooth_emulation) {
+     deps += [
+--- a/src/3rdparty/chromium/extensions/browser/BUILD.gn
++++ b/src/3rdparty/chromium/extensions/browser/BUILD.gn
+@@ -96,6 +96,9 @@
+ jumbo_source_set("browser_sources") {
+   visibility = [ "./*" ]
+ 
++  # g_test_observer also defined in message_tracker.cc
++  jumbo_excluded_sources = [ "service_worker/service_worker_task_queue.cc" ]
++
+   sources = [
+     "activity.cc",
+     "activity.h",
+--- a/src/3rdparty/chromium/net/BUILD.gn
++++ b/src/3rdparty/chromium/net/BUILD.gn
+@@ -165,7 +165,8 @@
+ }
+ 
+ jumbo_component("net") {
+-  jumbo_excluded_sources = []
++  # kVersionKey also defined in http/http_server_properties_manager.cc
++  jumbo_excluded_sources = [ "http/transport_security_persister.cc" ]
+   sources = [
+     "base/address_family.cc",
+     "base/address_family.h",
+--- a/src/3rdparty/chromium/services/network/BUILD.gn
++++ b/src/3rdparty/chromium/services/network/BUILD.gn
+@@ -10,6 +10,8 @@
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+ jumbo_component("network_service") {
++  # TaskRunner() also defined in resource_scheduler/resource_scheduler.cc
++  jumbo_excluded_sources = [ "url_loader.cc" ]
+   sources = [
+     "accept_ch_frame_interceptor.cc",
+     "accept_ch_frame_interceptor.h",
+--- a/src/3rdparty/chromium/third_party/blink/renderer/core/BUILD.gn
++++ b/src/3rdparty/chromium/third_party/blink/renderer/core/BUILD.gn
+@@ -459,6 +459,8 @@
+   jumbo_excluded_sources += rebase_path([ "image_loader.cc" ], "", "loader")
+   jumbo_excluded_sources += rebase_path([ "create_window.cc" ], "", "page")
+   jumbo_excluded_sources += rebase_path([ "link_highlight_impl.cc" ], "", "paint")
++  # ScopedMaskLuminanceLayer / ToMaskSourceIfSVGMask also in box_painter_base.cc
++  jumbo_excluded_sources += rebase_path([ "svg_mask_painter.cc" ], "", "paint")
+   jumbo_excluded_sources += rebase_path([ "scroll_animator.cc" ], "", "scroll")
+   jumbo_excluded_sources += rebase_path([ "soft_navigation_heuristics.cc" ], "", "timing")
+   jumbo_excluded_sources += [ "//third_party/blink/renderer/bindings/core/v8/script_decoder.cc" ]
+--- a/src/3rdparty/chromium/third_party/blink/renderer/platform/BUILD.gn
++++ b/src/3rdparty/chromium/third_party/blink/renderer/platform/BUILD.gn
+@@ -1697,6 +1697,9 @@
+ 
+   jumbo_excluded_sources = [
+     "bindings/parkable_string_manager.cc",
++    # jpeglib.h pulls in <shlwapi.h> on mingw, whose StrCat -> StrCatW macro
++    # breaks blink's StrCat() in every later file of the jumbo unit.
++    "image-encoders/image_encoder.cc",
+     "mediastream/media_stream_audio_source.cc",
+     "mediastream/media_stream_audio_track.cc",
+     "peerconnection/rtc_video_decoder_adapter.cc",

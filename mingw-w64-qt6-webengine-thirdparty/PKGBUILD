@@ -4,7 +4,7 @@ _realname=qt6-webengine
 pkgbase=mingw-w64-${_realname}-thirdparty
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}-thirdparty")
 pkgver=6.11.2
-pkgrel=4
+pkgrel=5
 pkgdesc='Private third-party static archives for Qt6 WebEngine (mingw-w64)'
 arch=(any)
 mingw_arch=('ucrt64' 'clang64')
@@ -15,6 +15,13 @@ msys2_references=(
   'archlinux: qt6-webengine'
   "cpe: cpe:/a:qt:qt"
 )
+# Keep the producer and consumer on the same Chromium jumbo layout.
+# Larger units amortize GCC's Chromium header parsing; preserve local overrides.
+if [[ ${MINGW_PACKAGE_PREFIX} == *clang* ]]; then
+  : "${QTWEBENGINE_JUMBO:=20}"
+else
+  : "${QTWEBENGINE_JUMBO:=50}"
+fi
 license=('spdx:BSD-3-Clause AND GFDL-1.3-no-invariants-only AND GPL-2.0-only AND GPL-3.0-only AND LGPL-3.0-only' 'custom')
 depends=("${MINGW_PACKAGE_PREFIX}-ffmpeg"
          "${MINGW_PACKAGE_PREFIX}-freetype"
@@ -105,7 +112,8 @@ source=("https://download.qt.io/official_releases/qt/${pkgver%.*}/${pkgver}/subm
         thirdparty-extra-targets.list
         QtWebEngineNinjaGraph.py
         QtRepairWebEngineNinja.py
-        0140-cmake-extra-gn-args.patch)
+        0140-cmake-extra-gn-args.patch
+        0141-chromium-jumbo-collisions.patch)
 sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             'c59e77c033c1f58f048b81e16a5f9a47f459e4e302b0da9125f73b20f9ff1dff'
             '16221ed5a9414f5c965cd8a5efa6d9ccd2aec88b3d5ef5f8e811546ae7a39927'
@@ -154,7 +162,8 @@ sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
             '5aa1cb50799d5c960373c871cc54523d8a793116da11fd99b7adfb049de902a8'
             '7f299556a4a2c018221edf3dc5f7429746c0515d0cb09131ad4662a26442e2d0'
             '83da9ac2e55eb17be5e83518cc1500ef6734569ba5207c307b6c4f42e43542f7'
-            '92e5427a1104355c68c76517352e92e8a179d64783b266300007931788a3ff2c')
+            '92e5427a1104355c68c76517352e92e8a179d64783b266300007931788a3ff2c'
+            '7291c5421e14f07f1269487785b051086b1ac77de33a5b25a954caa4245a8a86')
 
 
 apply_patch_with_msg() {
@@ -177,12 +186,12 @@ build_ninja_batch() {
   shift
   local _target
 
-  if ninja -C "${_ninja_dir}" -k 0 "$@"; then
+  if ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" -k 0 "$@"; then
     return 0
   fi
 
   for _target in "$@"; do
-    ninja -C "${_ninja_dir}" "${_target}" || \
+    ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" "${_target}" || \
       warning "skipping unbuildable generated target: ${_target}"
   done
 }
@@ -260,13 +269,28 @@ prepare() {
   apply_patch_with_msg \
     0127-chromium-shim-headers-subst-root.patch \
     0128-chromium-xnnpack-long-targets.patch \
-    0140-cmake-extra-gn-args.patch
+    0140-cmake-extra-gn-args.patch \
+    0141-chromium-jumbo-collisions.patch
 
   # Chromium uses the shared V8 of its generation instead of compiling its own.
   python "${MINGW_PREFIX}/share/v8-c140/integration/apply.py" --hide-bundled src/3rdparty/chromium
 }
 
 build() {
+  [[ ${QTWEBENGINE_JUMBO} =~ ^[0-9]+$ ]] || {
+    error "QTWEBENGINE_JUMBO must be a nonnegative integer"; return 1;
+  }
+  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
+  export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+  local -a _ninja_flags
+  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
+  local -a _jumbo_cmake
+  if [[ ${QTWEBENGINE_JUMBO} == 0 ]]; then
+    _jumbo_cmake=(-DFEATURE_webengine_jumbo_build=OFF)
+  else
+    _jumbo_cmake=("-DFEATURE_webengine_jumbo_build=${QTWEBENGINE_JUMBO}")
+  fi
+
   local _build_tmp="${srcdir}/build-tmp-${MSYSTEM}"
   rm -rf "${_build_tmp}"
   install -d "${_build_tmp}"
@@ -278,7 +302,8 @@ build() {
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
   cmake -Wno-dev \
     -GNinja \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    "${_jumbo_cmake[@]}" \
+    -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX} \
     -DPython3_EXECUTABLE=${MINGW_PREFIX}/bin/python \
     -DQT_FEATURE_qtpdf_build=OFF \
@@ -325,8 +350,8 @@ build() {
   cmd //c subst ${_subst_drive} "$(cygpath -w "${srcdir}")"
   trap 'cmd //c subst Q: //D > /dev/null 2>&1 || true' RETURN
 
-  local _ninja_dir_real="${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64"
-  local _ninja_dir="${_subst_src}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64"
+  local _ninja_dir_real="${srcdir}/build-${MSYSTEM}/src/core/Release/AMD64"
+  local _ninja_dir="${_subst_src}/build-${MSYSTEM}/src/core/Release/AMD64"
   local _ninja_dir_mixed="$(cygpath -m "${_ninja_dir_real}")"
   # Ninja runs from the subst drive, so shim headers resolve against it too.
   export CHROMIUM_SOURCE_TREE_ROOT="${_subst_drive}/${_pkgfn}/src/3rdparty/chromium"
@@ -338,7 +363,7 @@ build() {
   # serial one-ninja-per-target fallback, and each of those reloads the entire
   # manifest set.  Must run before the first compile.
   python "${srcdir}/QtRepairWebEngineNinja.py" \
-    "${_subst_drive}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64"
+    "${_subst_drive}/build-${MSYSTEM}/src/core/Release/AMD64"
 
   local _private_dir="${srcdir}/qtwebengine-thirdparty-private"
   local _private_bin="${_private_dir}/bin"
@@ -382,8 +407,8 @@ build() {
   install -Dm644 "${srcdir}/thirdparty-extra-targets.list" \
     "${_private_dir}/thirdparty-extra-targets.list"
 
-  ninja -C "${_ninja_dir}" obj/base/base/precompile.h-cc.gch
-  ninja -C "${_ninja_dir}" -t targets all \
+  ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" obj/base/base/precompile.h-cc.gch
+  ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" -t targets all \
     | sed -n 's/: cxx$//p' \
     | grep -E 'precompile\.h-cc\.gch$' \
     > "${_private_dir}/thirdparty-pch-targets.list"
@@ -402,7 +427,7 @@ build() {
   # this build graph, so every batch containing one aborts and falls back to one
   # ninja per target -- 337 no-op invocations at ~7s each, 40 min of a 341 min
   # run.  The consumer never compiles them either; drop them up front.
-  ninja -C "${_ninja_dir}" -t targets all \
+  ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" -t targets all \
     | sed -n 's/: [^ ]*$//p' \
     | grep -E -- '-shared-message-ids\.h$' \
     | grep -v -- '\.test-mojom-' \
@@ -417,7 +442,7 @@ build() {
     "${_private_dir}/thirdparty-archive-targets.list"
   build_ninja_targets_from_list "${_ninja_dir}" \
     "${_private_dir}/thirdparty-object-targets.list"
-  ninja -C "${_ninja_dir}" QtWebEngineCoreSandbox
+  ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" QtWebEngineCoreSandbox
 
   # Ship everything the build actually produced, not just the third-party
   # subset it was asked to build: the remainder was compiled here to satisfy
@@ -493,16 +518,27 @@ build() {
     transport_security_state_generator.exe
     convert_dict.exe
   )
-  ninja -C "${_ninja_dir}" \
+  ninja "${_ninja_flags[@]}" -C "${_ninja_dir}" \
     gen/net/http/transport_security_state_static.h \
     gen/third_party/metrics_proto/chrome_user_metrics_extension.pb.h \
     "${_private_tools[@]}"
   for _tool in "${_private_tools[@]}"; do
     install -Dm755 "${_ninja_dir}/${_tool}" "${_private_bin}/${_tool}"
   done
+  /usr/bin/python3 - "${srcdir}/qtwebengine-build-profile-${MSYSTEM}.json" "${QTWEBENGINE_JUMBO}" "${pkgver}" <<'PYPROFILE'
+import json,sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({"qt_version":sys.argv[3],"build_type":"Release","jumbo_merge_limit":int(sys.argv[2])},indent=2)+chr(10))
+PYPROFILE
+
 }
 
 package_qt6-webengine-thirdparty() {
+  # Preserve the actual build profile even when makepkg --repackage is used
+  # later with different environment overrides.
+  install -Dm644 "${srcdir}/qtwebengine-build-profile-${MSYSTEM}.json" \
+    "${pkgdir}${MINGW_PREFIX}/share/qt6-webengine-private/build-profile.json"
+
   depends+=("${MINGW_PACKAGE_PREFIX}-qt6-base"
             "${MINGW_PACKAGE_PREFIX}-qt6-httpserver")
   groups=("${MINGW_PACKAGE_PREFIX}-qt6")
@@ -549,17 +585,17 @@ package_qt6-webengine-thirdparty() {
     --include='*.pdl' \
     --include='third_party/devtools-frontend/***' \
     --exclude='*' \
-    "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/" \
+    "${srcdir}/build-${MSYSTEM}/src/core/Release/AMD64/gen/" \
     "${_private_chromium_dst}/gen/"
-  install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/net/http/transport_security_state_static.h" \
+  install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/Release/AMD64/gen/net/http/transport_security_state_static.h" \
     "${_private_chromium_dst}/net/http/transport_security_state_static.h"
-  install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/third_party/blink/public/strings/grit/blink_strings.h" \
+  install -Dm644 "${srcdir}/build-${MSYSTEM}/src/core/Release/AMD64/gen/third_party/blink/public/strings/grit/blink_strings.h" \
     "${_private_chromium_dst}/third_party/blink/public/strings/grit/blink_strings.h"
   rsync -a --prune-empty-dirs \
     --include='*/' \
     --include='*.pb.h' \
     --exclude='*' \
-    "${srcdir}/build-${MSYSTEM}/src/core/RelWithDebInfo/AMD64/gen/third_party/metrics_proto" \
+    "${srcdir}/build-${MSYSTEM}/src/core/Release/AMD64/gen/third_party/metrics_proto" \
     "${_private_chromium_dst}/third_party/"
   rsync -a --prune-empty-dirs \
     --exclude='icu/***' \
