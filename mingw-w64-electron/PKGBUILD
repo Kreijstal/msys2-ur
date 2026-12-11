@@ -4,7 +4,7 @@ _realname=electron
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 pkgver=38.5.0
-pkgrel=1
+pkgrel=2
 # Electron 38.5.0 pins Chromium 140.0.7339.249, which has no source tarball;
 # .207 plus the upstream .207..249 delta stands in for it.
 _chromiumver=140.0.7339.207
@@ -82,6 +82,7 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/chro
         0127-mingw-third_party-zlib.patch
         0201-mingw-electron.patch
         0202-mingw-node.patch
+        0203-chromium-jumbo.patch
         args.gn)
 noextract=("chromium-${_chromiumver}.tar.xz")
 sha256sums=('8d0ca453c3a055cbbca7588ba04a5117812e6e827d72611d3fbc88ba5f1f118b'
@@ -118,7 +119,8 @@ sha256sums=('8d0ca453c3a055cbbca7588ba04a5117812e6e827d72611d3fbc88ba5f1f118b'
             'b821e99857b72d81ff408513eb06b92a6e03f0677bdbae302e178c91d4cd9758'
             '3a2e1f3c3cf12b472e4bdad31b50ef4763448e45cd45df5081b0cd66325a3628'
             '1e790e0c07338f3156f60f084d1d81e0a6c89fa0c9d98104fd6f42d89caa9340'
-            '49d70141d6206f093ebd7378d81919447480a65489ab7efc5d4405375a09b785')
+            'b97474385ca73303ccefe9f1e4d6247130ae5e074c4919dec97cdfeaebe8bf59'
+            '1856ac0a07b2a7d208e514e69b4095d9051e661e0c01c768a6d622565c695485')
 
 _src="chromium-${_chromiumver}"
 
@@ -200,6 +202,11 @@ EOF
 }
 
 build() {
+  # Default to one Ninja job per CPU; NINJAFLAGS can lower memory use.
+  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
+  local -a _ninja_flags
+  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
+
   local _root="$(cygpath -m "${srcdir}/${_src}")"
   local _prefix="$(cygpath -m "${MINGW_PREFIX}")"
   local _out="${srcdir}/out"
@@ -222,7 +229,7 @@ build() {
     --manifest "${_prefix}/share/chromium-base-${_slot}/manifest.json" \
     --source "${_root}" --out "$(cygpath -m "${_out}")"
 
-  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja -C "${_out}" electron
+  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja "${_ninja_flags[@]}" -C "${_out}" electron
 }
 
 check() {

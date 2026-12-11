@@ -1,0 +1,410 @@
+Enable jumbo compilation of Electron 38's Chromium 140 targets.
+
+Uses the existing GN jumbo templates. Compile namespace, macro and header-order
+collisions separately; the exclusions are checked against Electron's patched
+sources. The shared base target retains its existing SDK layout.
+
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -6,6 +6,7 @@
+ import("//build/buildflag_header.gni")
+ import("//build/config/compiler/pgo/pgo.gni")
+ import("//build/config/features.gni")
++import("//build/config/jumbo.gni")
+ import("//build/config/linux/pangocairo/pangocairo.gni")
+ import("//build/config/ozone.gni")
+ import("//build/config/ui.gni")
+@@ -54,7 +55,47 @@
+   import("//build/config/apple/mobile_config.gni")  # For `target_platform`
+ }
+ 
+-source_set("browser") {
++jumbo_source_set("browser") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources = [
++      "attribution_reporting/attribution_storage_sql.cc",
++      "btm/btm_short_visit_observer.cc",
++      "devtools/protocol/fedcm_handler.cc",
++      "devtools/protocol/page_handler.cc",
++      "devtools/protocol/webauthn_handler.cc",
++      "file_system_access/features.cc",
++      "file_system_access/file_system_access_watcher_manager.cc",
++      "file_system_access/file_system_chooser.cc",
++      "find_request_manager.cc",
++      "generic_sensor/frame_sensor_provider_proxy.cc",
++      "geolocation/geolocation_service_impl.cc",
++      "hid/hid_service.cc",
++      "interest_group/bidding_and_auction_serializer.cc",
++      "interest_group/interest_group_permissions_checker.cc",
++      "interest_group/interest_group_update_manager.cc",
++      "interest_group/trusted_signals_fetcher.cc",
++      "media/capture/desktop_capture_device.cc",
++      "media/cdm_storage_database.cc",
++      "media/cdm_storage_manager.cc",
++      "preloading/prefetch/prefetch_url_loader_interceptor.cc",
++      "preloading/prerender/prerender_no_vary_search_commit_deferring_condition.cc",
++      "preloading/prerender/prerender_no_vary_search_hint_commit_deferring_condition.cc",
++      "renderer_host/dwrite_font_proxy_impl_win.cc",
++      "renderer_host/media/in_process_video_capture_device_launcher.cc",
++      "renderer_host/media/media_stream_manager.cc",
++      "renderer_host/media/media_stream_power_logger.cc",
++      "renderer_host/media/render_frame_audio_input_stream_factory.cc",
++      "renderer_host/page_impl.cc",
++      "renderer_host/render_frame_host_impl.cc",
++      "renderer_host/render_widget_host_view_aura.cc",
++      "security/dip/document_isolation_policy_reporter.cc",
++      "webrtc/webrtc_internals.cc",
++      "webui/web_ui_data_source_impl.cc",
++    ]
++  }
++
+   # Only the public target should depend on this. All other targets (even
+   # internal content ones) should depend on the public one.
+   visibility = [
+@@ -201,6 +242,7 @@
+     "//device/fido",
+     "//device/gamepad",
+     "//device/vr/public/mojom:isolated_xr_service",
++    "//electron/build/config:generate_mas_config",
+     "//google_apis",
+     "//gpu/command_buffer/client:gles2_implementation",
+     "//gpu/command_buffer/client:gles2_interface",
+@@ -286,7 +328,6 @@
+     "//third_party/blink/public:resources",
+     "//third_party/blink/public:scaled_resources",
+     "//third_party/blink/public/common",
+-    "//third_party/blink/public/common",
+     "//third_party/blink/public/common:font_enumeration_table_proto",
+     "//third_party/blink/public/common:preloading_headers",
+     "//third_party/blink/public/strings",
+@@ -345,7 +386,6 @@
+     "//ui/webui/resources",
+     "//v8",
+     "//v8:v8_version",
+-    "//electron/build/config:generate_mas_config",
+   ]
+ 
+   public_deps = [
+@@ -3095,7 +3135,6 @@
+     ]
+     if (is_mingw) {
+       sources -= [
+-        "renderer_host/legacy_render_widget_host_win.cc",
+         "installedapp/fetch_related_win_apps_task.cc",
+         "installedapp/fetch_related_win_apps_task.h",
+         "installedapp/native_win_app_fetcher.h",
+@@ -3109,6 +3148,7 @@
+         "renderer_host/input/stylus_handwriting_callback_sink_win.h",
+         "renderer_host/input/stylus_handwriting_controller_win.cc",
+         "renderer_host/input/stylus_handwriting_controller_win.h",
++        "renderer_host/legacy_render_widget_host_win.cc",
+         "speech/tts_win.cc",
+       ]
+     }
+@@ -3147,7 +3187,7 @@
+     }
+ 
+     if (is_qtwebengine) {
+-       sources -= [ "accessibility/browser_accessibility_state_impl_win.cc" ]
++      sources -= [ "accessibility/browser_accessibility_state_impl_win.cc" ]
+     }
+   }
+ 
+--- a/extensions/browser/BUILD.gn
++++ b/extensions/browser/BUILD.gn
+@@ -4,6 +4,7 @@
+ 
+ import("//build/config/chromeos/ui_mode.gni")
+ import("//build/config/features.gni")
++import("//build/config/jumbo.gni")
+ import("//components/guest_view/buildflags/buildflags.gni")
+ import("//extensions/buildflags/buildflags.gni")
+ import("//pdf/features.gni")
+@@ -87,7 +88,25 @@
+ # nodes" and could be easily toggled on-and-off through dependencies for
+ # different platforms).
+ # See also https://crbug.com/883570.
+-source_set("browser_sources") {
++jumbo_source_set("browser_sources") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources = [
++      "api/declarative_webrequest/webrequest_action.cc",
++      "api/declarative_webrequest/webrequest_condition.cc",
++      "api/declarative_webrequest/webrequest_condition_attribute.cc",
++      "api/hid/hid_device_manager.cc",
++      "api/usb/usb_device_manager.cc",
++      "api/usb/usb_device_resource.cc",
++      "api/web_request/web_request_api.cc",
++      "api/web_request/web_request_proxying_websocket.cc",
++      "guest_view/web_view/web_view_guest.cc",
++      "service_worker/service_worker_task_queue.cc",
++      "service_worker/worker_id_set.cc",
++    ]
++  }
++
+   visibility = [ "./*" ]
+ 
+   sources = [
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -7,6 +7,7 @@
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/cronet/config.gni")
+ import("//build/config/features.gni")
++import("//build/config/jumbo.gni")
+ import("//crypto/features.gni")
+ import("//net/features.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+@@ -152,7 +153,45 @@
+   sources = [ "device_bound_sessions/proto/storage.proto" ]
+ }
+ 
+-component("net") {
++jumbo_component("net") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources = [
++      "base/ip_endpoint.cc",
++      "base/network_interfaces_win.cc",
++      "cert/internal/system_trust_store.cc",
++      "cert/internal/trust_store_win.cc",
++      "cert/x509_util_win.cc",
++      "device_bound_sessions/session_binding_utils.cc",
++      "filter/gzip_source_stream.cc",
++      "http/http_cache.cc",
++      "http/http_cache_transaction.cc",
++      "http/http_proxy_connect_job.cc",
++      "http/http_stream_factory_job.cc",
++      "http/http_stream_factory_job_controller.cc",
++      "http/transport_security_persister.cc",
++      "proxy_resolution/proxy_config_service.cc",
++      "proxy_resolution/win/dhcp_pac_file_fetcher_win.cc",
++      "quic/quic_chromium_client_stream.cc",
++      "quic/quic_session_pool.cc",
++      "reporting/reporting_header_parser.cc",
++      "reporting/reporting_service.cc",
++      "socket/tls_stream_attempt.cc",
++      "socket/transport_connect_job.cc",
++      "spdy/spdy_stream.cc",
++      "ssl/client_cert_store_win.cc",
++      "ssl/ssl_platform_key_win.cc",
++      "third_party/mozilla_win/cert/win_util.cc",
++      "url_request/url_request_error_job.cc",
++      "url_request/url_request_http_job.cc",
++      "url_request/url_request_job.cc",
++      "url_request/url_request_redirect_job.cc",
++      "websockets/websocket_frame.cc",
++      "websockets/websocket_http3_handshake_stream.cc",
++    ]
++  }
++
+   sources = [
+     "base/address_family.cc",
+     "base/address_family.h",
+@@ -3681,7 +3720,8 @@
+   ]
+   dict = "data/fuzzer_dictionaries/net_data_url_fuzzer.dict"
+ 
+-  # IsTokenChar() and ToLowerASCII() are surprisingly slow in instrumented builds.
++  # IsTokenChar() and ToLowerASCII() are surprisingly slow in instrumented
++  # builds.
+   libfuzzer_options = [ "max_len=100000" ]
+ }
+ 
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -3,12 +3,22 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/features.gni")
++import("//build/config/jumbo.gni")
+ import("//mojo/public/tools/bindings/mojom.gni")
+ import("//net/features.gni")
+ import("//services/network/public/cpp/features.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ 
+-component("network_service") {
++jumbo_component("network_service") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources = [
++      "known_legacy_scope_domains_delegate.cc",
++      "url_loader.cc",
++    ]
++  }
++
+   sources = [
+     "accept_ch_frame_interceptor.cc",
+     "accept_ch_frame_interceptor.h",
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -6,6 +6,7 @@
+ import("//build/config/arm.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/dcheck_always_on.gni")
++import("//build/config/jumbo.gni")
+ import("//build/config/python.gni")
+ import("//build/config/ui.gni")
+ import("//build/nocompile.gni")
+@@ -240,7 +241,52 @@
+   ]
+ }
+ 
+-component("core") {
++jumbo_component("core") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources =
++        rebase_path([
++                      "annotation/annotation_agent_impl.cc",
++                      "css/clip_path_paint_image_generator.cc",
++                      "css/css_primitive_value.cc",
++                      "css/css_unresolved_color_value.cc",
++                      "css/properties/css_color_function_parser.cc",
++                      "dom/subscriber.cc",
++                      "fetch/attribution_reporting_to_mojom.cc",
++                      "fileapi/public_url_manager.cc",
++                      "frame/attribution_src_loader.cc",
++                      "frame/cached_permission_status.cc",
++                      "frame/local_frame_mojo_handler.cc",
++                      "html/anchor_element_viewport_position_tracker.cc",
++                      "html/html_permission_element.cc",
++                      "html/track/cue_timeline.cc",
++                      "html/track/text_track.cc",
++                      "html/track/vtt/vtt_cue_layout_algorithm.cc",
++                      "inspector/inspector_style_sheet.cc",
++                      "layout/flex/flex_layout_algorithm.cc",
++                      "layout/mathml/math_scripts_layout_algorithm.cc",
++                      "layout/svg/layout_svg_rect.cc",
++                      "loader/frame_fetch_context.cc",
++                      "loader/image_loader.cc",
++                      "page/create_window.cc",
++                      "paint/link_highlight_impl.cc",
++                      "paint/pre_paint_tree_walk.cc",
++                      "paint/svg_mask_painter.cc",
++                      "scroll/scroll_animator.cc",
++                      "speculation_rules/speculation_rule_set.cc",
++                      "streams/miscellaneous_operations.cc",
++                      "streams/queue_with_sizes.cc",
++                      "style/style_crossfade_image.cc",
++                      "timing/performance_timing_for_reporting.cc",
++                      "timing/soft_navigation_heuristics.cc",
++                    ],
++                    "",
++                    ".")
++    jumbo_excluded_sources +=
++        filter_include(blink_core_sources_bindings, [ "*script_decoder.cc" ])
++  }
++
+   output_name = "blink_core"
+ 
+   visibility = []  # Allow re-assignment of list.
+@@ -395,6 +441,7 @@
+     "//components/shared_highlighting/core/common",
+     "//components/subresource_filter/core/common",
+     "//components/web_package",
++    "//electron/build/config:generate_mas_config",
+     "//gin",
+     "//gpu/config",
+     "//mojo/public/cpp/bindings",
+@@ -425,7 +472,6 @@
+     "//ui/gfx/geometry",
+     "//ui/gfx/geometry:geometry_skia",
+     "//ui/strings",
+-    "//electron/build/config:generate_mas_config",
+   ]
+ 
+   if (is_mac) {
+@@ -1422,9 +1468,9 @@
+ source_set("unit_tests") {
+   testonly = true
+ 
+-  # If you create a new subdirectory 'foo' that contains unit tests, list them in
+-  # 'foo/build.gni' to define blink_core_tests_foo, and add any dependencies in
+-  # the deps section below.
++  # If you create a new subdirectory 'foo' that contains unit tests, list them
++  # in 'foo/build.gni' to define blink_core_tests_foo, and add any dependencies
++  # in the deps section below.
+   sources = rebase_path(blink_core_tests_accessibility, "", "accessibility")
+   sources += rebase_path(blink_core_tests_animation, "", "animation")
+   sources += rebase_path(blink_core_tests_annotation, "", "annotation")
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -7,6 +7,7 @@
+ import("//build/compiled_action.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/features.gni")
++import("//build/config/jumbo.gni")
+ import("//build/config/ui.gni")
+ import("//build/nocompile.gni")
+ import("//media/media_options.gni")
+@@ -335,7 +336,32 @@
+   ]
+ }
+ 
+-component("platform") {
++jumbo_component("platform") {
++  jumbo_excluded_sources = []
++  if (is_mingw) {
++    # Keep namespace, macro and header-order collisions in separate units.
++    jumbo_excluded_sources = [
++      "audio/hrtf_elevation.cc",
++      "audio/up_sampler.cc",
++      "bindings/parkable_string_manager.cc",
++      "fonts/font_size_adjust.cc",
++      "fonts/opentype/open_type_math_support.cc",
++      "fonts/shaping/shape_result.cc",
++      "fonts/shaping/stretchy_operator_shaper.cc",
++      "graphics/begin_frame_provider.cc",
++      "graphics/color.cc",
++      "graphics/compositing/pending_layer.cc",
++      "image-encoders/image_encoder.cc",
++      "mediastream/media_stream_audio_source.cc",
++      "mediastream/media_stream_audio_track.cc",
++      "peerconnection/rtc_video_decoder_adapter.cc",
++      "peerconnection/rtc_video_decoder_factory.cc",
++      "theme/web_theme_engine_default.cc",
++      "widget/input/elastic_overscroll_controller.cc",
++      "widget/input/widget_base_input_handler.cc",
++    ]
++  }
++
+   visibility = []  # Allow re-assignment of list.
+   visibility = [
+     "//third_party/blink/*",
+@@ -344,6 +370,8 @@
+   output_name = "blink_platform"
+ 
+   sources = [
++    "//electron/shell/renderer/electron_smooth_round_rect.cc",
++    "//electron/shell/renderer/electron_smooth_round_rect.h",
+     "accept_languages_watcher.h",
+     "animation/animation_translation_util.cc",
+     "animation/animation_translation_util.h",
+@@ -1656,8 +1684,6 @@
+     "widget/widget_base.h",
+     "widget/widget_base_client.h",
+     "windows_keyboard_codes.h",
+-    "//electron/shell/renderer/electron_smooth_round_rect.h",
+-    "//electron/shell/renderer/electron_smooth_round_rect.cc",
+   ]
+ 
+   sources -= blink_platform_avx_files
+@@ -1856,8 +1882,8 @@
+   if (use_dawn) {
+     deps += [ "//third_party/dawn/src/dawn/wire" ]
+   } else {
+-    # If Dawn is not used, use the proc table. This gives the WebGPU implementation
+-    # something to link to, though WebGPU won't be supported.
++    # If Dawn is not used, use the proc table. This gives the WebGPU
++    # implementation something to link to, though WebGPU won't be supported.
+     deps += [ "//third_party/dawn/src/dawn:proc" ]
+   }
+ 
