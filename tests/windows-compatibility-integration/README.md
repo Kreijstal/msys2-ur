@@ -63,3 +63,20 @@ The workflow covers 13 dependencies behaviorally and checks the wider graph's
 runtime selection. Existing per-library tests supply additional coverage.
 Authenticated CIM/WSMan, real SQL Server/LocalDB/FILESTREAM and broader provider
 compatibility remain unfinished. Experimental binaries remain unpublished.
+
+## Local service provider
+
+Run `bash tests/windows-compatibility-integration/check-services.sh` from MSYS2
+with both PowerShell packages installed. Each STA and MTA process reads
+Winmgmt through Get-Service, Get-CimInstance and System.Management. It checks
+the running state, display name, host PID and service dependency associations.
+The CIM association query returns both directions, so the test requires it to
+include every prerequisite identified by the directed WMI query and service
+controller. No service control command is issued.
+
+The runner matches loaded DLL hashes against the source archives pinned in
+each installed PowerShell build. The [December results](services-20261212.json)
+also summarize the installed prerequisite audit and compare its exact package
+versions with the two published msys2ur databases. Version differences count
+older releases of existing packages. The audit's connection flags refer to
+remote WSMan and SQL Server. This local provider check does not exercise either.
