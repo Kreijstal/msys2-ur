@@ -32,3 +32,9 @@ if ($Baseline) { $fixtureArguments += '--baseline' }
 $result = $method.Invoke($null, $arguments)
 if ($result -ne 0) { throw 'Bundled synchronous result ownership checks failed' }
 'PASS original PowerShell bundled-source MMI borrowed synchronous result ownership'
+if (!$Baseline) {
+    $async = $assembly.GetType('RunAsync', $true)
+    $driver = [IO.Path]::GetFullPath($type.GetProperty('DriverPath').GetValue($null))
+    $null = $async.GetMethod('Check').Invoke($null, @($driver))
+    'PASS original PowerShell bundled-source MMI asynchronous result ownership'
+}

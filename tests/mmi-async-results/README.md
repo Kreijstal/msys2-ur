@@ -38,3 +38,41 @@ from each feed, and ran the [service fixture](../windows-compatibility-integrati
 in STA and MTA. The loaded MMI hash matched the new feed. WMI and
 ServiceController matched their original package archives. These are isolated
 integration tests. The original PowerShell archives still bundle release 18.
+
+## PowerShell 7.4.20-27
+
+Both [rebuilt packages](powershell-results-20261212.json) require MMI3
+3.0.0-19 at build time. Their bundled MMI DLLs match that release. Of 93
+NuGet inputs per environment, only MMI changed from PowerShell release 26.
+The CLANG64 source lock matches the new license closure. UCRT64 uses its
+own native owners and hashes.
+
+With release 19 installed, run `makepkg --cleanbuild --noconfirm` from the
+PowerShell recipe in each MSYS2 environment. Extract the packages and the
+resolved runtime archives into a fresh root. The following commands assume
+the extraction root is named runtime. Run the first command in each prefix.
+
+```sh
+bash tests/mmi-sync-results/check-powershell.sh "results-${MSYSTEM,,}" "runtime/${MSYSTEM,,}"
+bash tests/powershell-deps/check-runtime-only.sh runtime smoke
+bash tests/windows-compatibility-integration/check-services.sh "$PWD/runtime"
+bash tests/sqlclient-results/check.sh "$PWD/runtime"
+```
+
+Each STA and MTA run passed 409 synchronous checks and 24 asynchronous
+lifetime cases. The native peer is loaded by absolute path in the test
+process. The runtime-only check runs separately with no SDK or installed
+feed. The SqlClient fixture uses a loopback TDS peer.
+
+After installing both native packages on the build host, we repeated the
+service check and verified all installed dependencies and package owners.
+
+```sh
+pacman -Qkk mingw-w64-{clang,ucrt}-x86_64-powershell
+/usr/bin/python3 tests/powershell-deps/audit-installed-prerequisites.py /clang64 /ucrt64
+bash tests/windows-compatibility-integration/check-services.sh
+```
+
+The SDK emitted CA1846 warnings. Build logs also contain CA1052 and, in
+CLANG64, NETSDK1106. Both builds completed successfully. No real SQL
+Server, LocalDB or authenticated remote WSMan test ran.

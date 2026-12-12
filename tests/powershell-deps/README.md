@@ -6,7 +6,7 @@ Microsoft.Windows.Compatibility have source artifacts but still require broader
 compatibility verification. The historical NETStandard1.x restore reports below
 are separate archival work and do not count as missing current PowerShell dependencies.
 
-A fresh [installed prerequisite audit](installed-prerequisites-20261109.json)
+The [release 27 installed prerequisite audit](../mmi-async-results/powershell-results-20261212.json)
 checks each environment against its own shipped build closure: 100 native
 packages in CLANG64, 99 in UCRT64, and 93 source NuGet archives per environment.
 Versions, archive hashes and recorded native owners all match. These are build
@@ -17,8 +17,8 @@ full behavior and the three incomplete direct dependencies remain unverified.
 
 MMI3 3.0.0-19 releases undelivered asynchronous clones when callbacks are
 suppressed or observers throw. [Ownership and local provider checks](../mmi-async-results/README.md)
-cover the candidate in both environments. PowerShell release 26 still bundles
-MMI3 release 18. The [updated source inventory](remaining-source-audit-20261212.json)
+cover the rebuilt PowerShell 7.4.20-27 packages in both environments.
+Both bundle MMI3 release 19. The [updated source inventory](remaining-source-audit-20261212.json)
 includes the new patch.
 
 MMI3 3.0.0-16 fixes borrowed error-data deletion during CimException construction;
