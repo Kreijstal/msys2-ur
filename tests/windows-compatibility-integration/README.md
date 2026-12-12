@@ -131,3 +131,31 @@ its types. GitHub release digests matched all 30 archives and eight indexes.
 With these indexes, an empty pacman database resolves all PowerShell
 7.4.20-26 build requirements except the MMI and SqlClient revisions listed
 in the record. Both older packages remain available.
+
+## Local service, performance and event providers
+
+Run in CLANG64 and UCRT64 from the repository root with a fresh output directory.
+
+```sh
+bash tests/windows-compatibility-integration/check.sh NEW_OUTPUT --local-providers
+```
+
+This read-only mode compares the running EventLog service across
+ServiceController, WMI and PerformanceCounter. It matches the PID before
+and after reading a live thread count. It then reads a System event in
+reverse order and looks up the same record number through WMI and an
+EventLog XPath query. It records no event text or process identifiers.
+It requires the English Process counter names and a readable nonempty
+System log. A service restart or log rotation can invalidate a sample.
+
+The first standalone runs flagged mscoreei.dll. The existing native C probe
+queries Windows performance data without a managed runtime. This mode
+accepts only Framework module paths also observed by that probe and rejects
+managed Framework assemblies. The default document test retains its empty
+allowlist and its current-user DPAPI requirement.
+
+[Release 27 results](local-providers-20261212.json) cover 14 provider
+assertions plus 36 graph and loading checks per run in standalone .NET and
+PowerShell STA and MTA. Both prefixes passed. The separate CLANG64 document
+rerun over SSH stopped at current-user DPAPI with access denied. Remote
+providers, SQL Server and LocalDB remain unverified.

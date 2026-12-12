@@ -34,7 +34,7 @@ sealed class DocumentProjection : CustomReflectionContext
     }
 }
 
-public static class CompatibilityIntegration
+public static partial class CompatibilityIntegration
 {
     static void Require(bool condition, string message, List<string> checks)
     {
@@ -42,7 +42,7 @@ public static class CompatibilityIntegration
         checks.Add(message);
     }
 
-    public static string Run(string root, string graphFile)
+    public static string Run(string root, string graphFile, bool localProviders = false)
     {
         Directory.CreateDirectory(root);
         var checks = new List<string>();
@@ -57,6 +57,38 @@ public static class CompatibilityIntegration
                 "Loaded exported types: " + dependency + " (" + exported + ")", checks);
         }
 
+        var exercised = localProviders ? CheckLocalProviders(checks) : CheckDocument(root, checks);
+        var assemblies = dependencies.Concat(new[] { "System.Windows.Extensions" }).Distinct().Select(name => {
+            var assembly = Assembly.Load(new AssemblyName(name));
+            return new { name, identity = assembly.FullName, path = assembly.Location,
+                sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location))).ToLowerInvariant() };
+        }).ToArray();
+        static bool FrameworkPath(string path) =>
+            path.Replace('\\', '/').Contains("/Microsoft.NET/Framework", StringComparison.OrdinalIgnoreCase);
+        var nativeBaseline = localProviders
+            ? File.ReadAllLines(Path.Combine(root, "..", "perf-provider-baseline.txt"))
+            : Array.Empty<string>();
+        var providers = new List<string>();
+        foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            if (!loaded.IsDynamic && FrameworkPath(loaded.Location))
+                throw new Exception("Managed Framework assembly loaded: " + loaded.Location);
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (System.Diagnostics.ProcessModule module in process.Modules)
+        {
+            if (!FrameworkPath(module.FileName)) continue;
+            if (!nativeBaseline.Contains(module.FileName, StringComparer.OrdinalIgnoreCase))
+                throw new Exception("Unexpected Framework module: " + module.FileName);
+            providers.Add(module.FileName);
+        }
+        return JsonSerializer.Serialize(new { runtime = Environment.Version.ToString(),
+            apartment = Thread.CurrentThread.GetApartmentState().ToString(), checks, assertions = checks.Count,
+            dependency_ids_loaded = dependencies.Length, cross_library_behavior_ids = exercised,
+            assemblies, providers, local_providers = localProviders, provider_connection_attempted = localProviders, full_dependency_goal_complete = false },
+            new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    static string[] CheckDocument(string root, List<string> checks)
+    {
         var registration = new RegistrationBuilder();
         registration.ForType<DocumentTitle>().Export<IDocumentTitle>();
         using var catalog = new TypeCatalog(new[] { typeof(DocumentTitle) }, registration);
@@ -177,24 +209,12 @@ public static class CompatibilityIntegration
             "System.Configuration.ConfigurationManager", "System.Drawing.Common", "System.IO.Packaging", "System.Reflection.Context",
             "System.Runtime.Caching", "System.Security.Cryptography.Pkcs", "System.Security.Cryptography.ProtectedData",
             "System.Security.Cryptography.Xml", "System.ServiceModel.Syndication", "System.Text.Encoding.CodePages" };
-        var assemblies = dependencies.Concat(new[] { "System.Windows.Extensions" }).Distinct().Select(name => {
-            var assembly = Assembly.Load(new AssemblyName(name));
-            return new { name, identity = assembly.FullName, path = assembly.Location,
-                sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location))).ToLowerInvariant() };
-        }).ToArray();
-        foreach (System.Diagnostics.ProcessModule module in System.Diagnostics.Process.GetCurrentProcess().Modules)
-            if (module.FileName.Replace('\\', '/').Contains("/Microsoft.NET/Framework", StringComparison.OrdinalIgnoreCase))
-                throw new Exception("Framework implementation loaded: " + module.FileName);
-        return JsonSerializer.Serialize(new { runtime = Environment.Version.ToString(),
-            apartment = Thread.CurrentThread.GetApartmentState().ToString(), checks, assertions = checks.Count,
-            dependency_ids_loaded = dependencies.Length, cross_library_behavior_ids = exercised,
-            assemblies, provider_connection_attempted = false, full_dependency_goal_complete = false },
-            new JsonSerializerOptions { WriteIndented = true });
+        return exercised;
     }
 
     public static int Main(string[] args)
     {
-        string json = Run(args[0], args[1]);
+        string json = Run(args[0], args[1], args.Length == 4 && args[3] == "--local-providers");
         File.WriteAllText(args[2], json);
         Console.WriteLine("PASS cross-library compatibility pipeline: " + JsonDocument.Parse(json).RootElement.GetProperty("assertions").GetInt32() + " assertions");
         return 0;

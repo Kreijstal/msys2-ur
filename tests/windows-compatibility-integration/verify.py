@@ -24,10 +24,21 @@ core_manifest = json.loads(core_manifest_path.read_text())
 expected_desktop_divergences = {'System.Configuration.ConfigurationManager', 'System.Drawing.Common',
                                 'System.IO.Packaging', 'System.Security.Cryptography.ProtectedData', 'Microsoft.Win32.SystemEvents',
                                 'System.Diagnostics.EventLog', 'System.DirectoryServices', 'System.Security.Permissions', 'System.Windows.Extensions'}
+local = '--local-providers' in sys.argv[2:]
+assert not (local and baseline)
 for mode in ['standalone', 'powershell-STA', 'powershell-MTA']:
     record = json.loads((out / (mode + '.json')).read_text())
-    assert record['dependency_ids_loaded'] == 35 and len(record['cross_library_behavior_ids']) == 13
-    assert record['assertions'] >= 60 and not record['provider_connection_attempted']
+    assert record['dependency_ids_loaded'] == 35
+    assert record.get('local_providers', False) == local
+    assert record['provider_connection_attempted'] == local
+    if local:
+        assert set(record['cross_library_behavior_ids']) == {
+            'System.Management', 'System.Diagnostics.EventLog',
+            'System.Diagnostics.PerformanceCounter', 'System.ServiceProcess.ServiceController'}
+        assert record['assertions'] == len(record['checks']) == 50
+    else:
+        assert len(record['cross_library_behavior_ids']) == 13
+        assert record['assertions'] >= 60
     if not baseline:
         assert len(record['assemblies']) == 36, 'Final check must inventory all direct assemblies and Windows.Extensions'
     if mode.startswith('powershell-'):
