@@ -55,7 +55,7 @@ internal static class Program
         Identity(typeof(ProtectedData),"8.0.0");
         byte[] data=Encoding.UTF8.GetBytes("PowerShell source-built DPAPI Grüße 世界 😀");
         byte[] entropy=RandomNumberGenerator.GetBytes(24);
-        foreach (var scope in new[]{DataProtectionScope.CurrentUser,DataProtectionScope.LocalMachine})
+        foreach (var scope in new[]{DataProtectionScope.LocalMachine,DataProtectionScope.CurrentUser})
         {
             byte[] encrypted=ProtectedData.Protect(data,entropy,scope);
             Require(!encrypted.SequenceEqual(data),"DPAPI did not encrypt");
@@ -63,6 +63,7 @@ internal static class Program
             Throws<CryptographicException>(()=>ProtectedData.Unprotect(encrypted,new byte[]{42},scope));
             encrypted[encrypted.Length-1]^=1;
             Throws<CryptographicException>(()=>ProtectedData.Unprotect(encrypted,entropy,scope));
+            Console.WriteLine($"PASS: DPAPI {scope} round-trip, entropy and tampering");
         }
         Throws<ArgumentNullException>(()=>ProtectedData.Protect(null,null,DataProtectionScope.CurrentUser));
         Throws<CryptographicException>(()=>ProtectedData.Unprotect(new byte[]{1,2,3},null,DataProtectionScope.CurrentUser));
@@ -185,7 +186,15 @@ internal static class Program
 
     static async Task<int> Main()
     {
-        RegistryAcl(); Dpapi(); Packaging(); Ldap(); await WinHttp();
+        // Collect independent failures without allowing a partial package pass.
+        var failures = new System.Collections.Generic.List<Exception>();
+        foreach (Action check in new Action[] { RegistryAcl, Dpapi, Packaging, Ldap })
+        {
+            try { check(); }
+            catch (Exception error) { failures.Add(new Exception(check.Method.Name, error)); }
+        }
+        try { await WinHttp(); }
+        catch (Exception error) { failures.Add(new Exception(nameof(WinHttp), error)); }
         using var process=Process.GetCurrentProcess();
         foreach(ProcessModule module in process.Modules)
         {
@@ -193,6 +202,7 @@ internal static class Program
             Require(!path.Contains("\\Microsoft.NET\\Framework",StringComparison.OrdinalIgnoreCase),"Framework dependency loaded: "+path);
             if(new[]{"wldap32.dll","winhttp.dll","crypt32.dll","advapi32.dll"}.Contains(module.ModuleName,StringComparer.OrdinalIgnoreCase)) Console.WriteLine("NATIVE: "+path);
         }
+        if (failures.Count != 0) throw new AggregateException(failures);
         Console.WriteLine("PASS: all five source-built Windows library packages");
         return 0;
     }
