@@ -96,15 +96,19 @@ internal static class Program
         Require(config.ConnectionStrings.ConnectionStrings["sample"].ConnectionString=="Data Source=example.invalid","Connection string parse failed");
         config.AppSettings.Settings.Add("saved","source-built");config.Save(ConfigurationSaveMode.Modified);
         Require(ConfigurationManager.OpenMappedExeConfiguration(map,ConfigurationUserLevel.None).AppSettings.Settings["saved"].Value=="source-built","Configuration save/reopen failed");
+        string bad=Path.Combine(dir,"invalid.config");File.WriteAllText(bad,"<configuration><appSettings>");
+        Throws<ConfigurationErrorsException>(()=>ConfigurationManager.OpenMappedExeConfiguration(new ExeConfigurationFileMap{ExeConfigFilename=bad},ConfigurationUserLevel.None).GetSection("appSettings"));
+        Console.WriteLine("PASS: private XML configuration read/save/reopen, Unicode, connection strings and malformed XML");
+    }
+    static void CurrentUserProtection()
+    {
         var provider=new DpapiProtectedConfigurationProvider();
         provider.Initialize("probe",new System.Collections.Specialized.NameValueCollection{{"useMachineProtection","false"}});
         var xml=new XmlDocument();xml.LoadXml("<secret>Grüße 世界 😀</secret>");
         XmlNode encrypted=provider.Encrypt(xml.DocumentElement);
         Require(encrypted.OuterXml.IndexOf("Grüße",StringComparison.Ordinal)<0,"Configuration DPAPI encryption failed");
         Require(provider.Decrypt(encrypted).InnerText=="Grüße 世界 😀","Configuration DPAPI decrypt failed");
-        string bad=Path.Combine(dir,"invalid.config");File.WriteAllText(bad,"<configuration><appSettings>");
-        Throws<ConfigurationErrorsException>(()=>ConfigurationManager.OpenMappedExeConfiguration(new ExeConfigurationFileMap{ExeConfigFilename=bad},ConfigurationUserLevel.None).GetSection("appSettings"));
-        Console.WriteLine("PASS: private XML configuration read/save/reopen, Unicode, connection strings, DPAPI provider and malformed XML");
+        Console.WriteLine("PASS: current-user DPAPI configuration provider");
     }
     static void Caching()
     {
@@ -205,7 +209,7 @@ internal static class Program
             string data=Path.Combine(Environment.CurrentDirectory,"diagnostic-data");Directory.CreateDirectory(data);
             switch(args[1]) {
                 case "timer":SystemEventTimer();break;case "drawing":Drawing();break;
-                case "config":Configuration(data);break;case "caching":Caching();break;
+                case "config":Configuration(data);CurrentUserProtection();break;case "caching":Caching();break;
                 case "messages":MessageResources();break;case "event-services":EventLogsAndServices();break;
                 case "performance":PerformanceCounters();break;case "directory":DirectoryServices();break;
                 case "identities":Identities();break;default:throw new ArgumentException("Unknown mode");
@@ -216,8 +220,24 @@ internal static class Program
             return 0;
         }
         string dir=Path.Combine(Environment.CurrentDirectory,"private-data");Directory.CreateDirectory(dir);
-        Identities();SystemEventTimer();Drawing();WindowsExtensionsAndPermissions();Configuration(dir);Caching();MessageResources();EventLogsAndServices();DirectoryServices();
+        Identities();
+        var failures = new List<Exception>();
+        void Run(Action probe, string name = null)
+        {
+            try { probe(); }
+            catch (Exception error) { failures.Add(new Exception(name ?? probe.Method.Name, error)); }
+        }
+        Run(SystemEventTimer);
+        Run(Drawing);
+        Run(WindowsExtensionsAndPermissions);
+        Run(() => Configuration(dir), nameof(Configuration));
+        Run(CurrentUserProtection);
+        Run(Caching);
+        Run(MessageResources);
+        Run(EventLogsAndServices);
+        Run(DirectoryServices);
         CheckNativeModules(Array.Empty<string>());
+        if (failures.Count != 0) throw new AggregateException(failures);
         Console.WriteLine("PASS: source-built Windows library checks; PerformanceCounter tested separately against native OS baseline");return 0;
     }
 }
