@@ -223,10 +223,13 @@ internal static class MarsCancelChecks
             var names=new SubjectAlternativeNameBuilder();names.AddDnsName("localhost");names.AddIpAddress(IPAddress.Loopback);request.CertificateExtensions.Add(names.Build());
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
             using var generated=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
-            // Schannel needs a provider-backed key for server credentials. A
-            // default-key-set import owns a temporary key deleted on disposal;
-            // no trust store or PersistKeySet flag is used.
-            using var certificate=new X509Certificate2(generated.Export(X509ContentType.Pfx),"",X509KeyStorageFlags.DefaultKeySet);
+            // Schannel requires a provider-backed key. Some build accounts
+            // cannot import into their user profile. The test owns this key
+            // and deletes it on disposal in either scope.
+            var scope = Environment.GetEnvironmentVariable("MARS_TEST_MACHINE_KEY") == "1"
+                ? X509KeyStorageFlags.MachineKeySet : X509KeyStorageFlags.DefaultKeySet;
+            using var certificate = new X509Certificate2(generated.Export(X509ContentType.Pfx), "", scope);
+            Console.WriteLine("Loopback certificate scope: " + scope);
             foreach(bool encrypted in new[]{false,true})foreach(var mode in new[]{"command","token","timeout","error"})await Run(mode,encrypted?certificate:null);
             var implementation=typeof(SqlConnection).Assembly;
             Require(Path.GetFullPath(implementation.Location).StartsWith(Path.GetFullPath(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase),"Consumer uses its own restored or bundled source SqlClient");

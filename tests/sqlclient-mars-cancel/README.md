@@ -54,3 +54,20 @@ Protocol references: [ATTENTION](https://learn.microsoft.com/en-us/openspecs/win
 [DONE_ATTN](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/f8aa004e-bf76-4f94-bd5b-39597a888146),
 [TLS handshake encapsulation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/cc823ca8-4867-4387-819d-cc5c19da5732),
 [encrypted traffic after the handshake](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/d62e225b-d865-4ccc-8f73-de1ef49e30d4).
+
+## Release 27 regression
+
+The [December 12 run](results-20261212.json) used SqlClient 4.9.1-5 and
+PowerShell 7.4.20-27. The default certificate import failed with access
+denied on the SSH builder before any queries ran. On that host we used
+a temporary machine-scoped key for the fixture's self-signed certificate.
+
+```sh
+MARS_TEST_MACHINE_KEY=1 bash tests/sqlclient-mars-cancel/check.sh NEW_OUTPUT
+MARS_TEST_MACHINE_KEY=1 bash tests/sqlclient-mars-cancel/check-powershell.sh NEW_PWSH_OUTPUT
+```
+
+The opt-in changes only the test key's storage scope. The fixture disposes
+the certificate, requests no key persistence and changes no trust settings.
+Each environment passed 448 assertions in standalone .NET, PowerShell STA
+and PowerShell MTA. Both plaintext and TLS runs used the loopback peer.

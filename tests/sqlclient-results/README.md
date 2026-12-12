@@ -28,3 +28,13 @@ environment selected the same SqlClient 4.9.1-5 implementation.
 | UCRT64 | 87955c1acea2b8ea3e668da90f6107b71936b092eebe871d59a6a4e259e0e6f2 |
 
 Real SQL Server and LocalDB checks are tracked in [sqlclient-realdb](../sqlclient-realdb/README.md).
+
+The [release 27 run](../sqlclient-mars-cancel/results-20261212.json) adds
+a separate pooled case. After the first two batches, the client closes
+its logical connection and opens a second with the same settings. The
+peer accepts one physical socket and one login. It requires the reset bit
+on the third batch alone, acknowledges the reset and returns the same
+two result sets. The client also checks the physical connection identifier
+and clears only this test's pool. All four installed PowerShell runs passed.
+This covers the reset request and client reuse. A real server is still
+needed to check the resulting database state.
