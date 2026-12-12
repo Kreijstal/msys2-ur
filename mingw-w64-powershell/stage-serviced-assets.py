@@ -78,6 +78,19 @@ for asset in assets.values():
     if asset['file_version']:
         entry['fileVersion'] = asset['file_version']
     target[asset['library']]['runtime'][asset['relative_path']] = entry
+# The SDK console output can omit the Filipino satellite from this source package.
+resource = 'fil-PH/Humanizer.resources.dll'
+entry = 'lib/net8.0/' + resource
+with zipfile.ZipFile(feed / 'humanizer.core.2.14.1.nupkg') as package:
+    assert package.read('lib/net8.0/Humanizer.dll') == (app / 'Humanizer.dll').read_bytes()
+    satellite = package.read(entry)
+destination = app / resource
+destination.parent.mkdir(exist_ok=True)
+if destination.exists():
+    assert destination.read_bytes() == satellite
+else:
+    destination.write_bytes(satellite)
+target['Humanizer.Core/2.14.1']['resources'][entry] = {'locale': 'fil-PH'}
 manifest_path.unlink()
 manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
 receipt = {'assets': assets, 'original_deps_sha256': sha(original),

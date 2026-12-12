@@ -10,7 +10,7 @@
  printf '#define TARGET_RELATIVE L"../lib/powershell/7/pwsh.exe"\n' > "$root/launcher-config.h"
 --- a/workflows/powershell-full-sdk/audit-payload.py
 +++ b/workflows/powershell-full-sdk/audit-payload.py
-@@ -22,6 +22,28 @@
+@@ -22,6 +22,34 @@
          for relative, digest in record['assets'].items():
              assert sha(z.read(relative)) == digest, (name, relative)
              expected['Modules/' + name + '/' + relative] = digest
@@ -35,6 +35,12 @@
 +    if item['file_version']:
 +        entry['fileVersion'] = item['file_version']
 +    original_target[item['library']]['runtime'][item['relative_path']] = entry
++with zipfile.ZipFile(feed / 'humanizer.core.2.14.1.nupkg') as package:
++    resources = {n for n in package.namelist() if n.startswith('lib/net8.0/') and n.endswith('/Humanizer.resources.dll')}
++    assert len(resources) == 49
++    for entry in resources:
++        expected[entry.removeprefix('lib/net8.0/')] = sha(package.read(entry))
++original_target['Humanizer.Core/2.14.1']['resources']['lib/net8.0/fil-PH/Humanizer.resources.dll'] = {'locale': 'fil-PH'}
 +assert json.loads((output / 'pwsh.deps.json').read_text()) == original_manifest
  actual = {p.relative_to(output).as_posix(): sha(p.read_bytes()) for p in output.rglob('*') if p.is_file()}
  assert actual == expected, (sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected)))

@@ -16,3 +16,11 @@ foreach ($property in $receipt.assets.PSObject.Properties) {
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($expected).FileVersion -ne $record.file_version) { throw "Serviced file version differs: $name" }
 }
 Write-Output 'PASS nine serviced source runtime assets override older desktop framework copies'
+
+$humanizer = [Reflection.Assembly]::Load('Humanizer')
+$resources = [Resources.ResourceManager]::new('Humanizer.Properties.Resources', $humanizer)
+$filipino = [cultureinfo]::GetCultureInfo('fil-PH')
+if ($resources.GetString('TimeSpanHumanize_MultipleMinutes', $filipino) -cne '{0} minuto') {
+    throw 'Missing Filipino Humanizer translation'
+}
+Write-Output 'PASS Filipino Humanizer resource lookup'
