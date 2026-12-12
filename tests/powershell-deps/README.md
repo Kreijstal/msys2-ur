@@ -15,6 +15,46 @@ has no SQL Server service or installed LocalDB version, and WinRM remains stoppe
 Authorized live provider/database settings are the next external prerequisite;
 full behavior and the three incomplete direct dependencies remain unverified.
 
+### Release 27 repository check
+
+The [December 12 repository comparison](release-inputs-20261212.json) used
+fresh MSYS2 databases and the GitHub release indexes. Both prefixes resolve
+all package names. An empty pacman database still needs two newer versions
+for a build, MMI3 3.0.0-19 and SqlClient 4.9.1-5. The published versions
+are 3.0.0-1 and 4.9.1-1. Neither is needed separately at runtime.
+
+We downloaded all 93 source packages per prefix and compared their NuGet
+archives to the recorded build inputs. UCRT64 matched 91. CLANG64 matched
+90, with Humanizer 2.14.1-1 also differing from the installed 2.14.1-2.
+The published Humanizer satisfies the recipe. In separate extracted copies
+of release 27, we replaced all 50 Humanizer DLLs with the corresponding
+published net8.0 assets. Both copies passed
+[the resource check](check-humanizer-resources.ps1) for 49 cultures and
+the Filipino translation. Byte-for-byte reproduction of the CLANG64
+Humanizer input remains open.
+
+For the runtime test we extracted the unmodified PowerShell archives with
+the eight CLANG64 and ten UCRT64 dependencies selected by pacman. Both
+passed `bash check-runtime-only.sh clean run` without an installed SDK or
+NuGet feed in the test roots.
+
+To repeat the comparison, put the three upstream databases and both
+msys2ur databases under SNAPSHOT/sync. Save the output of
+`gh release view msys2ur-clang64 --json assets` as SNAPSHOT/clang64.json
+and repeat for UCRT64. Run from this directory with the two PowerShell
+package paths in CLANG64 then UCRT64 order.
+
+```sh
+python3 audit-release-inputs.py SNAPSHOT CLANG64_PACKAGE UCRT64_PACKAGE --download
+```
+
+The audit verifies release asset digests against the corresponding database
+and checks DLLs mapped to source archives in the application manifest.
+It reports version gaps and byte differences in JSON. A successful audit
+can still report unresolved dependencies.
+
+### MMI3 validation
+
 MMI3 3.0.0-19 releases undelivered asynchronous clones when callbacks are
 suppressed or observers throw. [Ownership and local provider checks](../mmi-async-results/README.md)
 cover the rebuilt PowerShell 7.4.20-27 packages in both environments.
