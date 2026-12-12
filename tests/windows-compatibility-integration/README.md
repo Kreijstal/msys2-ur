@@ -108,3 +108,26 @@ the expected source packages, which the check reads from the installed feed.
 [December results](associations-20261212.json) cover the installed release 25
 and extracted release 26 in both apartments. These checks use the local
 provider and do not test remote WSMan.
+
+## Windows library publication on 2026-12-12
+
+The [release record](publication-20261212.json) covers 15 packages per prefix
+from the November 9 configuration and libraries builds. The original package
+archives had been cleaned. We checked the installed pacman mtree against the
+November build information hashes, verified each installed payload file and
+matched each NuGet archive to its November SHA-256. We ran
+`makepkg --repackage --noconfirm` with the original recipes and verified
+every packaged payload file against the same mtree. The new native archives
+carry December packaging metadata. The separate December source rebuilds
+remain unpublished. The current-user DPAPI pass belongs to November.
+
+A fresh net8.0 consumer per prefix pinned all 15 NuGet versions. The build
+used an empty cache, `--source` pointing to the extracted feed and
+`-p:RestoreAdditionalProjectSources=` to exclude the SDK's installed feed.
+Each restore listed one source and matched every archive byte for byte.
+The consumer loaded each assembly from its output directory and enumerated
+its types. GitHub release digests matched all 30 archives and eight indexes.
+
+With these indexes, an empty pacman database resolves all PowerShell
+7.4.20-26 build requirements except the MMI and SqlClient revisions listed
+in the record. Both older packages remain available.
