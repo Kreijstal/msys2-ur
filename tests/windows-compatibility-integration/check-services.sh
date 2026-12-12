@@ -2,14 +2,20 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 for prefix in /clang64 /ucrt64; do
+  app="${1:-}$prefix"
+  export DOTNET_ROOT=$(cygpath -am "$prefix/lib/dotnet")
+  export DOTNET_ROOT_X64=$DOTNET_ROOT
   for mode in STA MTA; do
-    "$prefix/bin/pwsh.exe" -NoProfile -NonInteractive "-$mode" -ExecutionPolicy Bypass \
+    "$app/bin/pwsh.exe" -NoProfile -NonInteractive "-$mode" -ExecutionPolicy Bypass \
       -File "$(cygpath -am "$here/ServiceProvider.ps1")" -Mode "$mode" |
       /usr/bin/python3 -c '
 import hashlib, json, pathlib, sys, zipfile
 prefix = pathlib.Path(sys.argv[1])
 record = json.load(sys.stdin)
-closure = json.loads((prefix / "share/doc/powershell/license-closure.json").read_text())
+if record["directQueries"] != 8:
+    raise ValueError("Incomplete direct association checks")
+app = pathlib.Path(sys.argv[2])
+closure = json.loads((app / "share/doc/powershell/license-closure.json").read_text())
 archives = closure["source_nuget_archives"]
 if len(record["hashes"]) != 3:
     raise ValueError("Expected three runtime assemblies")
@@ -29,6 +35,6 @@ for name, digest in record["hashes"].items():
         raise ValueError(f"No matching source assembly for {name}")
 record["prefix"] = prefix.name
 print(json.dumps(record))
-' "$prefix"
+' "$prefix" "$app"
   done
 done

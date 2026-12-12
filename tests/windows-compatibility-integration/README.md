@@ -91,3 +91,20 @@ with NU1101 despite the same version being installed. Adding ServiceController
 back must allow restore with only ProtectedData supplied by the installed feed.
 Each configuration gets a fresh package cache. The test also checks that the
 installed-only consumer has a single source.
+
+### Direct MMI association checks
+
+The service check also calls the synchronous and asynchronous MMI associator
+and reference APIs with full rows and with keys only. It follows Winmgmt's
+prerequisites in the Dependent to Antecedent direction and compares both
+result sets with ServiceController. It checks the presence of DisplayName
+only on full service rows. Short-lived results are copied while valid, then
+read after session disposal and compacting garbage collection.
+
+For extracted packages, run `bash tests/windows-compatibility-integration/check-services.sh EXTRACT_ROOT`
+with both prefix directories under EXTRACT_ROOT. Each launcher uses the
+corresponding installed .NET runtime. The archive's license closure identifies
+the expected source packages, which the check reads from the installed feed.
+[December results](associations-20261212.json) cover the installed release 25
+and extracted release 26 in both apartments. These checks use the local
+provider and do not test remote WSMan.

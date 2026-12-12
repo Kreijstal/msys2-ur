@@ -41,6 +41,10 @@ try {
         foreach ($item in $controllers + $associates) { $item.Dispose() }
         $related.Dispose()
     }
+    Add-Type -Path (Join-Path $PSScriptRoot ServiceAssociations.cs) -ReferencedAssemblies @(
+        [Microsoft.Management.Infrastructure.CimInstance].Assembly.Location,
+        "System.Linq", "System.Collections", "System.Threading")
+    $directQueries = [ServiceAssociations]::Run($cim, [string[]]$names)
     $hashes = @{}
     foreach ($assembly in @([Microsoft.Management.Infrastructure.CimInstance].Assembly,
                              [System.Management.ManagementObject].Assembly,
@@ -51,7 +55,7 @@ try {
         $hashes[$assembly.GetName().Name] = (Get-FileHash $assembly.Location).Hash
     }
     [pscustomobject]@{ mode=$Mode; version=$PSVersionTable.PSVersion.ToString()
-        prerequisites=$names; hashes=$hashes } | ConvertTo-Json -Compress
+        prerequisites=$names; directQueries=$directQueries; hashes=$hashes } | ConvertTo-Json -Compress
 } finally {
     $service.Dispose()
     $wmi.Dispose()
