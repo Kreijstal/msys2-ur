@@ -1,0 +1,100 @@
+--- a/Internal/Operations/CimAsyncClassObserverProxy.cs
++++ b/Internal/Operations/CimAsyncClassObserverProxy.cs
+@@ -40,13 +40,14 @@
+                 currentItem = new CimClass(ClassHandle);
+             }
+ 
++            bool delivered = false;
+             try
+             {
+-                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle);
++                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle, out delivered);
+             }
+             finally
+             {
+-                if (_shortenLifetimeOfResults)
++                if (_shortenLifetimeOfResults || !delivered)
+                 {
+                     if (currentItem != null)
+                     {
+--- a/Internal/Operations/CimAsyncIndicationObserverProxy.cs
++++ b/Internal/Operations/CimAsyncIndicationObserverProxy.cs
+@@ -42,13 +42,14 @@
+                 currentItem = new CimSubscriptionResult(instanceHandle, bookMark, machineID);
+             }
+ 
++            bool delivered = false;
+             try
+             {
+-                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle);
++                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle, out delivered);
+             }
+             finally
+             {
+-                if (_shortenLifetimeOfResults)
++                if (_shortenLifetimeOfResults || !delivered)
+                 {
+                     if (currentItem != null)
+                     {
+--- a/Internal/Operations/CimAsyncInstanceObserverProxy.cs
++++ b/Internal/Operations/CimAsyncInstanceObserverProxy.cs
+@@ -49,13 +49,14 @@
+                 currentItem.SetCimSessionInstanceId(this._CimSessionInstanceID);
+             }
+ 
++            bool delivered = false;
+             try
+             {
+-                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle);
++                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle, out delivered);
+             }
+             finally
+             {
+-                if (_shortenLifetimeOfResults)
++                if (_shortenLifetimeOfResults || !delivered)
+                 {
+                     if (currentItem != null)
+                     {
+--- a/Internal/Operations/CimAsyncMethodResultObserverProxy.cs
++++ b/Internal/Operations/CimAsyncMethodResultObserverProxy.cs
+@@ -50,13 +50,14 @@
+                 currentItem = new CimMethodResult(backingInstance);
+             }
+ 
++            bool delivered = false;
+             try
+             {
+-                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle);
++                this.ProcessNativeCallback(callbackProcessingContext, currentItem, moreResults, operationResult, errorMessage, errorDetailsHandle, out delivered);
+             }
+             finally
+             {
+-                if (_shortenLifetimeOfResults)
++                if (_shortenLifetimeOfResults || !delivered)
+                 {
+                     if (currentItem != null)
+                     {
+--- a/Internal/Operations/CimAsyncObserverProxyBase.cs
++++ b/Internal/Operations/CimAsyncObserverProxyBase.cs
+@@ -39,8 +39,10 @@
+             bool moreResults,
+             MI_Result operationResult,
+             string errorMessage,
+-            MI_Instance errorDetailsHandle)
++            MI_Instance errorDetailsHandle,
++            out bool delivered)
+         {
++            delivered = false;
+             Debug.Assert(callbackProcessingContext != null, "We should never get called with a null callbackProcessingContext");
+ 
+             if (!moreResults)
+@@ -59,7 +61,8 @@
+             else if (currentItem != null)
+             {
+                 Debug.Assert(operationResult == MI_Result.MI_RESULT_OK, "Assumming that instances are reported back only on success");
+-                this.OnNextInternal(callbackProcessingContext, currentItem);
++                // Record transfer before completion callbacks can fail.
++                delivered = this.OnNextInternal(callbackProcessingContext, currentItem);
+             }
+ 
+             CimException exception = CimException.GetExceptionIfMiResultFailure(operationResult, errorMessage, errorDetailsHandle);

@@ -7,7 +7,7 @@ feed=$(cygpath -am "${2:-$MINGW_PREFIX/lib/dotnet/library-packs}")
 export DOTNET_ROOT=$(cygpath -am "$MINGW_PREFIX/lib/dotnet") DOTNET_ROOT_X64=$(cygpath -am "$MINGW_PREFIX/lib/dotnet")
 export DOTNET_CLI_HOME=$(cygpath -am "$out/cli-home") NUGET_PACKAGES=$(cygpath -am "$out/cache")
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 MSBuildEnableWorkloadResolver=false
-cp "$here/SyncResultChecks.cs" "$out/Program.cs"
+cp "$here/${MMI_RESULT_TEST:-SyncResultChecks}.cs" "$out/Program.cs"
 key=$here/MicrosoftShared.pubkey.hex
 [[ -f $key ]] || key=$here/../../mingw-w64-dotnet-mmi3/MicrosoftShared.pubkey.hex
 /usr/bin/python3 - "$key" "$out/Friend.public.snk" <<'PY'
@@ -22,7 +22,7 @@ XML
 cat > "$out/NuGet.config" <<XML
 <configuration><packageSources><clear/><add key="source-port" value="$feed"/></packageSources></configuration>
 XML
-"$MINGW_PREFIX/lib/dotnet/dotnet.exe" build "$(cygpath -am "$out/Check.csproj")" -c Release --configfile "$(cygpath -am "$out/NuGet.config")" -p:UseSharedCompilation=false -v:minimal
+"$MINGW_PREFIX/lib/dotnet/dotnet.exe" build "$(cygpath -am "$out/Check.csproj")" -c Release --configfile "$(cygpath -am "$out/NuGet.config")" -p:RestoreAdditionalProjectSources= -p:UseSharedCompilation=false -v:minimal
 /usr/bin/python3 - "$out" "${2:-$MINGW_PREFIX/lib/dotnet/library-packs}" <<'PY'
 from pathlib import Path
 import hashlib,sys,zipfile

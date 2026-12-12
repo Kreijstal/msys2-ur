@@ -15,6 +15,12 @@ has no SQL Server service or installed LocalDB version, and WinRM remains stoppe
 Authorized live provider/database settings are the next external prerequisite;
 full behavior and the three incomplete direct dependencies remain unverified.
 
+MMI3 3.0.0-19 releases undelivered asynchronous clones when callbacks are
+suppressed or observers throw. [Ownership and local provider checks](../mmi-async-results/README.md)
+cover the candidate in both environments. PowerShell release 26 still bundles
+MMI3 release 18. The [updated source inventory](remaining-source-audit-20261212.json)
+includes the new patch.
+
 MMI3 3.0.0-16 fixes borrowed error-data deletion during CimException construction;
 92 assertions pass in clean builds, fresh installed consumers and PowerShell
 7.4.20-22 STA/MTA modes in both environments.
@@ -75,7 +81,7 @@ source/settings assertions each, including 12 authentication/settings assertions
 The separate full-server TLS requirements remain intact; no live SQL Server or
 LocalDB gate has run. [Preparation evidence](../sqlclient-realdb/README.md).
 
-The [current remaining-gate audit](remaining-gates-20261109.json) distinguishes
+The [November remaining-gate audit](remaining-gates-20261109.json) distinguishes
 implemented SqlClient LPC routing from pending real-server validation and preserves
 the unfinished native/provider requirements. Its [source inventory](remaining-source-audit-20261109.json)
 categorizes MMI guards and pins the Microsoft LPC implementation reference.

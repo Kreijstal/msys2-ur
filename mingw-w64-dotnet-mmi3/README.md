@@ -201,3 +201,10 @@ real provider is involved. The ABI gate compares 12 public function tables,
 125 slots,551 outer parameter shapes,12 U1 boolean parameters and eight structure
 layouts against compiler-derived native declarations. Private MOF/XML tables,
 callback signature semantics and full provider behavior remain outside this audit.
+
+Release 19 releases native clones immediately when the asynchronous observer
+is suppressed or throws before accepting the item. Successful long-lived
+results still belong to the observer. The native peer counts clone and delete
+calls for instances, classes, indications and method results in both lifetime
+modes. Run `MMI_RESULT_TEST=AsyncResultChecks bash check-sync-results.sh NEW_OUTPUT`
+to check the installed package.

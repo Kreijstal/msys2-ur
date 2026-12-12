@@ -58,3 +58,7 @@ __declspec(dllexport) MI_Operation *reset_driver(unsigned selected_mode){
     return &operation;
 }
 __declspec(dllexport) unsigned driver_count(unsigned kind,unsigned item){if(kind==3)return item==0?closed:calls;return kind<3&&item<3?counts[kind][item]:999;}
+/* Borrowed callback input with the same clone/delete accounting. */
+__declspec(dllexport) void *callback_source(unsigned kind){
+    return kind < 2 ? &sources[kind].value : NULL;
+}
