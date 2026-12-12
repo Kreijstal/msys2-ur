@@ -1642,3 +1642,28 @@ SDK10 logging/DI update (2026-10-29): installed original NET10 abstractions10.0.
 SDK10 configuration prerequisite update (2026-10-29): Roslyn4.8 original NS2 Common/CSharp/Workspaces/CSharp.Workspaces packaged and installed from pinned e0917286 source. Clean makepkg, archive/source audits and installed-feed consumer pass;all12144 listed APIs,140 resource sets/42112 strings,56 DLL assets and8 regenerated files pass. Pacman23 files/0 altered;25 pre-existing Roslyn archives unchanged. [Commands and evidence](../roslyn48-netstandard/package-results-20261029.txt). The original NS2 binding generator and four NET10 configuration projects compile105 unchanged inputs and pass generated binding with emitted-IL interceptor verification;299 CLR declarations match, but StringValues has one retained strict nullable-interface mismatch. [Prototype evidence](../sdk10-configuration-gen/prototype-results-20261029.txt). Formal configuration packaging,additional original tool/framework profiles,full logging/console/SDK10/PowerShell7.6 and earlier compatibility gates remain open;catalog counts remain50/53 direct,52 transitive,106 artifacts including4 experimental.
 
 SDK10 configuration package update (2026-10-29): four original NET10 archives10.0.2 plus original NS2 Roslyn4.8 Binder generator now packaged and installed,105 unchanged C# inputs. Clean makepkg,source/archive audits,actual offline source NuGet7.3 restore,generated-interceptor IL/runtime and original Binder opt-in/namespace/unsupported-framework target checks pass. All299 checked CLR entries,18 resource sets/260 values,13 satellites and5 PDB associations pass. Strict StringValues nullable parity remains FAILED with one original-source discrepancy. Pacman130 files/0 altered;Primitives6 package13 files/0 altered. [Exact commands and retained failed gate](../sdk10-configuration-gen/package-results-20261029.txt). The next7 original logging/options projects are frozen as raw declarations;full SDK10/PowerShell7.6 and earlier compatibility gates remain open. Catalog counts stay50/53 direct,52 transitive,106 artifacts including4 experimental.
+
+## Runtime-only PowerShell installation check
+
+The [December 12 transaction record](runtime-only-20261212.json) lists the
+PowerShell 7.4.20-26 candidates and their resolved dependencies. Pacman used
+an empty local package database with the MSYS2 sync databases and the two
+published msys2ur indexes. All 18 downloaded dependency archives matched
+their database SHA-256 values. The seven msys2ur dependency assets also
+matched the GitHub release digests.
+
+To repeat, extract the listed archives into one new directory containing
+both prefix directories. Run from MSYS2 with a separate new output directory.
+
+```bash
+bash tests/powershell-deps/check-runtime-only.sh EXTRACT_ROOT NEW_OUTPUT
+```
+
+The check clears inherited runtime and module paths and limits PATH to
+Windows system directories before invoking the packaged launchers. It checks
+CoreLib location and runs the bundled console, CIM/WMI, child, resource
+and gallery checks. CLANG64 also exercises the desktop control. The WindowsDesktop
+package supplies SDK targets, but neither prefix has the SDK host, MSBuild,
+Roslyn compiler or installed NuGet feed. Source-archive checks run separately
+during package builds. The extracted transactions exercise runtime resolution
+without changing installed packages or running installation hooks.
