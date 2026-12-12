@@ -80,3 +80,14 @@ also summarize the installed prerequisite audit and compare its exact package
 versions with the two published msys2ur databases. Version differences count
 older releases of existing packages. The audit's connection flags refer to
 remote WSMan and SQL Server. This local provider check does not exercise either.
+
+## Configuration package source isolation
+
+Run `bash tests/windows-compatibility-integration/check-feed-isolation.sh NEW_OUTPUT`
+in CLANG64 and UCRT64 with all ten configuration packages and ProtectedData
+installed. The test generates the recipe's build and consumer NuGet configs,
+then removes ServiceController from a temporary feed. Each restore must fail
+with NU1101 despite the same version being installed. Adding ServiceController
+back must allow restore with only ProtectedData supplied by the installed feed.
+Each configuration gets a fresh package cache. The test also checks that the
+installed-only consumer has a single source.

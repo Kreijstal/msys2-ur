@@ -196,5 +196,12 @@ def native(path):
 config=E.Element('configuration');feeds=E.SubElement(config,'packageSources');E.SubElement(feeds,'clear')
 E.SubElement(feeds,'add',key='private-source-built',value=native(output.parent/'feed'))
 E.SubElement(feeds,'add',key='installed-source-built',value=native(installed_feed))
+# The installed feed can contain an older build with the same NuGet version.
+mapping = E.SubElement(config, 'packageSourceMapping')
+local = E.SubElement(mapping, 'packageSource', key='private-source-built')
+for lib in libraries:
+    E.SubElement(local, 'package', pattern=lib['id'])
+external = E.SubElement(mapping, 'packageSource', key='installed-source-built')
+E.SubElement(external, 'package', pattern='System.Security.Cryptography.ProtectedData')
 E.indent(config);E.ElementTree(config).write(output/'NuGet.config',encoding='utf-8',xml_declaration=True)
 
