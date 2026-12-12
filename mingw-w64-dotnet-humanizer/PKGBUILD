@@ -18,7 +18,7 @@ makedepends=("${MINGW_PACKAGE_PREFIX}-dotnet-sdk>=8.0.131" 'python')
 options=('!strip' '!lto')
 source=("humanizer-${_commit}.tar.gz::https://codeload.github.com/Humanizr/Humanizer/tar.gz/${_commit}"
         prepare.py check.cs)
-sha256sums=('a98e80e9ca23c4ec17699481bd4b145e5477ba6f2ea8082956724428048c38db' '01d15a5877d4284f0ce89609d79480639a7c9161b4c5340354e6ea30f906181d' '8f1d05cfbba529751cdbfbad5b8b8dbc8a3d46d18cae478fd4cc24a186f93033')
+sha256sums=('a98e80e9ca23c4ec17699481bd4b145e5477ba6f2ea8082956724428048c38db' '01d15a5877d4284f0ce89609d79480639a7c9161b4c5340354e6ea30f906181d' 'b29738911d1984b76eea4ff21327efff98c8c51bd104fb6459bdffb2787bddb7')
 
 _env() {
   export PATH="$MINGW_PREFIX/bin:/usr/bin:$PATH"
@@ -49,9 +49,12 @@ check() {
   cat > "$srcdir/check/check.csproj" <<PROJECTFILE
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost><EnableNETAnalyzers>false</EnableNETAnalyzers><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup><PackageReference Include="$_id" Version="[$pkgver]" /></ItemGroup></Project>
 PROJECTFILE
-  "$MINGW_PREFIX/lib/dotnet/dotnet.exe" run --project "$(cygpath -m "$srcdir/check/check.csproj")" -c Release \
-    -p:RestoreSources="$(cygpath -m "$srcdir/feed")" \
-    -p:RestoreAdditionalProjectSources="$(cygpath -m "$MINGW_PREFIX/lib/dotnet/library-packs")" -p:UseSharedCompilation=false
+  export NUGET_PACKAGES=$(cygpath -m "$srcdir/check/cache")
+  "$MINGW_PREFIX/lib/dotnet/dotnet.exe" build "$(cygpath -m "$srcdir/check/check.csproj")" -c Release \
+    --configfile "$(cygpath -m "$srcdir/NuGet.config")" -p:RestoreSources="$(cygpath -m "$srcdir/feed")" \
+    -p:UseSharedCompilation=false
+  "$MINGW_PREFIX/lib/dotnet/dotnet.exe" "$(cygpath -m "$srcdir/check/bin/Release/net8.0/check.dll")" \
+    "$(cygpath -m "$srcdir/feed/$_id.$pkgver.nupkg")"
 }
 package() {
   install -Dm644 "$srcdir/feed/$_id.$pkgver.nupkg" "$pkgdir$MINGW_PREFIX/lib/dotnet/library-packs/${_id,,}.$pkgver.nupkg"
