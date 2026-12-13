@@ -2,9 +2,11 @@
 
 _realname=openterminal
 pkgbase=mingw-w64-${_realname}
-pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}" "${MINGW_PACKAGE_PREFIX}-conpty")
 pkgver=0.1.0.r249.g3169fc0
-pkgrel=1
+pkgrel=2
+_conpty_ver=1.25.260930003
+_conpty_pkg="microsoft.windows.console.conpty.${_conpty_ver}.nupkg"
 _commit=3169fc04df35333569b923ca81dbafb77627a970
 _bundle_commit=faa0a6a52aad44e3d8d0262e9903fa166f832afd
 _bundle="${_realname}-${_bundle_commit}-ucrt64.tar.zst"
@@ -23,7 +25,11 @@ msys2_repository_url="${url}"
 license=('custom' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'CC-BY-ND-4.0' 'ICU' 'MIT' 'OFL-1.1' 'Unlicense')
 options=('!strip' '!debug')
 depends=("${MINGW_PACKAGE_PREFIX}-gcc-libs")
+makedepends=("${MINGW_PACKAGE_PREFIX}-tools" "${MINGW_PACKAGE_PREFIX}-binutils")
+checkdepends=("${MINGW_PACKAGE_PREFIX}-gcc")
 source=(
+  "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/${_conpty_ver}/${_conpty_pkg}"
+  'conpty-test.c'
   "${_realname}-${_commit}.tar.gz::${url}/archive/${_commit}/${_realname}-${_commit}.tar.gz"
   "${_bundle}::https://github.com/Kreijstal/msys2-ur/releases/download/${_release}/${_bundle}"
   "${_xamlcore}::https://github.com/Kreijstal/msys2-ur/releases/download/${_release}/${_xamlcore}"
@@ -34,6 +40,8 @@ source=(
   '0001-declare-smoke-resource-scope.patch'
 )
 sha256sums=(
+  '02b07b349af66d801159bdf9e440d4a1ce78bb951f37fc8609731665afdae7ee'
+  '6ca35650121e8a4b0a2522662d4c044ba41eb975b65241a37d8552dac60f24ae'
   '30296bd9a5a98772d512a6d957e3cdab885a09ad7e097feb3539459a83457296'
   '51daa48b96ea9bd10fa61b223305314a3aca23b55c27ff762c7a62cf8e3110c9'
   'e27f8f6b9f0ced61d358b6695dbfbcc6cfc06e3a7a148760b992082a57d8a1a6'
@@ -49,7 +57,38 @@ prepare() {
     < "${srcdir}/0001-declare-smoke-resource-scope.patch"
 }
 
-package() {
+build() {
+  cd "${srcdir}/runtimes/win-x64/native"
+  gendef conpty.dll
+  dlltool -d conpty.def -D conpty.dll -l libconpty.dll.a
+}
+
+check() {
+  cd "${srcdir}/runtimes/win-x64/native"
+  cp "${srcdir}/build/native/runtimes/x64/OpenConsole.exe" .
+  gcc -I"${srcdir}/inc" "${srcdir}/conpty-test.c" -L. -lconpty -o conpty-test.exe
+  timeout 30 ./conpty-test.exe
+}
+
+package_mingw-w64-ucrt-x86_64-conpty() {
+  pkgdesc="Microsoft ConPTY ${_conpty_ver} binaries and MinGW import library"
+  url="https://github.com/microsoft/terminal"
+  license=('MIT')
+  depends=()
+
+  local prefix="${pkgdir}${MINGW_PREFIX}"
+  cd "${srcdir}/runtimes/win-x64/native"
+  # Keep the upstream DLL name for pywinpty and other existing consumers.
+  install -Dm755 conpty.dll "${prefix}/bin/conpty.dll"
+  install -Dm755 conpty.dll "${prefix}/bin/libconpty.dll"
+  install -Dm755 "${srcdir}/build/native/runtimes/x64/OpenConsole.exe" "${prefix}/bin/OpenConsole.exe"
+  install -Dm644 libconpty.dll.a "${prefix}/lib/libconpty.dll.a"
+  install -Dm644 "${srcdir}/inc/conpty.h" "${prefix}/include/conpty.h"
+  install -Dm644 "${srcdir}/openterminal-bundle/licenses/WindowsTerminal-LICENSE-MIT.txt" \
+    "${prefix}/share/licenses/conpty/LICENSE"
+}
+
+package_mingw-w64-ucrt-x86_64-openterminal() {
   local bundle="${srcdir}/openterminal-bundle"
   local appdir="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
 
