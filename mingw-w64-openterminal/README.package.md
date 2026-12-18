@@ -1,66 +1,45 @@
-# OpenTerminal package status
+# OpenTerminal for Windows (UCRT64)
 
-This package contains the current x86-64 UCRT OpenTerminal deployment for
-native Windows. It is not an official Microsoft Windows Terminal build and is
-not yet a complete, general-purpose terminal emulator.
+This experimental x86-64 build uses the OpenTerminal project and its fork
+of Windows Terminal. Install it from the configured msys2ur-ucrt64 repository
+with `pacman -S mingw-w64-ucrt-x86_64-openterminal`. Run `openterminal` in a
+UCRT64 shell or `openterminal.cmd` from the UCRT64 bin directory on Windows.
+Both launchers put the MinGW runtime libraries from gcc-libs on PATH.
 
-The source project generates this deployment on Linux with a MinGW pipeline
-that runs some Microsoft SDK and XAML build tools through Wine. Wine is a build
-and Linux-validation tool only; it is not a runtime dependency of this MSYS2
-package and no Wine or OpenXaml runtime is included.
+The application opens on Windows 11. The tab strip supports Equal, Title
+length and Compact widths, profile icons and individual close buttons.
+The [UI tests](https://github.com/Kreijstal/openterminal/tree/809688f9bfd2576f19e7413ece72e3232ef6b5aa/phase4)
+describe the interactions and layout measurements covered so far.
+The results for the earlier packaged build refer to r249. This experimental
+port still has visual differences from Microsoft's Windows Terminal.
 
-The PKGBUILD repackages a generated, checksummed bundle published as a release
-asset because the complete host build currently requires those Wine-hosted
-tools and a .NET Framework 4.8 prefix. The bundle keeps these native Windows files
-together because `wt.exe` and `elevate-shim.exe` locate
-`WindowsTerminal.exe` beside themselves:
+## Build and verification
 
-- `WindowsTerminal.exe`, `wt.exe`, and `elevate-shim.exe`;
-- the three UCRT MinGW runtime DLLs used by that exact build;
-- the four Cascadia deployment fonts; and
-- all generated Terminal XBF files in their namespace-relative directories.
+The host build uses MinGW on Linux and runs SDK and XAML build tools under
+Wine. The UCRT64 recipe packages a checksummed release bundle so those tools
+and the .NET Framework build prefix are unnecessary on the Windows machine.
+Wine is only used during development. The source patch in the recipe supplies
+the resource scope for a native smoke test.
 
-The small package patch records the resource-scope fix used to complete the
-pinned source snapshot's native smoke-test build. The bundle integrity manifest
-binds every deployed file and path to the package checksum.
+The bundle keeps WindowsTerminal.exe, wt.exe, elevate-shim.exe, the Cascadia
+fonts, profile icons, compiled XAML resources and matching OpenXAML runtime
+together. The host has an embedded application manifest for XAML Islands.
+OpenTerminal's phase3/xamlcore is installed as `Microsoft.UI.Xaml.dll` so
+C++/WinRT can find the implementation by namespace when resolving WinUI
+classes. Windows continues to provide Windows.UI.Xaml and Direct2D.
 
-Beside the bundle the package installs `Microsoft.UI.Xaml.dll`, which is
-OpenTerminal's own `phase3/xamlcore` runtime cross-compiled from the separately
-pinned `_xaml_commit` with mingw-w64 GCC. No Microsoft binary is redistributed. `WindowsTerminal.exe`
-activates nine WinUI 2 classes that are not part of Windows, so without this the
-process aborts before its first window with
-`winrt::hresult_class_not_registered`. The file carries the lookup name rather
-than its own because C++/WinRT finds an unregistered class by trimming the class
-name and loading the namespace-named DLL; `Windows.UI.Xaml.*` still resolves to
-the system implementation.
+The package records both source revisions in `BUILD-REVISIONS.txt`. Verify
+the installed application from a UCRT64 shell with
 
-The bundled `WindowsTerminal.exe` carries an embedded type-24 manifest. XAML
-Islands refuses to start for a host process that declares no tested Windows version:
-`WindowsXamlManager::InitializeForCurrentThread()` fails `E_UNEXPECTED` with
-"supported for apps targeting Windows version 10.0.18226.0 and later". Embedding
-the Windows 10 and `maxversiontested` declarations in the link target avoids the
-sidecar-manifest activation-context cache that caused this failure on Windows 11.
+```sh
+cd /ucrt64/lib/openterminal
+sha256sum --check --quiet BUNDLE-MANIFEST.sha256
+```
 
-Windows system components are deliberately not bundled or replaced. In
-particular, the package does not ship `d2d1.dll`, `d3dcompiler_47.dll`,
-`Windows.UI.Xaml.dll`, or API-set forwarding DLLs; normal Windows resolves
-those components from the operating system.
+The OpenTerminal snapshot has no top-level license declaration. See
+`share/licenses/openterminal/OpenTerminal-NO-LICENSE.txt` and the component
+notices before redistributing this experimental package.
 
-With both files in place the process gets through WinUI 2 activation and through
-XAML Islands initialization, and then stops in `App::InitializeComponent()`:
-`Application::LoadComponent` on `TerminalApp/App.xbf` fails `0x802B000A`. That is
-the gap `phase3/xamlcore`'s own README records - Terminal's `App.xaml` resolves
-against `XamlControlsResources`, whose theme resources and merge semantics live
-in the layout core but are not yet served through the WinUI 2 activation surface.
-So this package does not yet reach a window. `phase3/xamlcore` is validated
-upstream as the whole XAML stack under Wine, not as a WinUI 2 half beside the
-Windows one, and that difference is where it currently stops.
-
-The pinned OpenTerminal snapshot has no top-level license declaration. The
-installed `OpenTerminal-NO-LICENSE.txt` records that fact and does not create a
-license grant; resolve that before redistributing this experimental package.
-
-Running OpenTerminal on Linux is a separate integration scenario. Use the
-pinned Phase 4 procedure and `Kreijstal/wine-kreijstal` with an externally built
-OpenXaml runtime; do not add those Linux compatibility components to the native
-MSYS2 package.
+The separate `mingw-w64-ucrt-x86_64-conpty` package contains Microsoft's
+ConPTY binaries, header and a generated MinGW import library. Installing it
+is optional for OpenTerminal.
