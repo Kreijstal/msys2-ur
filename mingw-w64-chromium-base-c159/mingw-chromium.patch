@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:08:05 +0100
-Subject: [PATCH 001/147] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
+Subject: [PATCH 001/155] MinGW (UCRT64, GCC) port for Chromium 159.0.8154.34
 
 ---
  .gn                                           |   4 +-
@@ -2517,13 +2517,12 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static bool state = [] {
      // Mitigate the issues caused by loading DLLs on a background thread
      // (http://crbug/973868).
-@@ -201,9 +204,14 @@ bool* GetRegisteredWithManagementStateStorage() {
+@@ -201,9 +204,13 @@ bool* GetRegisteredWithManagementStateStorage() {
    }();
  
    return &state;
 +#else
-+  static bool state = false;
-+  return &state;
++  return nullptr;
 +#endif
  }
  
@@ -2532,7 +2531,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static std::optional<DSREG_JOIN_TYPE> state = [] {
      base::ElapsedTimer timer;
  
-@@ -244,6 +252,9 @@ std::optional<DSREG_JOIN_TYPE>& GetAzureADJoinStateStorage() {
+@@ -244,6 +251,9 @@ std::optional<DSREG_JOIN_TYPE>& GetAzureADJoinStateStorage() {
                              timer.Elapsed());
      return join_type;
    }();
@@ -2542,7 +2541,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    return state;
  }
  
-@@ -467,6 +478,7 @@ std::optional<PinUser32AndGdi32TrialState> g_pin_user32_and_gdi32_trial_state;
+@@ -467,6 +477,7 @@ std::optional<PinUser32AndGdi32TrialState> g_pin_user32_and_gdi32_trial_state;
  // Convertible(5), or Detachable(6).
  // https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-deployment-deviceform
  bool& IsDeviceFormConvertible() {
@@ -2550,7 +2549,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    static bool is_convertible = [] {
      DWORD deviceForm = DEVICEFAMILYDEVICEFORM_UNKNOWN;
      using lpfnRtlGetDeviceFamilyInfo =
-@@ -485,6 +497,7 @@ bool& IsDeviceFormConvertible() {
+@@ -485,6 +496,7 @@ bool& IsDeviceFormConvertible() {
             (deviceForm == DEVICEFAMILYDEVICEFORM_DETACHABLE);
    }();
    return is_convertible;
@@ -2558,7 +2557,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  }
  
  // Returns a reference to a cached boolean that is true if the device hardware
-@@ -643,6 +656,7 @@ bool QueryDeviceConvertibility() {
+@@ -643,6 +655,7 @@ bool QueryDeviceConvertibility() {
  // it to always return UserInteractionMode_Touch which as per documentation
  // indicates tablet mode.
  bool IsWindows10TabletMode(HWND hwnd) {
@@ -2566,7 +2565,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
    ScopedHString view_settings_guid = ScopedHString::Create(
        RuntimeClass_Windows_UI_ViewManagement_UIViewSettings);
    Microsoft::WRL::ComPtr<IUIViewSettingsInterop> view_settings_interop;
-@@ -667,6 +681,9 @@ bool IsWindows10TabletMode(HWND hwnd) {
+@@ -667,6 +680,9 @@ bool IsWindows10TabletMode(HWND hwnd) {
    }
  
    return mode == ABI::Windows::UI::ViewManagement::UserInteractionMode_Touch;
@@ -2576,7 +2575,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  }
  
  void IsDeviceSlateWithKeyboard(HWND hwnd,
-@@ -851,7 +868,9 @@ void SetAbortBehaviorForCrashReporting() {
+@@ -851,7 +867,9 @@ void SetAbortBehaviorForCrashReporting() {
    // Disabling the _CALL_REPORTFAULT behavior is important since otherwise it
    // has the sideffect of clearing our exception filter, which means we
    // don't get any crash.
@@ -2586,7 +2585,7 @@ index 69e11197749b00ac416c53d20152c42c97117ee8..a3fbaca814ce257e5c5c7e1fbf7e6f35
  
    // Set a SIGABRT handler for good measure. We will crash even if the default
    // is left in place, however this allows us to crash earlier. And it also
-@@ -1108,13 +1127,17 @@ bool GetLoadedModulesSnapshot(HANDLE process, std::vector<HMODULE>* snapshot) {
+@@ -1108,13 +1126,17 @@ bool GetLoadedModulesSnapshot(HANDLE process, std::vector<HMODULE>* snapshot) {
  }
  
  void EnableFlicks(HWND hwnd) {
@@ -33566,7 +33565,7 @@ index 0087eab116892100dc26c9347bc6bf5c0239b5ac..e0c3af9701723f7362a9040c75d30ed3
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:23 +0100
-Subject: [PATCH 002/147] build: component_output_suffix, so a shared base can
+Subject: [PATCH 002/155] build: component_output_suffix, so a shared base can
  sit beside other Chromium generations
 
 ---
@@ -33625,7 +33624,7 @@ index 3dcccb7f94a8827d8b97afa2432acd93afc347db..6e82a8e39948f0c0fc624920a8fe1251
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:30 +0100
-Subject: [PATCH 003/147] partition_alloc: MinGW component build
+Subject: [PATCH 003/155] partition_alloc: MinGW component build
 
 ---
  .../src/partition_alloc/partition_alloc_config.h             | 5 +++--
@@ -33651,7 +33650,7 @@ index 58b66e834a6af926caf053fc127be511c1fc9baf..0f1d30df9cff5348497316eee2755211
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:37 +0100
-Subject: [PATCH 004/147] base: GCC DLL exports for the shared base
+Subject: [PATCH 004/155] base: GCC DLL exports for the shared base
 
 ---
  base/metrics/field_trial_params.h                  | 14 +++++++-------
@@ -33726,7 +33725,7 @@ index 77ffab69e561dfe2cc01b5e599f82fd470c16016..2a24ac53c55ca9fc044b06077100361d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:44 +0100
-Subject: [PATCH 005/147] crypto: MinGW component build
+Subject: [PATCH 005/155] crypto: MinGW component build
 
 ---
  crypto/BUILD.gn              | 1 +
@@ -33780,7 +33779,7 @@ index 41310238dd4fc0d575f51625da9c7c911f2abcaa..40acfe92a16cbd1e85c8874a179ae4cc
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:52 +0100
-Subject: [PATCH 006/147] base: MinGW return paths
+Subject: [PATCH 006/155] base: MinGW return paths
 
 ---
  base/win/core_winrt_util.h | 2 ++
@@ -33818,7 +33817,7 @@ index a3fbaca814ce257e5c5c7e1fbf7e6f35088cef7a..5b292a1ee1149a4e7891908e09a8726d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:13:59 +0100
-Subject: [PATCH 007/147] shared base: Electron's source changes to base,
+Subject: [PATCH 007/155] shared base: Electron's source changes to base,
  crashpad and the BoringSSL build
 
 ---
@@ -33987,7 +33986,7 @@ index 8af53a62b088fececd558f1436a84d4c2c4feabd..7d9913ae189708475c08d123a404eb5b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:43:55 +0100
-Subject: [PATCH 008/147] bindgen: drop GCC-only options libclang rejects
+Subject: [PATCH 008/155] bindgen: drop GCC-only options libclang rejects
 
 ---
  build/rust/gni_impl/filter_clang_args.py | 8 +++++++-
@@ -34023,7 +34022,7 @@ index 7775242fc04e09f3516e58a48431d90577305ff2..d96a77f19c06966242be791098118c74
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 14:47:31 +0100
-Subject: [PATCH 009/147] win: define NTDDI_WIN11_BR for mingw-w64 headers
+Subject: [PATCH 009/155] win: define NTDDI_WIN11_BR for mingw-w64 headers
 
 ---
  build/config/win/BUILD.gn | 4 ++++
@@ -34048,7 +34047,7 @@ index c40276dd0ad56fe45bac44f1f0d52a67c690c023..46ebfc212375d1bf5615ba6e86d1c6c8
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 15:10:02 +0100
-Subject: [PATCH 010/147] rust: no lib prefix on windows-gnu proc-macro and
+Subject: [PATCH 010/155] rust: no lib prefix on windows-gnu proc-macro and
  dylib crates, so rustc finds them by name
 
 ---
@@ -34091,7 +34090,7 @@ index 5b4e42b346e2340bf3b3c0c68aac4ad89b080c30..012fc0f3affc34cd4e554b934539e478
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 16:43:28 +0100
-Subject: [PATCH 011/147] rust: windows-gnu std rlibs (gimli backtraces) and a
+Subject: [PATCH 011/155] rust: windows-gnu std rlibs (gimli backtraces) and a
  single link group for GNU ld
 
 ---
@@ -34183,7 +34182,7 @@ index 012fc0f3affc34cd4e554b934539e478781f1b22..92b6a4d16c04a012bc3854d6b0996a40
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 18:16:20 +0100
-Subject: [PATCH 012/147] toolchain: rlibs inside the DLL link group for GNU ld
+Subject: [PATCH 012/155] toolchain: rlibs inside the DLL link group for GNU ld
 
 ---
  build/toolchain/gcc_toolchain.gni | 2 +-
@@ -34206,7 +34205,7 @@ index 92b6a4d16c04a012bc3854d6b0996a40d1fa2d36..0d4607a59a28c34dd3375d19bb82bb2b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:22:58 +0100
-Subject: [PATCH 013/147] shim_headers: Qt's layout only for Qt WebEngine;
+Subject: [PATCH 013/155] shim_headers: Qt's layout only for Qt WebEngine;
  upstream layout for system libraries
 
 ---
@@ -34258,7 +34257,7 @@ index 53efb32fb0b29c5c62976dec182e2c41960f5984..db6b06ae7b9f34a9f21416cfb1c40c7f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:26:19 +0100
-Subject: [PATCH 014/147] drop sources the 140 merge brought back: C++ JSON
+Subject: [PATCH 014/155] drop sources the 140 merge brought back: C++ JSON
  parser, separate Rust PNG decoder
 
 ---
@@ -34301,7 +34300,7 @@ index 6714716d5e57e9b32d5562ea4e6aef531c0e332c..689f2f3caf2a487fb7822372e6735f86
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:35:58 +0100
-Subject: [PATCH 015/147] DebugVisualizers: /NATVIS only for MSVC links (absl,
+Subject: [PATCH 015/155] DebugVisualizers: /NATVIS only for MSVC links (absl,
  cc)
 
 ---
@@ -34358,7 +34357,7 @@ index 82795553472ddcf3e9331ae9f12d2768e88c3acf..618fa6b3e585c915b1ba90e604efc132
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:46:12 +0100
-Subject: [PATCH 016/147] partition_alloc time_win: close the MinGW
+Subject: [PATCH 016/155] partition_alloc time_win: close the MinGW
  windows.foundation.h guard
 
 ---
@@ -34381,7 +34380,7 @@ index 8fb474f673d74d8b447dbc0085e2e32491289ca5..77544ce289c0403f01fc636ce0757240
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:49:38 +0100
-Subject: [PATCH 017/147] partition_alloc: restore two dropped #endif guards;
+Subject: [PATCH 017/155] partition_alloc: restore two dropped #endif guards;
  <cstddef> for size_t under GCC
 
 ---
@@ -34430,7 +34429,7 @@ index 9e03f0e3c667680afc5371c46782e2d5e422b798..043cc5ba8172be11ad563064567b49da
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 26 Nov 2026 23:57:19 +0100
-Subject: [PATCH 018/147] MinGW: guarded delayimp.h wrapper (mingw-w64's has no
+Subject: [PATCH 018/155] MinGW: guarded delayimp.h wrapper (mingw-w64's has no
  include guard)
 
 ---
@@ -34467,7 +34466,7 @@ index 0000000000000000000000000000000000000000..9fe63237fb0da3dd5987af5fcbd669b5
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 00:32:10 +0100
-Subject: [PATCH 019/147] flat_tree: deducible KeyT under GCC (no deduction
+Subject: [PATCH 019/155] flat_tree: deducible KeyT under GCC (no deduction
  through ConditionalT)
 
 ---
@@ -34498,7 +34497,7 @@ index 3b961ea5a795869c13819c6a598fae6298b0a550..c09dee6c0e626e7f09e13e768e1d3a2b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 00:37:41 +0100
-Subject: [PATCH 020/147] profiler: ptrauth.h only where the compiler ships it
+Subject: [PATCH 020/155] profiler: ptrauth.h only where the compiler ships it
  (Clang)
 
 ---
@@ -34526,7 +34525,7 @@ index a60020846dd162a7fc2e52f4d16dad3ae19c2bee..27eee5179176aa2b050cf39609a0555b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 01:23:14 +0100
-Subject: [PATCH 021/147] feature_internal: .data$cr_feature_states only under
+Subject: [PATCH 021/155] feature_internal: .data$cr_feature_states only under
  Clang (GCC section type conflict)
 
 ---
@@ -34550,7 +34549,7 @@ index 188791e1c77d39d28af4a8a2ca44805ed0c86158..7fa4866c6d87c3b219ea1cddab70e178
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 01:23:16 +0100
-Subject: [PATCH 022/147] MinGW: fill mingw-w64 SDK gaps (DSREG_JOIN_TYPE, PCP
+Subject: [PATCH 022/155] MinGW: fill mingw-w64 SDK gaps (DSREG_JOIN_TYPE, PCP
  WebAuthn attestation, LimitedAccessFeatures off)
 
 ---
@@ -34668,7 +34667,7 @@ index c10a945632f9fdf2ee873834b341f82b0d06e18e..23a5027e98297090a57bf99d687288d1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 01:32:10 +0100
-Subject: [PATCH 023/147] delayload_helpers: MinGW links without delayloads (no
+Subject: [PATCH 023/155] delayload_helpers: MinGW links without delayloads (no
  MSVC SEH)
 
 ---
@@ -34720,7 +34719,7 @@ index 8b5a5a76d1c176e17b7074e5043f197c881ea97a..d5e137a540d3832a2902284b7740ca0a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 02:47:07 +0100
-Subject: [PATCH 024/147] unbundle/libxml: xml_reader visible to
+Subject: [PATCH 024/155] unbundle/libxml: xml_reader visible to
  //components/wifi on Windows, as in the bundled target
 
 ---
@@ -34745,7 +34744,7 @@ index 393c1aca1aaed7208f1aba770947386cdf94c4a6..a361a24e2ef8262c93f53ca7527c652f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 02:49:37 +0100
-Subject: [PATCH 025/147] unbundle/libpng: libpng_for_testonly, as the bundled
+Subject: [PATCH 025/155] unbundle/libpng: libpng_for_testonly, as the bundled
  BUILD.gn has
 
 ---
@@ -34769,7 +34768,7 @@ index 91e0ee45da63bbfba1a00bafc3befda8064e7ce9..f0a6e6d2b5953db03d48e1950f6755ab
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 04:33:03 +0100
-Subject: [PATCH 026/147] absl: ABSL_CONSUME_DLL for consumers of a
+Subject: [PATCH 026/155] absl: ABSL_CONSUME_DLL for consumers of a
  chromium-base SDK's absl DLL (TLS isn't importable)
 
 ---
@@ -34802,7 +34801,7 @@ index 491d5ac9d62f7fc5570e23eac2b39dd4ee8b61df..8d0301e18776ac9b4d7b8ce0c9f27652
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 05:02:24 +0100
-Subject: [PATCH 027/147] partition_alloc: IS_COMPONENT_BUILD when a
+Subject: [PATCH 027/155] partition_alloc: IS_COMPONENT_BUILD when a
  chromium-base SDK serves PA from its DLLs
 
 ---
@@ -34843,7 +34842,7 @@ index dcfe8d8ee1b277eeefaeb6f8b088511f7ad3085a..1114d0494ac986041db6b93256b53c35
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 05:02:28 +0100
-Subject: [PATCH 028/147] rust cxx: export_symbols as the chromium-base SDK
+Subject: [PATCH 028/155] rust cxx: export_symbols as the chromium-base SDK
  built them, when it serves them
 
 ---
@@ -34877,7 +34876,7 @@ index 821b8a243aaf7b33b218dfdc144f9a54440db7f3..26bfc04fa5e68a65647c59868e7baf97
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 05:42:41 +0100
-Subject: [PATCH 029/147] blink color_data: gperf from PATH is no source input
+Subject: [PATCH 029/155] blink color_data: gperf from PATH is no source input
 
 ---
  third_party/blink/renderer/platform/BUILD.gn | 12 +++++++++---
@@ -34917,7 +34916,7 @@ index f5bdbc5e5c1ad900cb2b0c625c1ee06306b839a2..88aa87502fe30e39f748423a873f83b0
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 06:42:50 +0100
-Subject: [PATCH 030/147] ts_library: no baseUrl (removed in TypeScript 7;
+Subject: [PATCH 030/155] ts_library: no baseUrl (removed in TypeScript 7;
  paths resolve from the tsconfig)
 
 ---
@@ -34941,7 +34940,7 @@ index a1319931f7aa1a853ea8fb01acdc8e74bf6041eb..f7e042b57c9552b063bc9593fc466af1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 06:42:53 +0100
-Subject: [PATCH 031/147] bytemuck: without nightly_portable_simd (system
+Subject: [PATCH 031/155] bytemuck: without nightly_portable_simd (system
  Rust's core::simd API differs)
 
 ---
@@ -34966,7 +34965,7 @@ index 87488b0b71a091ea96316904094f59c7e93f1ca1..d55746ae3635f1cd32e37f48d525267b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 06:42:55 +0100
-Subject: [PATCH 032/147] pch: off by default for MinGW, as for Linux
+Subject: [PATCH 032/155] pch: off by default for MinGW, as for Linux
  (GCC-style PCH broke shared_image_format; not root-caused)
 
 ---
@@ -34988,7 +34987,7 @@ index 06bd85e490794c106f042e55d5b0eb74a3c3b43e..e91fa7a96050d6cfd3086d51998a3b33
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 08:43:36 +0100
-Subject: [PATCH 033/147] cookie_util: iterate the string_view with its own
+Subject: [PATCH 033/155] cookie_util: iterate the string_view with its own
  iterator type (libstdc++)
 
 ---
@@ -35030,7 +35029,7 @@ index 403eb7c8404437a8b1c680fc539b05a3d77cd38a..54f8f120aff05a098027d1656099f039
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 08:43:40 +0100
-Subject: [PATCH 034/147] gesture_event_details: Details public for GCC, which
+Subject: [PATCH 034/155] gesture_event_details: Details public for GCC, which
  checks access in the byte-span specialization
 
 ---
@@ -35068,7 +35067,7 @@ index 814164c6c5912912bbb97f3692e37321bac2e2ff..2531c58c54f9f5014d8bbe3722ca96d0
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 08:43:43 +0100
-Subject: [PATCH 035/147] network_interfaces_win: define
+Subject: [PATCH 035/155] network_interfaces_win: define
  GAA_FLAG_SKIP_DNS_INFO, missing from mingw-w64
 
 ---
@@ -35094,7 +35093,7 @@ index 36eb443f91a829bf3778c8d10581376e745e1647..f1badfaff75c07f9019966aac7a62199
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 08:45:09 +0100
-Subject: [PATCH 036/147] unbundle/flatbuffers: no bundled include dir on
+Subject: [PATCH 036/155] unbundle/flatbuffers: no bundled include dir on
  MinGW, where it is not removed and shadows the system headers
 
 ---
@@ -35121,7 +35120,7 @@ index b88de5248534d2cfc8534178a8dbc7c242828a65..ddef68c331e4dbe3d568d2e4bbbfb2e3
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 08:45:14 +0100
-Subject: [PATCH 037/147] pthreadpool: winpthreads on MinGW, which has no C11
+Subject: [PATCH 037/155] pthreadpool: winpthreads on MinGW, which has no C11
  threads.h
 
 ---
@@ -35148,7 +35147,7 @@ index c581d8f944f927f2c998182d60bf148ad4fceda4..ad41557180f925f0599c46de050927e3
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 09:19:35 +0100
-Subject: [PATCH 038/147] cbor: brace-initialize the in-class constexpr
+Subject: [PATCH 038/155] cbor: brace-initialize the in-class constexpr
  sentinels, which GCC requires
 
 ---
@@ -35189,7 +35188,7 @@ index 88f32db1e5420674510afa0fb432f0df2102fcea..4d11215f536d0fd3114de2d83f18b93b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 09:19:39 +0100
-Subject: [PATCH 039/147] iamf_tools: -include, not /FI, for MinGW
+Subject: [PATCH 039/155] iamf_tools: -include, not /FI, for MinGW
 
 ---
  third_party/iamf_tools/BUILD.gn | 2 +-
@@ -35212,7 +35211,7 @@ index 2a26bc64bac6dbc23ad6c430c3c7458c8b842e87..7fe3f357ece052ef89acbb6992f931c9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 12:21:49 +0100
-Subject: [PATCH 040/147] gpu, ui/gl: MinGW fixes for Dawn-less builds,
+Subject: [PATCH 040/155] gpu, ui/gl: MinGW fixes for Dawn-less builds,
  mingw-w64 DirectX headers and GCC
 
 - define BUILDFLAG(IS_QTWEBENGINE) from is_qtwebengine
@@ -35539,7 +35538,7 @@ index 52202e1a2d7f6f5d59ff49cdfa3a34541cc7a06b..ade3833a580b4515dfe3e52b4dfa151c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 17:29:08 +0100
-Subject: [PATCH 041/147] build: header-only WRL implements.h and event.h for
+Subject: [PATCH 041/155] build: header-only WRL implements.h and event.h for
  MinGW
 
 mingw-w64 ships only wrl/client.h; RuntimeClass, Make, MakeAndInitialize,
@@ -36199,7 +36198,7 @@ index 0000000000000000000000000000000000000000..2a5e2607c320eb5815d8867797e2462e
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 17:29:11 +0100
-Subject: [PATCH 042/147] rust: bindgen uses the system clang's resource dir on
+Subject: [PATCH 042/155] rust: bindgen uses the system clang's resource dir on
  MinGW; abseil links pthread
 
 -l:libpthread.a is rejected by rustc and statically linked a second
@@ -36249,7 +36248,7 @@ index 5a740198383d13ee65cb764336658af86835fba8..cd80c80ad74025b124f0dff6a9f13e73
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 17:29:14 +0100
-Subject: [PATCH 043/147] media, blink, ui, cc, services: GCC and mingw-w64
+Subject: [PATCH 043/155] media, blink, ui, cc, services: GCC and mingw-w64
  header fixes for Chromium 159
 
 - system FFmpeg before lavc 63.6.100 has no AV_CODEC_ID_ITUT_T35
@@ -36667,7 +36666,7 @@ index aee3632950931d9c67152ec4136740f165431b2a..478c792b7551c0c86945babb4bdc1413
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 21:37:17 +0100
-Subject: [PATCH 044/147] rust: run_bindgen passes libclang's resource dir on
+Subject: [PATCH 044/155] rust: run_bindgen passes libclang's resource dir on
  Windows
 
 MSYS2 libclang derives a relative lib/clang/N and misses its builtin
@@ -36703,7 +36702,7 @@ index 1d57eaaddf74a2a92fb0a8e0948837fe3a4fe6eb..58ea2da69d29c83363812e1fd37e87a9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 21:37:28 +0100
-Subject: [PATCH 045/147] blink, ui: GCC fixes (vexing parse, empty default
+Subject: [PATCH 045/155] blink, ui: GCC fixes (vexing parse, empty default
  label, std::nullptr_t, complete types, string_view iterators)
 
 ---
@@ -36784,7 +36783,7 @@ index 57051ade7b34666333d0f69dd9fa691f85dec5c4..7e6e10c0cbbfa94e3e04df47082972e1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 27 Nov 2026 21:37:36 +0100
-Subject: [PATCH 046/147] ui/platform_window: WinWindow skips native IME hooks
+Subject: [PATCH 046/155] ui/platform_window: WinWindow skips native IME hooks
  on MinGW
 
 MinGW uses InputMethodMinimal, as DesktopWindowTreeHostWin already does.
@@ -36832,7 +36831,7 @@ index 2f876bfc48b191f2ef4e129ce1c391a81523afe3..70e1e6c2cb6071c99f204c845f93a078
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sat, 28 Nov 2026 23:22:01 +0100
-Subject: [PATCH 047/147] blink, components, storage, services: GCC fixes for
+Subject: [PATCH 047/155] blink, components, storage, services: GCC fixes for
  Chromium 159
 
 Vexing parses around base::span, CTAD differences (Member, HeapVector),
@@ -37077,7 +37076,7 @@ index 807eb5f120c7bf6dfbd3431d97367a75757572bc..35563328c51e423f5bee53d8da7ff1f3
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sat, 28 Nov 2026 23:22:19 +0100
-Subject: [PATCH 048/147] policy, update_client: mingw-w64 header fixes
+Subject: [PATCH 048/155] policy, update_client: mingw-w64 header fixes
 
 UNICODE_STRING comes from winternl.h; no Delivery Optimization downloader
 (mingw-w64 lacks deliveryoptimization.h), BITS is used directly.
@@ -37169,7 +37168,7 @@ index 4534806bf4418e98bf2a2d4fc0aaeca9281b2205..cfe5896e1b0161e2f5417dd6d25d9a1f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sat, 28 Nov 2026 23:22:38 +0100
-Subject: [PATCH 049/147] web_package: restored C++ path builds against
+Subject: [PATCH 049/155] web_package: restored C++ path builds against
  Chromium 159's base and cbor
 
 base/containers/contains.h is gone; cbor::Value::SimpleValue moved to
@@ -37243,7 +37242,7 @@ index 2ae7a3993ccc46a128af9fe0744cbc7f663dbd5e..8a78f5c6b61172b6946f2d8d75944c78
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sun, 29 Nov 2026 00:04:13 +0100
-Subject: [PATCH 050/147] device_signals: UNICODE_STRING from winternl.h on
+Subject: [PATCH 050/155] device_signals: UNICODE_STRING from winternl.h on
  MinGW
 
 ---
@@ -37268,7 +37267,7 @@ index af649851076c53f831083f51cbec1e760c6f7c41..f6dc40be99afc049d51461c1efbdd96c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sun, 29 Nov 2026 00:04:27 +0100
-Subject: [PATCH 051/147] on_device_internals: depend on ml:api only without
+Subject: [PATCH 051/155] on_device_internals: depend on ml:api only without
  the on-device model service
 
 ml_no_internal pulls in Dawn native; the page handler needs only the ml:: enums.
@@ -37309,7 +37308,7 @@ index 4d4b1342b260c5a80f3f4ec69f8f7bec55cda898..a1cf111bc7840d07b2eeb462f72e3bb1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 00:28:56 +0100
-Subject: [PATCH 052/147] webnn: execution_providers_info.h builds with GCC
+Subject: [PATCH 052/155] webnn: execution_providers_info.h builds with GCC
 
 PACKAGE_VERSION designators follow declaration order, and the compound
 literals become named constexpr arrays.
@@ -37498,7 +37497,7 @@ index bb9835e2b8aa2c15666b71b3fe68d685b6e1fdf1..a6e9f6d0f98eaecd67db7932a98bf59f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 00:29:06 +0100
-Subject: [PATCH 053/147] generic_sensor: drop the MSVC-only gate; the WRL
+Subject: [PATCH 053/155] generic_sensor: drop the MSVC-only gate; the WRL
  listener builds on MinGW
 
 ---
@@ -37573,7 +37572,7 @@ index d2e67f5bf940741c2705e5aa47bd7e36814f0ca7..b4cb755d875acbdd9745aa178b73226f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 00:29:16 +0100
-Subject: [PATCH 054/147] gamepad, shell_dialogs, font_data: mingw-w64 header
+Subject: [PATCH 054/155] gamepad, shell_dialogs, font_data: mingw-w64 header
  gaps
 
 GameInput sources only without MinGW (no GameInput.h), shobjidl.h for
@@ -37672,7 +37671,7 @@ index 92978bcde7dd1ebec00965b9c5ae18016440e8ad..323cb8abf16ae3ca3e1dfe7800466d5d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 00:29:25 +0100
-Subject: [PATCH 055/147] blink: character data generator treats an empty ICU
+Subject: [PATCH 055/155] blink: character data generator treats an empty ICU
  data file as absent
 
 System ICU builds leave an empty icudtl.dat placeholder.
@@ -37699,7 +37698,7 @@ index 5d08147af24c08e9090655f3d396d3fc30ce6e3c..e010ac062e255d7a5c046f310f4670b2
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 00:31:34 +0100
-Subject: [PATCH 056/147] webnn: MinGW reports no Windows ML execution
+Subject: [PATCH 056/155] webnn: MinGW reports no Windows ML execution
  providers
 
 The Windows ML catalog headers need MSVC (_uuidof, WinRT generics that
@@ -37770,7 +37769,7 @@ index 0000000000000000000000000000000000000000..8bed94dc4201b7bff0a32611f99371c0
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 03:40:16 +0100
-Subject: [PATCH 057/147] webnn: LiteRT backend links Dawn only with use_dawn
+Subject: [PATCH 057/155] webnn: LiteRT backend links Dawn only with use_dawn
 
 New WEBNN_USE_DAWN flag gates the Dawn proc fallback; without Dawn
 there is no WebGPU device to hand to LiteRT.
@@ -37851,7 +37850,7 @@ index e7475aae2345518267337dc177d10a1060155b0c..1b8531a0dc739eb487329740b2522613
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 03:40:28 +0100
-Subject: [PATCH 058/147] content: haptics and stylus handwriting off on MinGW
+Subject: [PATCH 058/155] content: haptics and stylus handwriting off on MinGW
 
 mingw-w64 lacks the InputHapticsManager WinRT API and ITfHandwriting.
 The aura view also needs inputscope.h and histogram_macros.h, which it
@@ -37957,7 +37956,7 @@ index bf8351302045e233b73960d0fda6293a7e8a02cc..78220b4ef4c0ac7a2432e97124f44185
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 03:49:09 +0100
-Subject: [PATCH 059/147] content/public/browser: complete types for GCC
+Subject: [PATCH 059/155] content/public/browser: complete types for GCC
 
 GCC instantiates the vector and unique_ptr destructors in the default
 implementations, so the WebBluetoothDevice mojom and ModelBrokerClient
@@ -38008,7 +38007,7 @@ index 3b1deaf4612c08e9fa7faee81a54e4fbd507f6bc..0632a24a048f588c04131b6d3c8b562a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 04:34:36 +0100
-Subject: [PATCH 060/147] content: child frame view skips stylus handwriting on
+Subject: [PATCH 060/155] content: child frame view skips stylus handwriting on
  MinGW too
 
 ---
@@ -38048,7 +38047,7 @@ index dc7db43a6d93088ddbde6b85e833ccc275e135de..feeccc08cd2220a9ca446a732a84faeb
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 04:34:44 +0100
-Subject: [PATCH 061/147] client_certificates: std::next instead of ++ on a
+Subject: [PATCH 061/155] client_certificates: std::next instead of ++ on a
  prvalue pointer
 
 GCC rejects incrementing the pointer std::find returns from a
@@ -38087,7 +38086,7 @@ index cc9384cc9d339539cdb543de52b7968de05cf072..e696d938cb79b821a711ab9bfaa0a94c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 08:40:02 +0100
-Subject: [PATCH 062/147] blink/xr: XrLayerClient sees the complete
+Subject: [PATCH 062/155] blink/xr: XrLayerClient sees the complete
  SharedImageHolder
 
 GCC instantiates the unique_ptr destructor for the inline
@@ -38116,7 +38115,7 @@ index dfead8eb783c99f8851f6083f1986460dd461376..be632aef528efb1ec8675cd6469a9372
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 08:40:23 +0100
-Subject: [PATCH 063/147] redaction_tool: template keyword for the dependent
+Subject: [PATCH 063/155] redaction_tool: template keyword for the dependent
  span first<N>()
 
 ---
@@ -38140,7 +38139,7 @@ index 490ee1b10c7409891328778da3f2359ca0fcb11d..09d649d5e3916c89c2f4dd68ac731e5a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 10:30:25 +0100
-Subject: [PATCH 064/147] views: DEFINE_VIEW_BUILDER specializes
+Subject: [PATCH 064/155] views: DEFINE_VIEW_BUILDER specializes
  internal::Builder by its qualified name
 
 GCC rejects specializing a template that a using-declaration brought
@@ -38166,7 +38165,7 @@ index 0f41fc15cd8b068d36ac3b64f277ad14d649d04e..0095072ff7a653b217fbc5d4a7dc6087
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 10:30:40 +0100
-Subject: [PATCH 065/147] blink/ml: depend on fp16 unconditionally;
+Subject: [PATCH 065/155] blink/ml: depend on fp16 unconditionally;
  ml_graph_builder.cc includes it
 
 ---
@@ -38197,7 +38196,7 @@ index 8388198285f28e4382eb963036aa4ce7d928eb74..9854a6c2cd08b73ad3cbebb813a894cb
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 10:30:56 +0100
-Subject: [PATCH 066/147] security_interstitials: define the
+Subject: [PATCH 066/155] security_interstitials: define the
  NA_InternetConnectivity property names for MinGW
 
 ---
@@ -38227,7 +38226,7 @@ index d5bb56fe3e7bcce21740d1a37317ce847c415028..992d8cce663e7fa3dda99e6eed619bad
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 12:48:21 +0100
-Subject: [PATCH 067/147] views: hwnd_message_handler builds against Chromium
+Subject: [PATCH 067/155] views: hwnd_message_handler builds against Chromium
  159 on MinGW
 
 base/containers/queue.h is included, and the MinGW AXSystemCaretWin
@@ -38261,7 +38260,7 @@ index 4d71a3bb6ee6f8d49e713479c25165279cda2a43..b25f48ac8d284ec7438a8ba3a9cd7287
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 12:48:35 +0100
-Subject: [PATCH 068/147] page_load_metrics: default-construct the ByteSize
+Subject: [PATCH 068/155] page_load_metrics: default-construct the ByteSize
  members
 
 GCC rejects the consteval ByteSize(int) in a mem-initializer.
@@ -38290,7 +38289,7 @@ index 2843b412db73a8b04ae4908e6797a8ab2be1d2a0..18462014069ddc15c799c5c41552338c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 12:48:51 +0100
-Subject: [PATCH 069/147] permissions: look up request_sources_map_ by raw_ref
+Subject: [PATCH 069/155] permissions: look up request_sources_map_ by raw_ref
 
 libstdc++'s transparent find passes the key as const, which the raw_ref
 comparator's T& overloads reject.
@@ -38318,7 +38317,7 @@ index 1eb6d7aa7229ceb7e6e6d5db884d70d399537f1a..1dd1e1665155c8d8c3aadb8e60e73c09
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 12:49:05 +0100
-Subject: [PATCH 070/147] extensions: complete types for GCC; virtual_keyboard
+Subject: [PATCH 070/155] extensions: complete types for GCC; virtual_keyboard
  delegate only on ChromeOS
 
 The default implementations instantiate scoped_refptr and unique_ptr
@@ -38367,7 +38366,7 @@ index 7f49a3ee86a0fd2cc4032eb875c3f5e08be4218f..325c86d2f7aeec6197fcd9e964e68487
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 14:40:30 +0100
-Subject: [PATCH 071/147] autofill: RouteToManager takes manager_fun in a
+Subject: [PATCH 071/155] autofill: RouteToManager takes manager_fun in a
  non-deduced context
 
 GCC tries to deduce ManagerArgs from the non-trailing pack in the
@@ -38397,7 +38396,7 @@ index f0a6a9c81efd227bd17191308f83bc57e05a6e02..53dd00b181c81320f0e199eb22999cc9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 14:40:50 +0100
-Subject: [PATCH 072/147] enterprise connectors: break after the last case
+Subject: [PATCH 072/155] enterprise connectors: break after the last case
  label for GCC
 
 ---
@@ -38420,7 +38419,7 @@ index f1b3ee9878d116d101199e782b0f3a18c43eabdb..5532ebfd4618d4066b770c6fa8ee8e9f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 14:41:08 +0100
-Subject: [PATCH 073/147] lzma_sdk: define STATUS_DEVICE_HARDWARE_ERROR where
+Subject: [PATCH 073/155] lzma_sdk: define STATUS_DEVICE_HARDWARE_ERROR where
  mingw-w64 lacks it
 
 ---
@@ -38446,7 +38445,7 @@ index bdbf69b9fa79603071cf4236e6c6bde406ef97de..9702a3b2f0a9acdb86f72fbd99adbdd2
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 14:41:23 +0100
-Subject: [PATCH 074/147] permissions: MinGW opens the ms-settings privacy page
+Subject: [PATCH 074/155] permissions: MinGW opens the ms-settings privacy page
  with ShellExecuteW
 
 mingw-w64's windows.system.h has no ILauncherStatics; the class also
@@ -38504,7 +38503,7 @@ index 2164cab4f294f0f2b8a6f7f51c10e00aaae2e8e7..d4e3a88418e2efa6e425f45ca5c69ed9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 16:38:15 +0100
-Subject: [PATCH 075/147] password_manager: UNICODE_STRING from winternl.h on
+Subject: [PATCH 075/155] password_manager: UNICODE_STRING from winternl.h on
  MinGW
 
 ---
@@ -38528,7 +38527,7 @@ index 0d21181df9fd95774f5abd86efc5f239a1d3cd8a..9dbf457e4f7c627b53af6fb132d0abe8
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 16:38:32 +0100
-Subject: [PATCH 076/147] plugins: GCC binds the hide callback through gin's
+Subject: [PATCH 076/155] plugins: GCC binds the hide callback through gin's
  value SetMethod
 
 GCC rejects a base-adjusted member function pointer as a template
@@ -38562,7 +38561,7 @@ index c1945ccd453a99271e4fd3e90a3279bedddd0b11..0731ccfeaa09feae5c35d6ff09640de0
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:49:20 +0100
-Subject: [PATCH 077/147] build: verrsrc.h shim for windres on MinGW
+Subject: [PATCH 077/155] build: verrsrc.h shim for windres on MinGW
 
 mingw-w64 has no verrsrc.h; its version resource defines are in
 winver.h.
@@ -38587,7 +38586,7 @@ index 0000000000000000000000000000000000000000..d5cdf286a29ffa0cbc58f98f3f2c087e
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:49:39 +0100
-Subject: [PATCH 078/147] chrome_elf: chrome_elf_main.h includes stddef.h for
+Subject: [PATCH 078/155] chrome_elf: chrome_elf_main.h includes stddef.h for
  size_t
 
 ---
@@ -38611,7 +38610,7 @@ index 0becb0cc6a56e40db07d029ac66d22559dce650d..95347ca9ee1c75ec7b7f985b7a8b483e
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:50:01 +0100
-Subject: [PATCH 079/147] searchbox: resolve the AddFileContextCallback alias
+Subject: [PATCH 079/155] searchbox: resolve the AddFileContextCallback alias
  both bases declare
 
 GCC treats the unqualified name as ambiguous even though both aliases
@@ -38638,7 +38637,7 @@ index abcfdc850c94f5a94719de8a01e6e4756d1dd7c4..4b6ad1ee9e00236a5f4e0295414ba58f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:50:20 +0100
-Subject: [PATCH 080/147] devtools_pipe: process-wide invalid parameter handler
+Subject: [PATCH 080/155] devtools_pipe: process-wide invalid parameter handler
  on MinGW
 
 mingw-w64 lacks _set_thread_local_invalid_parameter_handler.
@@ -38681,7 +38680,7 @@ index 8dbe08b954c4bc94b809d60e16949a3579b02a60..c204660c91d44cc75cd83591aef56cf2
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:50:36 +0100
-Subject: [PATCH 081/147] openxr: QueryState specializations become overloads
+Subject: [PATCH 081/155] openxr: QueryState specializations become overloads
 
 GCC rejects explicit specializations at class scope (CWG 727).
 ---
@@ -38742,7 +38741,7 @@ index da207b8a0510462af3dcd0a2b81b4f4da04ea396..0629b78c939b6b4ed0a5f46f3e7ec55f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:50:53 +0100
-Subject: [PATCH 082/147] password_manager, extensions: complete types for GCC
+Subject: [PATCH 082/155] password_manager, extensions: complete types for GCC
 
 password_importer needs PasskeyCredential; ValueCounter::distinct_count
 moves out of line where Entry is complete.
@@ -38797,7 +38796,7 @@ index 8346f48e1c2cc5a36de3c4f111e0ab65f32e7066..1034d76d8d42c184662d5eae04169682
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:51:11 +0100
-Subject: [PATCH 083/147] importer: esent.h after windows.h, with mingw-w64's
+Subject: [PATCH 083/155] importer: esent.h after windows.h, with mingw-w64's
  misspelt mapping fixed
 
 ---
@@ -38828,7 +38827,7 @@ index a9879f4a61a4566e8b659484367956d3e2229762..22a0c90431a2a6f42806b39aa681df7e
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 18:51:28 +0100
-Subject: [PATCH 084/147] federated_compute: flock shim keeps mingw-w64's S_I*
+Subject: [PATCH 084/155] federated_compute: flock shim keeps mingw-w64's S_I*
  macros
 
 ---
@@ -38862,7 +38861,7 @@ index 9e9278d6c8fb2178e97784d3ef51d40e8520d12e..11de098c8f924209cd4f7bc43b9fee41
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:47:56 +0100
-Subject: [PATCH 085/147] chrome_dll.rc: forward slashes in resource paths
+Subject: [PATCH 085/155] chrome_dll.rc: forward slashes in resource paths
 
 windres reads backslashes in quoted strings as escape sequences.
 ---
@@ -38951,7 +38950,7 @@ index 02e08e0d4904342e50d3af2e6465cbc0f8bc1c6b..7e053b801acdf5da5206b1f4f4989794
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:48:27 +0100
-Subject: [PATCH 086/147] device_reauth: MinGW uses the legacy credential
+Subject: [PATCH 086/155] device_reauth: MinGW uses the legacy credential
  prompt
 
 base/win/post_async_results.h is MSVC-only in this port and mingw-w64
@@ -39034,7 +39033,7 @@ index 1fecbfd34115e9459c7b236300d942c41b3eae21..70964b05c01fca4c24bd1fdc15ba10bf
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:48:59 +0100
-Subject: [PATCH 087/147] net: declare the three NDF functions on MinGW
+Subject: [PATCH 087/155] net: declare the three NDF functions on MinGW
 
 mingw-w64's ndattrib.h, pulled in by ndfapi.h, does not compile.
 ---
@@ -39067,7 +39066,7 @@ index cc40f237cb4b9c3aabc8eb428c8200bb83b1bc74..b34928ec9a0c1b9f10bcdbdf21e60c5c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:49:32 +0100
-Subject: [PATCH 088/147] lens: break after the last case label for GCC
+Subject: [PATCH 088/155] lens: break after the last case label for GCC
 
 ---
  chrome/browser/ui/lens/lens_overlay_query_controller.cc | 1 +
@@ -39089,7 +39088,7 @@ index 4c881b33ef7e63605ac9f3c0b1c2211fdb952485..89c55e80a01de09adf7674932b27a49f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:50:09 +0100
-Subject: [PATCH 089/147] certificate_viewer: prsht.h before cryptuiapi.h for
+Subject: [PATCH 089/155] certificate_viewer: prsht.h before cryptuiapi.h for
  mingw-w64
 
 ---
@@ -39114,7 +39113,7 @@ index fb36914490865e81afca5d5fb3f67850710c668e..c00ea492c2c1ddd66ea6d26702e34335
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 20:50:41 +0100
-Subject: [PATCH 090/147] webid: no inline initializer for the
+Subject: [PATCH 090/155] webid: no inline initializer for the
  IdentityProviderData scoped_refptr
 
 GCC instantiates the destructor of the incomplete type at the default
@@ -39142,7 +39141,7 @@ index 3858624ba9a618e1c6bb9801bda91170de878e57..cb1c194adeec78424af2b0152d94084a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 23:08:27 +0100
-Subject: [PATCH 091/147] composebox, contextual_tasks: resolve the
+Subject: [PATCH 091/155] composebox, contextual_tasks: resolve the
  GetSmartTabSharingActiveCallback alias
 
 Both mojom PageHandler bases declare it; GCC calls the unqualified name
@@ -39184,7 +39183,7 @@ index 70663e1e9477490238355ea2b101f5479ceb54c4..6ee46744ba04de8fa99d26eb28f55c7b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 23:08:48 +0100
-Subject: [PATCH 092/147] pdf placeholder: GCC binds the testing callback
+Subject: [PATCH 092/155] pdf placeholder: GCC binds the testing callback
  through gin's value SetMethod
 
 ---
@@ -39217,7 +39216,7 @@ index 38a8979551ff6d7a321de0a2e57a88c62e4f1c8c..b2bc18b09a68b20fa5cc1f13a3c6aace
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 23:09:09 +0100
-Subject: [PATCH 093/147] cdm_document_service: Media Foundation CDM parts
+Subject: [PATCH 093/155] cdm_document_service: Media Foundation CDM parts
  follow the MSVC-only mojom
 
 The port compiles the Media Foundation CDM and its mojom methods only
@@ -39288,7 +39287,7 @@ index f844fc7d9a9100d8e15f484ea18baa6c9bed78d4..d000278e3f9e68fddb77bb57f0f7e119
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 23:09:31 +0100
-Subject: [PATCH 094/147] platform_auth: CloudAP reports unsupported on MinGW
+Subject: [PATCH 094/155] platform_auth: CloudAP reports unsupported on MinGW
 
 mingw-w64 lacks the WebAuthenticationCoreManager header and the Azure AD
 join API, and base/win/post_async_results.h is MSVC-only in this port.
@@ -39383,7 +39382,7 @@ index efe06f88cf5aaf2c7a86e0f83a267b742818ddd9..003a2ecf1c3740ae8bec639a70a7c74e
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Tue, 1 Dec 2026 23:09:49 +0100
-Subject: [PATCH 095/147] installer/util: build the Windows sources on MinGW
+Subject: [PATCH 095/155] installer/util: build the Windows sources on MinGW
  again
 
 The browser uses these helpers from about 40 files; the MSVC-only gate
@@ -39428,7 +39427,7 @@ index 6f104a7302e076e797b89a9281d151031a10dc15..d0dc85a33426788b4d5fc42bb554a178
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 02:43:31 +0100
-Subject: [PATCH 096/147] read_anything: move
+Subject: [PATCH 096/155] read_anything: move
  ReadAnythingContentsWrapper::release() out of line
 
 GCC instantiates the unique_ptr destructor of the inline by-value return
@@ -39467,7 +39466,7 @@ index 8e1fa712e75c036a9c29343ee11600d0042ef0af..14b6792704ce1018c67021c90b04dce6
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 02:44:01 +0100
-Subject: [PATCH 097/147] lens: disambiguate GetSmartTabSharingActiveCallback
+Subject: [PATCH 097/155] lens: disambiguate GetSmartTabSharingActiveCallback
  in LensComposeboxHandler
 
 Both composebox and searchbox PageHandler declare it; GCC rejects the
@@ -39494,7 +39493,7 @@ index c1e49387a5a3ba6706869221d1dd22181348519e..5902e4068558f3109757e87f3a46f38a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 02:44:28 +0100
-Subject: [PATCH 098/147] profiles: include video_decode_perf_history.h in
+Subject: [PATCH 098/155] profiles: include video_decode_perf_history.h in
  top_chrome_webui_profile_impl
 
 Returning a null unique_ptr<VideoDecodePerfHistory> needs the complete
@@ -39519,7 +39518,7 @@ index 506b3871e0c2bc52586eaf0f45df8e2a76552d49..83912a2cb5151343219a94d6f3d3c3f1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:51:56 +0100
-Subject: [PATCH 099/147] omnibox: skip the CJK input-locale check on MinGW
+Subject: [PATCH 099/155] omnibox: skip the CJK input-locale check on MinGW
 
 ui::InputMethod only declares IsInputLocaleCJK() for MSVC builds (no TSF).
 ---
@@ -39552,7 +39551,7 @@ index bc9c0200a55223847d0427e9066523dc55535d1a..6fc2c4645e15ad1c250d23155d87a676
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:52:15 +0100
-Subject: [PATCH 100/147] startup: look up profiles by non-const pointer in
+Subject: [PATCH 100/155] startup: look up profiles by non-const pointer in
  ProfileLaunchObserver
 
 libstdc++'s transparent std::set lookup cannot compare const Profile*
@@ -39580,7 +39579,7 @@ index 726499c4fabd1838a02e8531b9f1e0f7f40fcaf5..6223f83b91cb4b161d24c460690e47da
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:52:36 +0100
-Subject: [PATCH 101/147] extensions: include <memory> in
+Subject: [PATCH 101/155] extensions: include <memory> in
  settings_overridden_dialog.h
 
 ---
@@ -39604,7 +39603,7 @@ index 63387fcbbf50393bc7e7fec9f88f14d7d337840f..1265c5bd7ee9128d1ba8460026773078
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:52:55 +0100
-Subject: [PATCH 102/147] tabs: call std::floor/std::ceil directly in the
+Subject: [PATCH 102/155] tabs: call std::floor/std::ceil directly in the
  vertical tab strip
 
 libstdc++'s std::floor<T> template only accepts integral types.
@@ -39634,7 +39633,7 @@ index 6aab2644ff83c3301010734cc6d2797d8fbf671b..3b8bee89672a12d0f7e4ed0bda0bb690
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:53:14 +0100
-Subject: [PATCH 103/147] accessibility_ui: gate Windows node counts on
+Subject: [PATCH 103/155] accessibility_ui: gate Windows node counts on
  HAS_NATIVE_ACCESSIBILITY
 
 The MinGW build sets has_native_accessibility=false, so AXPlatformNodeWin
@@ -39713,7 +39712,7 @@ index 913553af2f195c05da03efd92ebf2043f91d78b4..6631c82c4725bd819349a472c0da4292
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:53:32 +0100
-Subject: [PATCH 104/147] settings: include prsht.h before cryptuiapi.h
+Subject: [PATCH 104/155] settings: include prsht.h before cryptuiapi.h
 
 mingw-w64's cryptuiapi.h uses LPCPROPSHEETPAGEW without including it.
 ---
@@ -39737,7 +39736,7 @@ index adfc01c3f72c7ac98d1ed1b9170b6ec4bf0025db..b03f2bf74fc9d393afcf7b2c53e4d9d4
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:53:51 +0100
-Subject: [PATCH 105/147] webauthn: sort local credentials through
+Subject: [PATCH 105/155] webauthn: sort local credentials through
  std::ref(CredentialComparator)
 
 The comparator owns a unique_ptr and is move-only; libstdc++'s std::sort
@@ -39773,7 +39772,7 @@ index e361365788ee11f8f41e4ea5b6d1312fec2f9257..dc66e2c5bf5ff2d4cb6178aeb14055fb
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:54:10 +0100
-Subject: [PATCH 106/147] webshare: stub the Windows share operation on MinGW
+Subject: [PATCH 106/155] webshare: stub the Windows share operation on MinGW
 
 mingw-w64 lacks AsyncStatus, IStreamedFileDataRequestedHandler and
 base::win::Vector, so navigator.share() reports an internal error.
@@ -39873,7 +39872,7 @@ index 0000000000000000000000000000000000000000..7ed9fa8ebd9700dc55f73add556ecc6d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:54:29 +0100
-Subject: [PATCH 107/147] metrics: stub the KeyCredentialManager support report
+Subject: [PATCH 107/155] metrics: stub the KeyCredentialManager support report
  on MinGW
 
 base::win::PostAsyncHandlers is MSVC-only in the MinGW base.
@@ -39922,7 +39921,7 @@ index 0000000000000000000000000000000000000000..407f04bcd2e0c278de66ae71b6c778c2
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 04:54:47 +0100
-Subject: [PATCH 108/147] webnn: skip the Windows App Runtime installer on
+Subject: [PATCH 108/155] webnn: skip the Windows App Runtime installer on
  MinGW
 
 The Windows ML execution providers are not built there, and mingw-w64
@@ -39973,7 +39972,7 @@ index 0000000000000000000000000000000000000000..b3d91d2c16ac82aca59918118ce55a4d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 06:40:55 +0100
-Subject: [PATCH 109/147] base: export features from MinGW GCC DLLs
+Subject: [PATCH 109/155] base: export features from MinGW GCC DLLs
 
 GCC ignores a dllexport/dllimport attribute written before extern "C"
 (-Wattributes), so COMPONENT_EXPORT BASE_DECLARE_FEATURE exported nothing
@@ -40008,7 +40007,7 @@ index 4dcc9d8c7ac35a4094ed44e153802f7a638bc63e..bed421a0d9c81f99cbe49384ae590ea8
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:04:20 +0100
-Subject: [PATCH 110/147] chrome: skip the elevation and elevated tracing
+Subject: [PATCH 110/155] chrome: skip the elevation and elevated tracing
  services on MinGW
 
 They are system services for Google's installer and need ATL and WRL
@@ -40039,7 +40038,7 @@ index aad1bf9c86ed6b0e45ddf3fec439d5ee6c7d6b58..e5eb38a88e2e1c6953fb8ec10db04e33
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:04:38 +0100
-Subject: [PATCH 111/147] build: link wWinMain executables with -municode on
+Subject: [PATCH 111/155] build: link wWinMain executables with -municode on
  MinGW
 
 MinGW's CRT only calls wWinMain with -municode. Add a win:wwinmain config
@@ -40138,7 +40137,7 @@ index fd4a85d87f17e29d658edeadff77f98bfdb5d84f..0849bb3cdde166721a01bdb47cc5ccf5
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:04:55 +0100
-Subject: [PATCH 112/147] build: strip .lib from library names in the MinGW
+Subject: [PATCH 112/155] build: strip .lib from library names in the MinGW
  solink wrapper
 
 gcc_link_wrapper.py already does this for executables; chrome_elf.dll
@@ -40175,7 +40174,7 @@ index 58bd6d6084601d6e35adccecea2a033eac6bbf9f..97d3f27f0a6d08d46b243593bb2d2079
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:05:12 +0100
-Subject: [PATCH 113/147] eventlog_provider: link as an ordinary DLL on MinGW
+Subject: [PATCH 113/155] eventlog_provider: link as an ordinary DLL on MinGW
 
 GNU ld has no /NOENTRY.
 ---
@@ -40200,7 +40199,7 @@ index b9d35b0ed3957113ea4a10043c8c52563380a472..9e0b6861102fd7353a0d657238c849c9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:05:29 +0100
-Subject: [PATCH 114/147] browser_view: spell __uuidof(VirtualDesktopManager)
+Subject: [PATCH 114/155] browser_view: spell __uuidof(VirtualDesktopManager)
 
 _uuidof is an MSVC-only alias.
 ---
@@ -40224,7 +40223,7 @@ index 0dabb7764594611945a317120e64a8cfa50f2751..5a651fa59645cefb22283bebf2601943
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:05:44 +0100
-Subject: [PATCH 115/147] chrome: define __pfnDliFailureHook2 non-const on
+Subject: [PATCH 115/155] chrome: define __pfnDliFailureHook2 non-const on
  MinGW
 
 mingw-w64's delayimp.h declares it as a mutable PfnDliHook.
@@ -40250,7 +40249,7 @@ index fedc51ea2b15f06787c93bea4af67ffe4d7ce508..5194e3a2590776be4db24fb4795a3fe7
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:06:01 +0100
-Subject: [PATCH 116/147] win: stub taskbar pinning on MinGW
+Subject: [PATCH 116/155] win: stub taskbar pinning on MinGW
 
 mingw-w64 has no windows.ui.shell.h (ITaskbarManager), so pinning is
 reported as unavailable.
@@ -40332,7 +40331,7 @@ index 0000000000000000000000000000000000000000..564ad127c64580fdff2564554607fa37
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:06:17 +0100
-Subject: [PATCH 117/147] gpu: define D3DImageBacking::EnsureD3D12Resource
+Subject: [PATCH 117/155] gpu: define D3DImageBacking::EnsureD3D12Resource
  without Dawn
 
 BeginAccessD3D() calls it outside BUILDFLAG(USE_DAWN), so builds with
@@ -40403,7 +40402,7 @@ index b5182307331df5530c646b07acedab5c252554d6..914674ef0df1ec61c1f5d31484f3d345
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:06:34 +0100
-Subject: [PATCH 118/147] gpu: build the D3D11 same-adapter copy strategy on
+Subject: [PATCH 118/155] gpu: build the D3D11 same-adapter copy strategy on
  MinGW
 
 d3d_image_representation.cc, which MinGW builds, calls it.
@@ -40428,7 +40427,7 @@ index fd57eeefece9d88d993b046054b2842f57db5c35..aefdbab935e49c9b7fb2b51429aa00f6
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 07:06:50 +0100
-Subject: [PATCH 119/147] media: build MediaFoundationCdmData on every Windows
+Subject: [PATCH 119/155] media: build MediaFoundationCdmData on every Windows
  toolchain
 
 The MediaFoundationCdmData mojom typemap is built for is_win and needs
@@ -40463,7 +40462,7 @@ index b5cf2778011d34e9c2c0aa8cc04f682b61d759b8..de6828051c761d9bef3eb6cd18323258
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 15:17:13 +0100
-Subject: [PATCH 120/147] device: link libatomic for the generic sensor reader
+Subject: [PATCH 120/155] device: link libatomic for the generic sensor reader
  on MinGW
 
 GCC lowers the atomic_ref load of the 48-byte SensorReading to an
@@ -40493,7 +40492,7 @@ index 1ad100b9b0685ee57daccf120b6b46a43938ae28..7e1416ada5d34c92c196ebfe3ff65c26
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 22:36:11 +0100
-Subject: [PATCH 121/147] build: strip .lib from MinGW link libs inside
+Subject: [PATCH 121/155] build: strip .lib from MinGW link libs inside
  response files too
 
 GN puts libs in the .rsp file, so rewriting only the command line missed
@@ -40593,7 +40592,7 @@ index b15774091afce952ef91345ce29cc5426a7c668b..76f3390aa4aa5836d59c6fefa201a77a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 22:36:39 +0100
-Subject: [PATCH 122/147] chrome: drop the notification_helper data_dep on
+Subject: [PATCH 122/155] chrome: drop the notification_helper data_dep on
  MinGW
 
 The port builds notification_helper without sources (is_msvc only), so
@@ -40620,7 +40619,7 @@ index 10d6d1d2ef1a27e3ab010ea4e03bfd4108d3d54a..ef7cba565a45bc0a534b895e80aa6f8d
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 23:16:20 +0100
-Subject: [PATCH 123/147] devtools: compile the contents resizing strategy once
+Subject: [PATCH 123/155] devtools: compile the contents resizing strategy once
  on MinGW
 
 MinGW links chrome.dll with --whole-archive, so the copy in the devtools
@@ -40654,7 +40653,7 @@ index 6cab394b73be101177e9b31d523fb3d722741456..4d448269b39b8b6f89fd9c7b3657e89f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 23:16:51 +0100
-Subject: [PATCH 124/147] enterprise: avoid duplicate browser launch reporting
+Subject: [PATCH 124/155] enterprise: avoid duplicate browser launch reporting
  symbols on MinGW
 
 With --whole-archive, :impl and :browser_launch_reporting both supplied
@@ -40705,7 +40704,7 @@ index 838ec010ad08f3543119cf8035cb78abc434c2d2..d4d352bc2b40fa1d38dfdab5393ea179
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 23:17:18 +0100
-Subject: [PATCH 125/147] components/enterprise: use the promotion source_set's
+Subject: [PATCH 125/155] components/enterprise: use the promotion source_set's
  checker on MinGW
 
 With --whole-archive, the enterprise static library and
@@ -40740,7 +40739,7 @@ index e7bb7ed90f8e1421b4a4cfd325d407bef6c2d7f9..2fc889fa2a2268da2052453134a76d79
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 23:17:47 +0100
-Subject: [PATCH 126/147] ui_features: leave kAllowEyeDropperWGCScreenCapture
+Subject: [PATCH 126/155] ui_features: leave kAllowEyeDropperWGCScreenCapture
  to eye_dropper on MinGW
 
 Both define the same extern "C" feature identically; with --whole-archive
@@ -40776,7 +40775,7 @@ index bf3fdc2ec5f581e4a0c21b5991180728895b655b..2fa8012749aa55db6de2630e7a4fcc69
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Wed, 2 Dec 2026 23:18:16 +0100
-Subject: [PATCH 127/147] chrome/browser: do not link comsuppw on MinGW
+Subject: [PATCH 127/155] chrome/browser: do not link comsuppw on MinGW
 
 mingw-w64 has no comsupp library and its comutil.h is header-only; no
 object references the MSVC COM support helpers.
@@ -40803,7 +40802,7 @@ index ceb95de75ec452fa6cfd3bfe20d43edd9ed60465..5a1f538e0031db130280f5dcfebc184f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:06:17 +0100
-Subject: [PATCH 128/147] MinGW: declare __uuidof for hand-declared COM
+Subject: [PATCH 128/155] MinGW: declare __uuidof for hand-declared COM
  interfaces
 
 GCC ignores __declspec(uuid), so INotificationCB, ITrayNotify,
@@ -40906,7 +40905,7 @@ index 37edfdcec679962ecf72928c197a9597a5f74136..36eea6d1a16e6ccb882d66d14d52a21f
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:06:53 +0100
-Subject: [PATCH 129/147] MinGW: skip the DWrite font proxy
+Subject: [PATCH 129/155] MinGW: skip the DWrite font proxy
 
 The proxy needs MSVC-only DirectWrite interfaces; fall back to the system
 font collection.
@@ -40950,7 +40949,7 @@ index dd245009f73f07724a2c641ca468978beb675859..bf6fd225dbc1935e5fb612b11a32b7cc
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:07:26 +0100
-Subject: [PATCH 130/147] MinGW: skip TSF input scope in the PiP window
+Subject: [PATCH 130/155] MinGW: skip TSF input scope in the PiP window
 
 ---
  chrome/browser/ui/views/overlay/video_overlay_window_views.cc | 2 ++
@@ -40976,7 +40975,7 @@ index a20b96209b1a4b764141ebe910119047a3954cda..9be0e3c2fd1d5447aebd704fe9400090
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:08:00 +0100
-Subject: [PATCH 131/147] MinGW: use a text scale factor of 1 in the visual
+Subject: [PATCH 131/155] MinGW: use a text scale factor of 1 in the visual
  guided setter
 
 The UWP UISettings projection is not available.
@@ -41005,7 +41004,7 @@ index e78bf2e9c66dff7dec56f0f35f62435acd1695f7..8d9d839e73b653f291d51c402c1010ee
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:08:36 +0100
-Subject: [PATCH 132/147] MinGW: don't bind MediaFoundationPreferences
+Subject: [PATCH 132/155] MinGW: don't bind MediaFoundationPreferences
 
 The Media Foundation CDM is not built.
 ---
@@ -41039,7 +41038,7 @@ index 3a62cdaf365f4fb889522972160cf7d1aa49d210..00ccda8ec1557cd37ab4162969b7fc04
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:09:08 +0100
-Subject: [PATCH 133/147] MinGW: stub the UIA client info monitor
+Subject: [PATCH 133/155] MinGW: stub the UIA client info monitor
 
 mingw-w64 lacks IUIAutomationClientInfo; the histograms are not recorded.
 ---
@@ -41078,7 +41077,7 @@ index 5e9faf2a99ac79e6d995308918d9786ad66dea8c..c7b766df0496126f738052030089b15b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:09:44 +0100
-Subject: [PATCH 134/147] MinGW: define the NetFw CLSIDs
+Subject: [PATCH 134/155] MinGW: define the NetFw CLSIDs
 
 mingw-w64's netfw.h declares CLSID_NetFwPolicy2 and CLSID_NetFwRule but no
 library defines them.
@@ -41126,7 +41125,7 @@ index faef02636abe0061e4c529c370df8bd60b5dd427..ee183608eb6183f95bbab236517b46f0
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:10:16 +0100
-Subject: [PATCH 135/147] libzip: use _snprintf_s on MinGW
+Subject: [PATCH 135/155] libzip: use _snprintf_s on MinGW
 
 UCRT exports _snprintf_s, not snprintf_s.
 ---
@@ -41154,7 +41153,7 @@ index 59185f880523aac60ed1d0a082e2312c91b8034a..651f5500444231b374ca97bdfc92aa2c
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:14:10 +0100
-Subject: [PATCH 136/147] MinGW: D3D12 IIDs from dxguids, skip the H.265 encode
+Subject: [PATCH 136/155] MinGW: D3D12 IIDs from dxguids, skip the H.265 encode
  delegate
 
 The DirectX-Headers d3d12.h has no __CRT_UUID_DECL; include dxguids.h for
@@ -41221,7 +41220,7 @@ index d4068e80ff8ca170233fbfc5fdf8b5a537c6d877..f4eba395685017ad95634422e47f4324
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 01:14:41 +0100
-Subject: [PATCH 137/147] midl.py: append __CRT_UUID_DECL for MinGW
+Subject: [PATCH 137/155] midl.py: append __CRT_UUID_DECL for MinGW
 
 The prebuilt MIDL headers rely on __declspec(uuid), which GCC ignores.
 Declare each interface and coclass IID after the header so __uuidof works.
@@ -41279,7 +41278,7 @@ index 27e1e29d98a4d2a7376f566b1934b7d3bc49af08..b26d8f4b6a2b888e2320f22510893372
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 02:33:46 +0100
-Subject: [PATCH 138/147] MinGW: chrome.exe stack size via --stack
+Subject: [PATCH 138/155] MinGW: chrome.exe stack size via --stack
 
 ld takes -Wl,--stack, not /STACK.
 ---
@@ -41309,7 +41308,7 @@ index ef7cba565a45bc0a534b895e80aa6f8d7880117b..73c16f806c644242952441a9b0d295e1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 02:44:56 +0100
-Subject: [PATCH 139/147] MinGW: link chrome.exe into the output root
+Subject: [PATCH 139/155] MinGW: link chrome.exe into the output root
 
 Only MSVC builds reorder imports from initialexe/ into the root.
 ---
@@ -41333,7 +41332,7 @@ index 73c16f806c644242952441a9b0d295e1ac31296f..410541e7e040779047af0f3832430a9a
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 07:30:43 +0100
-Subject: [PATCH 140/147] MinGW: point DIR_MODULE/DIR_ASSETS at chrome.dll
+Subject: [PATCH 140/155] MinGW: point DIR_MODULE/DIR_ASSETS at chrome.dll
 
 base is a shared DLL in the system prefix, so its DIR_MODULE named that
 directory and the locale paks were not found.
@@ -41378,7 +41377,7 @@ index 199142d67135ea46b9aa232c0283ad7d21f7b3f1..dd2e93f6bb1084d59a3dba0215b6ac8b
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 07:31:10 +0100
-Subject: [PATCH 141/147] MinGW: use FakeAudioManager instead of a null
+Subject: [PATCH 141/155] MinGW: use FakeAudioManager instead of a null
  AudioManager
 
 The WASAPI backend is not built on MinGW. A null manager crashed the
@@ -41423,7 +41422,7 @@ index daf3de4a7f31332159aad65abad8bbdaaabc0793..14949d62b57dae6145b519b982828ca3
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 07:31:39 +0100
-Subject: [PATCH 142/147] MinGW: return an empty file list from GetFilesToMap
+Subject: [PATCH 142/155] MinGW: return an empty file list from GetFilesToMap
 
 LaunchOnLauncherThread dereferences it; libstdc++ assertions abort on a
 null unique_ptr.
@@ -41452,7 +41451,7 @@ index 10e895cfbbac5ab980c06c0df11897ac6df3044c..815d177caa17a75272966e6e4cf80f20
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 07:32:10 +0100
-Subject: [PATCH 143/147] MinGW: skip third-party DLL blocking in chrome_elf
+Subject: [PATCH 143/155] MinGW: skip third-party DLL blocking in chrome_elf
 
 Without SEH __try a fault while hooking NtMapViewOfSection in DllMain takes
 the browser down.
@@ -41481,7 +41480,7 @@ index 629a53cd2eeac710d82d3179be323dac2fb198a5..c673f4a596ea1bed2551a659427277e9
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 07:32:43 +0100
-Subject: [PATCH 144/147] MinGW: initialize MediaStreamManager
+Subject: [PATCH 144/155] MinGW: initialize MediaStreamManager
 
 The video capture providers build now; skipping InitializeMaybeAsync left
 media_devices_manager_ null and crashed the IO thread.
@@ -41513,7 +41512,7 @@ index 582dde199e7356c0c07a95d212bf1e0bbdf90236..419dff38bcea781ceed8427364dd44b1
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Thu, 3 Dec 2026 20:42:37 +0100
-Subject: [PATCH 145/147] unbundle: don't rewrite an identical system tool copy
+Subject: [PATCH 145/155] unbundle: don't rewrite an identical system tool copy
 
 copy2 kept the system file's old mtime, so ninja reran the copy every build,
 and overwriting a mapped .exe fails on Windows (WinError 32).
@@ -41540,7 +41539,7 @@ index b59e130cf4ebd8a242425279a6f2747633032668..5bdd774cebfe5894758900b896ccba39
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 4 Dec 2026 02:59:45 +0100
-Subject: [PATCH 146/147] blink: no extern "C" block around kBlockMidiByDefault
+Subject: [PATCH 146/155] blink: no extern "C" block around kBlockMidiByDefault
  on MinGW GCC
 
 BASE_DECLARE_FEATURE there uses C++ linkage with an asm label for the C
@@ -41573,7 +41572,7 @@ index 850b9e3764dcf01f92508f0da7d857feca8e44ac..b938a992abdb2f3a4442993b457796e5
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Sat, 5 Dec 2026 12:07:25 +0100
-Subject: [PATCH 147/147] video_capture: virtual-device factory on MinGW
+Subject: [PATCH 147/155] video_capture: virtual-device factory on MinGW
  instead of a null one
 
 The port skips the platform capture factory on MinGW but left device_factory_
@@ -41599,11 +41598,11 @@ index 5e18905e1855dfea87b487945c23ce9cd1df2a9b..fcb936e14775e78fe0b1cf15dccc251c
  }
  
 
-From dbea955c5670cda2fd36c5305ceb9cda655d54e7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Kreijstal <rainb@tfwno.gf>
 Date: Fri, 11 Dec 2026 17:54:40 +0100
-Subject: [PATCH] build: enable MinGW jumbo compilation for large browser
- targets
+Subject: [PATCH 148/155] build: enable MinGW jumbo compilation for large
+ browser targets
 
 Use the existing jumbo templates for content, extensions, networking and Blink. Select merge limits of 50 for GCC and 20 for Clang on MinGW, while retaining the disabled default elsewhere and explicit overrides.
 
@@ -41619,7 +41618,7 @@ Compile sources with namespace, macro or header-order collisions separately. Nat
  7 files changed, 171 insertions(+), 15 deletions(-)
 
 diff --git a/build/config/jumbo.gni b/build/config/jumbo.gni
-index c8f69a9e..c85f747f 100644
+index c8f69a9e54f663b7ae0a6b27cccdf82c282d568c..c85f747fa51c71bd0179c773f54fcd356c9deaaf 100644
 --- a/build/config/jumbo.gni
 +++ b/build/config/jumbo.gni
 @@ -5,7 +5,8 @@
@@ -41663,7 +41662,7 @@ index c8f69a9e..c85f747f 100644
        # original source files. They can't be in |sources| because then
        # they will be compiled, so they have to be somewhere else where
 diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
-index 6d0f8479..f91be30a 100644
+index 6d0f84799c1b24e1a645bed1725bf88eb5604cd7..f91be30a33a58781d99c6259f7d3747c2de14244 100644
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
 @@ -6,6 +6,7 @@ import("//base/allocator/partition_allocator/partition_alloc.gni")
@@ -41741,7 +41740,7 @@ index 6d0f8479..f91be30a 100644
    }
  
 diff --git a/extensions/browser/BUILD.gn b/extensions/browser/BUILD.gn
-index ef74db19..e3a1113f 100644
+index ef74db19640fd6473f711944ff559b52b05e704f..e3a1113f44a4978fc4254ec3fab7c23dd1235d35 100644
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
 @@ -2,6 +2,7 @@
@@ -41779,7 +41778,7 @@ index ef74db19..e3a1113f 100644
  
    sources = [
 diff --git a/net/BUILD.gn b/net/BUILD.gn
-index 4a3514ee..fc6c7762 100644
+index 4a3514ee37f62dcf165a38f373d2d93cd46a826a..fc6c7762d56fa15c963119ec66954c4912d0802b 100644
 --- a/net/BUILD.gn
 +++ b/net/BUILD.gn
 @@ -7,6 +7,7 @@ import("//build/config/cast.gni")
@@ -41840,7 +41839,7 @@ index 4a3514ee..fc6c7762 100644
      "base/address_family.cc",
      "base/address_family.h",
 diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
-index ebc6e178..4559c6c5 100644
+index ebc6e1788b7a39f75e91842042778a6de4f87965..4559c6c5a56e6820c656330ef6b7c174671edb89 100644
 --- a/services/network/BUILD.gn
 +++ b/services/network/BUILD.gn
 @@ -3,13 +3,23 @@
@@ -41869,7 +41868,7 @@ index ebc6e178..4559c6c5 100644
      "accept_ch_frame_interceptor.cc",
      "accept_ch_frame_interceptor.h",
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index 132c3a27..633d569b 100644
+index 132c3a270878ab7f0422d6425732bf5c02343e8d..633d569b20f0c11cefeff98022f57a27ab4cdbc4 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -6,6 +6,7 @@ import("//build/buildflag_header.gni")
@@ -41938,7 +41937,7 @@ index 132c3a27..633d569b 100644
      other_args += [
        "--gperf",
 diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
-index 88aa8750..1fe6925a 100644
+index 88aa87502fe30e39f748423a873f83b0c019ecc0..1fe6925a5939383815e8797632e00a18451d9336 100644
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
 @@ -6,6 +6,7 @@ import("//base/trace_event/tracing.gni")
@@ -41976,6 +41975,308 @@ index 88aa8750..1fe6925a 100644
    visibility = []  # Allow re-assignment of list.
    visibility = [ "//third_party/blink/*" ]
    output_name = "blink_platform"
--- 
-2.56.1
 
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 16:51:52 +0100
+Subject: [PATCH 149/155] base: persistent false management state on MinGW
+ instead of a null pointer
+
+IsDeviceRegisteredWithManagement dereferences the storage on non-Home
+SKUs, so a null pointer crashed startup there.
+---
+ base/win/win_util.cc | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/base/win/win_util.cc b/base/win/win_util.cc
+index 8b95d82022bde83a65ae3e4be159729f2fe3a178..c4f60cfb7221e640ac6df3b04deace700dc41702 100644
+--- a/base/win/win_util.cc
++++ b/base/win/win_util.cc
+@@ -213,7 +213,8 @@ bool* GetRegisteredWithManagementStateStorage() {
+ 
+   return &state;
+ #else
+-  return nullptr;
++  static bool state = false;
++  return &state;
+ #endif
+ }
+ 
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 16:52:10 +0100
+Subject: [PATCH 150/155] expat: use_system_expat switch for unbundled builds
+
+---
+ third_party/expat/BUILD.gn | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/expat/BUILD.gn b/third_party/expat/BUILD.gn
+index f226c3eea0b7c8b68c715e11e2a56e59d03533d0..114caf870d8285ecf3cad5cb260edcfbcfbaa1b9 100644
+--- a/third_party/expat/BUILD.gn
++++ b/third_party/expat/BUILD.gn
+@@ -18,7 +18,13 @@ expat_visibility = [
+ # let's not pull it in twice.
+ # Chromecast doesn't ship expat as a system library.
+ # Libfuzzer and AFL need to build library from sources.
+-if (((is_linux && !is_castos) || is_chromeos) && !use_fuzzing_engine) {
++declare_args() {
++  # Link the system expat (set by unbundled MinGW builds).
++  use_system_expat = false
++}
++
++if ((use_system_expat || (is_linux && !is_castos) || is_chromeos) &&
++    !use_fuzzing_engine) {
+   config("expat_config") {
+     libs = [ "expat" ]
+   }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 16:55:27 +0100
+Subject: [PATCH 151/155] unbundle: libaomrc from the system aom_av1_rc library
+
+libaom builds its AV1 RTC rate controller as a separate library that it
+does not install, so the system aom lacks it; the media/gpu encoders use
+it through aom_av1_rc.
+---
+ build/linux/unbundle/libaom.gn | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/build/linux/unbundle/libaom.gn b/build/linux/unbundle/libaom.gn
+index dab8dfaba7532e18ad27add6d51eae6d9d5ea53e..dfb0a009a988176f04280346c56d6c6e586a9069 100644
+--- a/build/linux/unbundle/libaom.gn
++++ b/build/linux/unbundle/libaom.gn
+@@ -32,3 +32,20 @@ source_set("libaom") {
+   deps = [ ":aom_shim" ]
+   public_configs = [ ":system_aom" ]
+ }
++
++pkg_config("system_aom_av1_rc") {
++  packages = [ "aom_av1_rc" ]
++}
++
++shim_headers("aom_av1_rc_shim") {
++  root_path = "source/libaom/av1"
++  prefix = "aom_av1_rc/"
++  headers = [ "ratectrl_rtc.h" ]
++}
++
++# libaom builds its RTC rate controller as a separate library.
++source_set("libaomrc") {
++  deps = [ ":aom_av1_rc_shim" ]
++  public_configs = [ ":system_aom_av1_rc" ]
++  public_deps = [ ":libaom" ]
++}
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 16:55:30 +0100
+Subject: [PATCH 152/155] unbundle: libwebm shim
+
+media includes mkvmuxer/mkvmuxer.h directly instead of the legacy
+mkvmuxer.hpp wrapper, which would pull the bundled header.
+---
+ build/linux/unbundle/libwebm.gn          | 25 ++++++++++++++++++++++++
+ build/linux/unbundle/replace_gn_files.py |  1 +
+ media/muxers/webm_muxer.cc               |  2 +-
+ media/muxers/webm_muxer.h                |  2 +-
+ 4 files changed, 28 insertions(+), 2 deletions(-)
+ create mode 100644 build/linux/unbundle/libwebm.gn
+
+diff --git a/build/linux/unbundle/libwebm.gn b/build/linux/unbundle/libwebm.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..e7d4d534ee316d1c5315f2acd2c4a04f6a87ea52
+--- /dev/null
++++ b/build/linux/unbundle/libwebm.gn
+@@ -0,0 +1,25 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
++
++pkg_config("libwebm_config") {
++  packages = [ "libwebm" ]
++}
++
++shim_headers("libwebm_shim") {
++  root_path = "source"
++  headers = [
++    "mkvmuxer/mkvmuxer.h",
++    "mkvmuxer/mkvmuxertypes.h",
++    "mkvmuxer/mkvmuxerutil.h",
++    "mkvmuxer/mkvwriter.h",
++  ]
++}
++
++source_set("libwebm") {
++  public_configs = [ ":libwebm_config" ]
++  public_deps = [ ":libwebm_shim" ]
++}
+diff --git a/build/linux/unbundle/replace_gn_files.py b/build/linux/unbundle/replace_gn_files.py
+index 9f8b01512f9bf67582a9e8094912013fbcb17341..dd569f8bc698154c6cb68492367b16f0492dfbee 100755
+--- a/build/linux/unbundle/replace_gn_files.py
++++ b/build/linux/unbundle/replace_gn_files.py
+@@ -57,6 +57,7 @@ REPLACEMENTS = {
+     'libpng': 'third_party/libpng/BUILD.gn',
+     'libusb': 'third_party/libusb/BUILD.gn',
+     'libvpx': 'third_party/libvpx/BUILD.gn',
++    'libwebm': 'third_party/libwebm/BUILD.gn',
+     'libwebp': 'third_party/libwebp/BUILD.gn',
+     'libxml': 'third_party/libxml/BUILD.gn',
+     'libXNVCtrl': 'third_party/angle/src/third_party/libXNVCtrl/BUILD.gn',
+diff --git a/media/muxers/webm_muxer.cc b/media/muxers/webm_muxer.cc
+index 38efdf7b116db99dc197fbd8a0efb6a1cc7ca41b..ddaaed265fb983506842aa624cac575a82fe71cc 100644
+--- a/media/muxers/webm_muxer.cc
++++ b/media/muxers/webm_muxer.cc
+@@ -33,7 +33,7 @@
+ #include "media/base/video_frame.h"
+ #include "media/formats/common/opus_constants.h"
+ #include "media/muxers/muxer.h"
+-#include "third_party/libwebm/source/mkvmuxer.hpp"
++#include "third_party/libwebm/source/mkvmuxer/mkvmuxer.h"
+ #include "ui/gfx/color_space.h"
+ #include "ui/gfx/geometry/size.h"
+ 
+diff --git a/media/muxers/webm_muxer.h b/media/muxers/webm_muxer.h
+index 697e7a2c637f4fe3d738aa87855b15d4d5d274e0..ef24b9bd1918dded43d8529dad47d7fbeafa74de 100644
+--- a/media/muxers/webm_muxer.h
++++ b/media/muxers/webm_muxer.h
+@@ -12,7 +12,7 @@
+ #include "base/containers/circular_deque.h"
+ #include "base/sequence_checker.h"
+ #include "media/muxers/muxer.h"
+-#include "third_party/libwebm/source/mkvmuxer.hpp"
++#include "third_party/libwebm/source/mkvmuxer/mkvmuxer.h"
+ 
+ namespace media {
+ 
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 16:55:33 +0100
+Subject: [PATCH 153/155] unbundle: libzip shim
+
+---
+ build/linux/unbundle/libzip.gn           | 24 ++++++++++++++++++++++++
+ build/linux/unbundle/replace_gn_files.py |  1 +
+ 2 files changed, 25 insertions(+)
+ create mode 100644 build/linux/unbundle/libzip.gn
+
+diff --git a/build/linux/unbundle/libzip.gn b/build/linux/unbundle/libzip.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c881f153c526c24281a3106cd02621ec26dba39
+--- /dev/null
++++ b/build/linux/unbundle/libzip.gn
+@@ -0,0 +1,24 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//build/config/linux/pkg_config.gni")
++import("//build/shim_headers.gni")
++
++pkg_config("libzip_config") {
++  packages = [ "libzip" ]
++}
++
++shim_headers("libzip_shim") {
++  root_path = "src/lib"
++  headers = [ "zip.h" ]
++}
++
++source_set("libzip_public_headers") {
++  public_configs = [ ":libzip_config" ]
++  public_deps = [ ":libzip_shim" ]
++}
++
++source_set("libzip") {
++  public_deps = [ ":libzip_public_headers" ]
++}
+diff --git a/build/linux/unbundle/replace_gn_files.py b/build/linux/unbundle/replace_gn_files.py
+index dd569f8bc698154c6cb68492367b16f0492dfbee..532a6ecef2e79211497c43e3c4c48b7ac6ccc19a 100755
+--- a/build/linux/unbundle/replace_gn_files.py
++++ b/build/linux/unbundle/replace_gn_files.py
+@@ -63,6 +63,7 @@ REPLACEMENTS = {
+     'libXNVCtrl': 'third_party/angle/src/third_party/libXNVCtrl/BUILD.gn',
+     'libxslt': 'third_party/libxslt/BUILD.gn',
+     'libyuv': 'third_party/libyuv/BUILD.gn',
++    'libzip': 'third_party/libzip/BUILD.gn',
+     'nasm': 'third_party/nasm/BUILD.gn',
+     'openh264': 'third_party/openh264/BUILD.gn',
+     'opus': 'third_party/opus/BUILD.gn',
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 17:18:02 +0100
+Subject: [PATCH 154/155] Revert "unbundle: libaomrc from the system aom_av1_rc
+ library"
+
+Only the hardware encoders use libaomrc, and MinGW leaves them out.
+---
+ build/linux/unbundle/libaom.gn | 17 -----------------
+ 1 file changed, 17 deletions(-)
+
+diff --git a/build/linux/unbundle/libaom.gn b/build/linux/unbundle/libaom.gn
+index dfb0a009a988176f04280346c56d6c6e586a9069..dab8dfaba7532e18ad27add6d51eae6d9d5ea53e 100644
+--- a/build/linux/unbundle/libaom.gn
++++ b/build/linux/unbundle/libaom.gn
+@@ -32,20 +32,3 @@ source_set("libaom") {
+   deps = [ ":aom_shim" ]
+   public_configs = [ ":system_aom" ]
+ }
+-
+-pkg_config("system_aom_av1_rc") {
+-  packages = [ "aom_av1_rc" ]
+-}
+-
+-shim_headers("aom_av1_rc_shim") {
+-  root_path = "source/libaom/av1"
+-  prefix = "aom_av1_rc/"
+-  headers = [ "ratectrl_rtc.h" ]
+-}
+-
+-# libaom builds its RTC rate controller as a separate library.
+-source_set("libaomrc") {
+-  deps = [ ":aom_av1_rc_shim" ]
+-  public_configs = [ ":system_aom_av1_rc" ]
+-  public_deps = [ ":libaom" ]
+-}
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Fri, 18 Dec 2026 17:18:04 +0100
+Subject: [PATCH 155/155] media/gpu: no rate-controller deps on MinGW, whose
+ encoders it leaves out
+
+libaomrc otherwise kept the bundled libaom encoder in the link for code
+that is not built.
+---
+ media/gpu/BUILD.gn | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/media/gpu/BUILD.gn b/media/gpu/BUILD.gn
+index 1f065f4ca380cf4db56c6b9c34919502f5f8b31a..ea87c8b6e8fab15000313f4133443319fd00ad04 100644
+--- a/media/gpu/BUILD.gn
++++ b/media/gpu/BUILD.gn
+@@ -342,10 +342,15 @@ component("gpu") {
+       "//gpu/ipc/common",
+       "//media/base/win:color_space_util_win",
+       "//third_party/angle:includes",
+-      "//third_party/libaom:libaomrc",
+-      "//third_party/libvpx:libvpxrc",
+       "//ui/display",
+     ]
++    if (!is_mingw) {
++      # Only the encoders MinGW leaves out use the rate controllers.
++      deps += [
++        "//third_party/libaom:libaomrc",
++        "//third_party/libvpx:libvpxrc",
++      ]
++    }
+     if (is_msvc) {
+       libs += [
+         "d3d9.lib",
