@@ -1,0 +1,70 @@
+diff --git a/src/Reactor/SubzeroReactor.cpp b/src/Reactor/SubzeroReactor.cpp
+index c0c6b1d..c33dd10 100644
+--- a/src/Reactor/SubzeroReactor.cpp
++++ b/src/Reactor/SubzeroReactor.cpp
+@@ -286,7 +286,7 @@ private:
+ 	static void cpuid(int registers[4], int info)
+ 	{
+ #if defined(__i386__) || defined(__x86_64__)
+-#	if defined(_WIN32)
++#	if defined(_MSC_VER)
+ 		__cpuid(registers, info);
+ #	else
+ 		__asm volatile("cpuid"
+diff --git a/third_party/llvm-subzero/lib/Support/Timer.cpp b/third_party/llvm-subzero/lib/Support/Timer.cpp
+index 7e95b45..420b6d1 100644
+--- a/third_party/llvm-subzero/lib/Support/Timer.cpp
++++ b/third_party/llvm-subzero/lib/Support/Timer.cpp
+@@ -22,6 +22,7 @@
+ #include "llvm/Support/Process.h"
+ #include "llvm/Support/YAMLTraits.h"
+ #include "llvm/Support/raw_ostream.h"
++#include <cinttypes>
+ #include <ratio>
+ using namespace llvm;
+ 
+diff --git a/third_party/marl/src/scheduler.cpp b/third_party/marl/src/scheduler.cpp
+index 51bb27b..a614c0d 100644
+--- a/third_party/marl/src/scheduler.cpp
++++ b/third_party/marl/src/scheduler.cpp
+@@ -60,7 +60,7 @@ inline uint64_t threadID() {
+ #endif
+ 
+ inline void nop() {
+-#if defined(_WIN32)
++#if defined(_MSC_VER)
+   __nop();
+ #else
+   __asm__ __volatile__("nop");
+diff --git a/third_party/subzero/CMakeLists.txt b/third_party/subzero/CMakeLists.txt
+index aec878b..7c9fc9f 100644
+--- a/third_party/subzero/CMakeLists.txt
++++ b/third_party/subzero/CMakeLists.txt
+@@ -78,7 +78,7 @@ else()
+     message(WARNING "Architecture '${ARCH}' not supported by Subzero")
+ endif()
+ 
+-if(WIN32)
++if(MSVC)
+     list(APPEND SUBZERO_COMPILE_OPTIONS
+         "/wd4146" # unary minus operator applied to unsigned type, result still unsigned
+         "/wd4334" # ''operator' : result of 32-bit shift implicitly converted to 64 bits (was 64-bit shift intended?)
+diff --git a/third_party/subzero/src/IceTargetLoweringX8664.cpp b/third_party/subzero/src/IceTargetLoweringX8664.cpp
+index 13f8f85..0cc2346 100644
+--- a/third_party/subzero/src/IceTargetLoweringX8664.cpp
++++ b/third_party/subzero/src/IceTargetLoweringX8664.cpp
+@@ -34,8 +34,14 @@
+ #include <stack>
+ 
+ #if defined(_WIN64)
++#if defined(__MINGW32__)
++// libgcc probe; same contract as MSVC __chkstk.
++extern "C" void ___chkstk_ms();
++#define __chkstk ___chkstk_ms
++#else
+ extern "C" void __chkstk();
+ #endif
++#endif
+ 
+ namespace X8664 {
+ 

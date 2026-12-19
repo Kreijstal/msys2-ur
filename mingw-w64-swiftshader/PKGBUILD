@@ -1,0 +1,59 @@
+# Maintainer: Kreijstal <rainb@tfwno.gf>
+
+_realname=swiftshader
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+# Chromium 159 DEPS swiftshader_revision (2026-10-14).
+_commit=cddb5c91b23ff70a1f607ea31610aa0d7f4b5ad5
+pkgver=2026.10.14
+pkgrel=1
+pkgdesc="CPU-based Vulkan ICD, used by ANGLE for software WebGL (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64')
+url="https://swiftshader.googlesource.com/SwiftShader"
+msys2_repository_url="https://github.com/google/swiftshader"
+license=('spdx:Apache-2.0 AND MIT AND NCSA')
+depends=("${MINGW_PACKAGE_PREFIX}-cc-libs")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-cmake"
+             "${MINGW_PACKAGE_PREFIX}-ninja"
+             "${MINGW_PACKAGE_PREFIX}-python")
+source=("${_realname}-${_commit}.tar.gz::https://github.com/google/swiftshader/archive/${_commit}.tar.gz"
+        "0001-mingw-gcc.patch")
+noextract=("${_realname}-${_commit}.tar.gz")
+sha256sums=('SKIP'
+            'SKIP')
+
+prepare() {
+  # LLVM 16 is unused (LLVM 10 is configured but not built); the two doc
+  # symlinks precede their targets, which fails on Windows.
+  bsdtar -xf "${_realname}-${_commit}.tar.gz" \
+    --exclude "*/third_party/llvm-16.0" \
+    --exclude "*/third_party/subzero/*.rst"
+  cd "${_realname}-${_commit}"
+  patch -Np1 -i "${srcdir}/0001-mingw-gcc.patch"
+}
+
+build() {
+  # LLVM support headers expect the C99 macro guards and libs MSVC autolinks.
+  CXXFLAGS+=" -D__STDC_LIMIT_MACROS -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS"
+  CXXFLAGS+=" -DHAVE_LIBPSAPI=1 -DHAVE_LIBSHELL32=1"
+  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
+    cmake -G Ninja -S "${_realname}-${_commit}" -B "build-${MSYSTEM}" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DREACTOR_BACKEND=Subzero \
+      -DSWIFTSHADER_BUILD_TESTS=OFF \
+      -DSWIFTSHADER_BUILD_BENCHMARKS=OFF \
+      -DSWIFTSHADER_WARNINGS_AS_ERRORS=OFF
+  cmake --build "build-${MSYSTEM}" --target vk_swiftshader
+}
+
+package() {
+  local _out="build-${MSYSTEM}/Windows"
+  # Plain name, as Chromium's ICD json expects.
+  install -Dm755 "${_out}/libvk_swiftshader.dll" "${pkgdir}${MINGW_PREFIX}/bin/vk_swiftshader.dll"
+  install -d "${pkgdir}${MINGW_PREFIX}/share/vulkan/icd.d"
+  sed 's|"library_path": *"[^"]*"|"library_path": "..\\\\..\\\\..\\\\bin\\\\vk_swiftshader.dll"|' \
+    "${_out}/vk_swiftshader_icd.json" > "${pkgdir}${MINGW_PREFIX}/share/vulkan/icd.d/vk_swiftshader_icd.json"
+  install -Dm644 "${_realname}-${_commit}/LICENSE.txt" -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
+}
