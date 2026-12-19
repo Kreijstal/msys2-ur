@@ -46,6 +46,9 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}"
          "${MINGW_PACKAGE_PREFIX}-opus"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
+         "${MINGW_PACKAGE_PREFIX}-spirv-tools"
+         "${MINGW_PACKAGE_PREFIX}-swiftshader"
+         "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
          "${MINGW_PACKAGE_PREFIX}-woff2"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
@@ -61,6 +64,7 @@ makedepends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}-5"
              "${MINGW_PACKAGE_PREFIX}-python"
              "${MINGW_PACKAGE_PREFIX}-rust"
              "${MINGW_PACKAGE_PREFIX}-rust-bindgen"
+             "${MINGW_PACKAGE_PREFIX}-spirv-headers"
              "${MINGW_PACKAGE_PREFIX}-typescript-go>=7.0.2"
              "${MINGW_PACKAGE_PREFIX}-vulkan-memory-allocator"
              "gperf"
@@ -79,7 +83,7 @@ sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 _src="chromium-${pkgver}"
 # Unbundled on top of the base's list; libs only Chromium itself uses.
 _system_libs=(freetype harfbuzz libaom libpng libwebm libwebp libxml libxslt libzip
-  opus re2 snappy)
+  opus re2 snappy swiftshader-vulkan vulkan-SPIRV-Headers vulkan-SPIRV-Tools)
 
 # Checked-in flatbuffers headers pin the flatc that made them; redo them
 # with the system flatc (options as in TensorFlow's Bazel rules).
@@ -209,6 +213,8 @@ package() {
   install -Dm755 "${_out}"/{chrome.exe,chrome.dll,chrome_elf.dll} -t "${_dest}"
   # ANGLE is Chromium's own GL layer.
   install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  # Points ANGLE at the system SwiftShader.
+  install -Dm644 "${_out}/vk_swiftshader_icd.json" -t "${_dest}"
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"
   cp -r "${_out}/locales" "${_dest}/"
