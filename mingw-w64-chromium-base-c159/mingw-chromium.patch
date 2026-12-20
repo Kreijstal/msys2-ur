@@ -42615,3 +42615,546 @@ index 51667b328726835064951167b51639e27e62f651..19768e8c8577be8af09d2d2e95b7f7b2
        defines += [
          "STRSAFE_NO_DEPRECATE",
          "__STRSAFE__NO_INLINE",
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 20 Dec 2026 21:49:55 +0100
+Subject: [PATCH] blink: make token traits and the native scrollbar feature
+ independent of jumbo order
+
+Include the specialization for the token stored by BlobURLOpaqueOriginNonceMap before HashMap can instantiate the generic traits. Refer to the global native theme feature even when another translation unit has declared blink::features.
+---
+ .../blink/renderer/platform/blob/blob_url_null_origin_map.h     | 1 +
+ .../blink/renderer/platform/theme/web_theme_engine_default.cc   | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/platform/blob/blob_url_null_origin_map.h b/third_party/blink/renderer/platform/blob/blob_url_null_origin_map.h
+index 5d4bac05fd81c863e23c6e2734507dc94a692e8f..30fa0b5ef3fe5015c3b9faae3ceddffb83fc6a10 100644
+--- a/third_party/blink/renderer/platform/blob/blob_url_null_origin_map.h
++++ b/third_party/blink/renderer/platform/blob/blob_url_null_origin_map.h
+@@ -9,6 +9,7 @@
+ #include "base/thread_annotations.h"
+ #include "base/unguessable_token.h"
+ #include "third_party/blink/renderer/platform/platform_export.h"
++#include "third_party/blink/renderer/platform/wtf/base_hash_traits.h"
+ #include "third_party/blink/renderer/platform/wtf/hash_map.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_hash.h"
+ #include "third_party/blink/renderer/platform/wtf/thread_specific.h"
+diff --git a/third_party/blink/renderer/platform/theme/web_theme_engine_default.cc b/third_party/blink/renderer/platform/theme/web_theme_engine_default.cc
+index b157354be4eb226a49f8e347450eb1a6e9ab4b96..89fbc968ee91650ec4b3cae312b3262064110b8c 100644
+--- a/third_party/blink/renderer/platform/theme/web_theme_engine_default.cc
++++ b/third_party/blink/renderer/platform/theme/web_theme_engine_default.cc
+@@ -239,7 +239,7 @@ SkColor4f WebThemeEngineDefault::GetScrollbarThumbColor(
+ }
+
+ void WebThemeEngineDefault::GetOverlayScrollbarStyle(ScrollbarStyle* style) {
+-  if (!base::FeatureList::IsEnabled(features::kScrollbarAnimations)) {
++  if (!base::FeatureList::IsEnabled(::features::kScrollbarAnimations)) {
+     style->fade_out_delay = base::TimeDelta::Max();
+     style->fade_out_duration = base::TimeDelta();
+   } else {
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 20 Dec 2026 22:05:42 +0100
+Subject: [PATCH] blink: disambiguate DOM and layout helpers in MinGW jumbo
+ builds
+
+Drop the unused Subscriber key alias. Keep the SVG rectangle, grid lanes and math script helpers distinct from their neighbors in the packaged Blink core units.
+---
+ third_party/blink/renderer/core/dom/subscriber.cc          | 2 --
+ .../renderer/core/layout/grid_lanes/layout_grid_lanes.cc   | 7 ++++---
+ .../core/layout/mathml/math_scripts_layout_algorithm.cc    | 4 ++--
+ .../blink/renderer/core/layout/svg/layout_svg_rect.cc      | 6 +++---
+ 4 files changed, 9 insertions(+), 10 deletions(-)
+
+diff --git a/third_party/blink/renderer/core/dom/subscriber.cc b/third_party/blink/renderer/core/dom/subscriber.cc
+index c039e711ab3dae831cce1571308a0f703c172ea0..3d42b9e948a8714ca5c899b4dff32c96ff1c885e 100644
+--- a/third_party/blink/renderer/core/dom/subscriber.cc
++++ b/third_party/blink/renderer/core/dom/subscriber.cc
+@@ -23,8 +23,6 @@
+
+ namespace blink {
+
+-using PassKey = base::PassKey<Subscriber>;
+-
+ class Subscriber::ConsumerAbortSubscriptionAlgorithm final
+     : public AbortSignal::Algorithm {
+  public:
+diff --git a/third_party/blink/renderer/core/layout/grid_lanes/layout_grid_lanes.cc b/third_party/blink/renderer/core/layout/grid_lanes/layout_grid_lanes.cc
+index 5258eca3aa0b0e853d30cf83e13b6a314a857b68..d34b37ffa1683d191cfb4dad14bf0f5328701478 100644
+--- a/third_party/blink/renderer/core/layout/grid_lanes/layout_grid_lanes.cc
++++ b/third_party/blink/renderer/core/layout/grid_lanes/layout_grid_lanes.cc
+@@ -14,7 +14,8 @@ namespace {
+ // Returns which physical edges have overflow for a grid-lanes container.
+ // `fill-reverse` flips the stacking-axis overflow and `track-reverse` flips
+ // the grid-axis overflow.
+-LogicalToPhysical<bool> GetOverflowConverter(const ComputedStyle& style) {
++LogicalToPhysical<bool> GetGridLanesOverflowConverter(
++    const ComputedStyle& style) {
+   const bool is_fill_reverse = style.IsReverseGridLanesFillDirection();
+   const bool is_track_reverse = style.IsReverseGridLanesTrackDirection();
+   const bool is_for_columns =
+@@ -99,12 +100,12 @@ void LayoutGridLanes::StyleDidChange(
+
+ bool LayoutGridLanes::HasTopOverflow() const {
+   NOT_DESTROYED();
+-  return GetOverflowConverter(Style()).Top();
++  return GetGridLanesOverflowConverter(Style()).Top();
+ }
+
+ bool LayoutGridLanes::HasLeftOverflow() const {
+   NOT_DESTROYED();
+-  return GetOverflowConverter(Style()).Left();
++  return GetGridLanesOverflowConverter(Style()).Left();
+ }
+
+ const GridLayoutData* LayoutGridLanes::LayoutData() const {
+diff --git a/third_party/blink/renderer/core/layout/mathml/math_scripts_layout_algorithm.cc b/third_party/blink/renderer/core/layout/mathml/math_scripts_layout_algorithm.cc
+index be6ee8fe0bfd54e4601a2637380c3c5c4e5c6f77..d929c054cac2ce88e40c3790b5661d7c71e1b356 100644
+--- a/third_party/blink/renderer/core/layout/mathml/math_scripts_layout_algorithm.cc
++++ b/third_party/blink/renderer/core/layout/mathml/math_scripts_layout_algorithm.cc
+@@ -15,7 +15,7 @@ namespace {
+
+ using MathConstants = OpenTypeMathSupport::MathConstants;
+
+-static bool IsPrescriptDelimiter(const BlockNode& blockNode) {
++static bool IsPrescriptDelimiterForScripts(const BlockNode& blockNode) {
+   auto* node = blockNode.GetDOMNode();
+   return node && IsA<MathMLElement>(node) &&
+          node->HasTagName(mathml_names::kMprescriptsTag);
+@@ -148,7 +148,7 @@ void MathScriptsLayoutAlgorithm::GatherChildren(
+       case MathScriptType::kMultiscripts: {
+         // The structure of mmultiscripts is specified here:
+         // https://w3c.github.io/mathml-core/#prescripts-and-tensor-indices-mmultiscripts
+-        if (IsPrescriptDelimiter(block_child)) {
++        if (IsPrescriptDelimiterForScripts(block_child)) {
+           if (!number_of_scripts_is_even || *prescripts) {
+             NOTREACHED();
+           }
+diff --git a/third_party/blink/renderer/core/layout/svg/layout_svg_rect.cc b/third_party/blink/renderer/core/layout/svg/layout_svg_rect.cc
+index f4b790a6db457401ca4e00be25d31c8a726ce627..0b0b2da9f8863b2a4b128f7ee50946ed1dfc0475 100644
+--- a/third_party/blink/renderer/core/layout/svg/layout_svg_rect.cc
++++ b/third_party/blink/renderer/core/layout/svg/layout_svg_rect.cc
+@@ -35,8 +35,8 @@ namespace blink {
+
+ namespace {
+
+-bool GeometryPropertiesChanged(const ComputedStyle& old_style,
+-                               const ComputedStyle& new_style) {
++bool RectGeometryPropertiesChanged(const ComputedStyle& old_style,
++                                   const ComputedStyle& new_style) {
+   return old_style.X() != new_style.X() || old_style.Y() != new_style.Y() ||
+          old_style.Width() != new_style.Width() ||
+          old_style.Height() != new_style.Height() ||
+@@ -64,7 +64,7 @@ void LayoutSVGRect::StyleDidChange(
+   LayoutSVGShape::StyleDidChange(diff, old_style, new_style,
+                                  style_change_context);
+
+-  if (old_style && GeometryPropertiesChanged(*old_style, new_style)) {
++  if (old_style && RectGeometryPropertiesChanged(*old_style, new_style)) {
+     SetNeedsShapeUpdate();
+   }
+ }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 20 Dec 2026 22:12:36 +0100
+Subject: [PATCH] blink: distinguish the lazy media document helper from the
+ image loader
+
+---
+ third_party/blink/renderer/core/loader/lazy_media_helper.cc | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/third_party/blink/renderer/core/loader/lazy_media_helper.cc b/third_party/blink/renderer/core/loader/lazy_media_helper.cc
+index 05a14a48782b64eb4f87aed05f040b1b2b526f16..173b42a976b24ca3e6cc8f6b86ea93820d853ce7 100644
+--- a/third_party/blink/renderer/core/loader/lazy_media_helper.cc
++++ b/third_party/blink/renderer/core/loader/lazy_media_helper.cc
+@@ -22,7 +22,7 @@ namespace blink {
+
+ namespace {
+
+-Document* GetRootDocumentOrNull(Node* node) {
++Document* GetMediaRootDocumentOrNull(Node* node) {
+   if (LocalFrame* frame = node->GetDocument().GetFrame()) {
+     return frame->LocalFrameRoot().GetDocument();
+   }
+@@ -33,7 +33,7 @@ Document* GetRootDocumentOrNull(Node* node) {
+
+ // static
+ void LazyMediaHelper::StartMonitoring(Element* element) {
+-  if (Document* document = GetRootDocumentOrNull(element)) {
++  if (Document* document = GetMediaRootDocumentOrNull(element)) {
+     document->EnsureLazyLoadMediaObserver().StartMonitoringNearViewport(
+         document, element);
+   }
+@@ -41,7 +41,7 @@ void LazyMediaHelper::StartMonitoring(Element* element) {
+
+ // static
+ void LazyMediaHelper::StopMonitoring(Element* element) {
+-  if (Document* document = GetRootDocumentOrNull(element)) {
++  if (Document* document = GetMediaRootDocumentOrNull(element)) {
+     document->EnsureLazyLoadMediaObserver().StopMonitoring(element);
+   }
+ }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 20 Dec 2026 22:33:36 +0100
+Subject: [PATCH] content: resolve feature and local helper collisions in MinGW
+ jumbo builds
+
+Use global feature declarations even when file system access has declared content::features. Separate the CDM metrics prefix and email verifier callbacks and keys from other members of their merged units.
+---
+ content/browser/gpu/compositor_util.cc        |  8 ++++----
+ .../gpu/gpu_data_manager_impl_private.cc      | 20 +++++++++----------
+ content/browser/gpu/gpu_disk_cache_factory.cc |  2 +-
+ content/browser/gpu/gpu_process_host.cc       | 10 +++++-----
+ content/browser/guest_page_holder_impl.cc     |  2 +-
+ content/browser/hid/hid_service.cc            | 12 +++++------
+ content/browser/host_zoom_map_impl.cc         |  2 +-
+ content/browser/media/cdm_storage_manager.cc  |  7 ++++---
+ .../email_verifier_network_request_manager.cc | 19 +++++++++---------
+ 9 files changed, 42 insertions(+), 40 deletions(-)
+
+diff --git a/content/browser/gpu/compositor_util.cc b/content/browser/gpu/compositor_util.cc
+index 39cab5c0f691073625e731a76fba6f182e5e88fe..e4fb5a1316ceb843213fb86294ea60285d926233 100644
+--- a/content/browser/gpu/compositor_util.cc
++++ b/content/browser/gpu/compositor_util.cc
+@@ -186,7 +186,7 @@ std::vector<GpuFeatureData> GetGpuFeatureData(
+       GetFakeFeatureStatus(NumberOfRendererRasterThreads() > 1));
+ #if BUILDFLAG(IS_ANDROID)
+   features.emplace_back("surface_control",
+-                        features::IsAndroidSurfaceControlEnabled()
++                        ::features::IsAndroidSurfaceControlEnabled()
+                             ? gpu::kGpuFeatureStatusEnabled
+                             : gpu::kGpuFeatureStatusDisabled);
+ #endif
+@@ -464,9 +464,9 @@ bool IsGpuMemoryBufferCompositorResourcesEnabled() {
+ #if BUILDFLAG(IS_APPLE)
+   return true;
+ #elif BUILDFLAG(IS_WIN)
+-  return features::IsDelegatedCompositingEnabled() &&
+-         features::kDelegatedCompositingModeParam.Get() ==
+-             features::DelegatedCompositingMode::kFull;
++  return ::features::IsDelegatedCompositingEnabled() &&
++         ::features::kDelegatedCompositingModeParam.Get() ==
++             ::features::DelegatedCompositingMode::kFull;
+ #else
+   return false;
+ #endif
+diff --git a/content/browser/gpu/gpu_data_manager_impl_private.cc b/content/browser/gpu/gpu_data_manager_impl_private.cc
+index 3f109c63999a9322341fd5e30a3ff8cfcb6437fc..11c664bcb271886a6ae14211f0c199ae208aac80 100644
+--- a/content/browser/gpu/gpu_data_manager_impl_private.cc
++++ b/content/browser/gpu/gpu_data_manager_impl_private.cc
+@@ -368,7 +368,7 @@ bool SoftwareGLAllowed() {
+   const base::CommandLine* command_line =
+       base::CommandLine::ForCurrentProcess();
+   return !command_line->HasSwitch(switches::kDisableSoftwareRasterizer) &&
+-         features::IsAnySoftwareGLAllowed(command_line);
++         ::features::IsAnySoftwareGLAllowed(command_line);
+ }
+
+ // These values are logged to UMA. Entries should not be renumbered and numeric
+@@ -439,7 +439,7 @@ GpuDataManagerImplPrivate::GpuDataManagerImplPrivate(GpuDataManagerImpl* owner)
+       supports_gpu_mode_hardware_gl_(false),
+ #elif BUILDFLAG(IS_ANDROID)
+       supports_gpu_mode_hardware_gl_(
+-          !base::FeatureList::IsEnabled(features::kSkipVulkanBlocklist)),
++          !base::FeatureList::IsEnabled(::features::kSkipVulkanBlocklist)),
+ #else
+       supports_gpu_mode_hardware_gl_(true),
+ #endif
+@@ -503,7 +503,7 @@ void GpuDataManagerImplPrivate::InitializeGpuModes() {
+ #else
+     // Skip hardware modes if SwiftShader-for-WebGL is in use; hardware GPU is
+     // not needed in that case.
+-    if (!features::IsSwiftShaderUsedForWebGLByCommandLine(command_line)) {
++    if (!::features::IsSwiftShaderUsedForWebGLByCommandLine(command_line)) {
+       // If Graphite is enabled, fall back to Ganesh/GL on platforms that do not
+       // support software compositing or sometimes fail dawn initialization.
+       // TODO(b/323953910): Eliminate this fallback on each platform once
+@@ -516,12 +516,12 @@ void GpuDataManagerImplPrivate::InitializeGpuModes() {
+       // the blocklist and device support checks (like Metal/D3D11 checking)
+       // to the GPU process post-initialization.
+       const bool early_feature_check =
+-          !base::FeatureList::IsEnabled(features::kLateGraphiteFeatureCheck);
++          !base::FeatureList::IsEnabled(::features::kLateGraphiteFeatureCheck);
+       const bool can_use_graphite =
+           early_feature_check
+-              ? features::IsSkiaGraphiteEnabled(command_line)
++              ? ::features::IsSkiaGraphiteEnabled(command_line)
+               : !command_line->HasSwitch(switches::kDisableSkiaGraphite);
+-      const bool can_use_vulkan = features::IsUsingVulkan();
++      const bool can_use_vulkan = ::features::IsUsingVulkan();
+       if (can_use_graphite) {
+         fallback_modes_.push_back(gpu::GpuMode::HARDWARE_GRAPHITE);
+       } else if (can_use_vulkan) {
+@@ -1182,7 +1182,7 @@ void GpuDataManagerImplPrivate::UpdateGpuFeatureInfo(
+   }
+
+   is_gpu_rasterization_for_ui_enabled_ =
+-      features::IsUiGpuRasterizationEnabled() &&
++      ::features::IsUiGpuRasterizationEnabled() &&
+       gpu_feature_info_
+               .status_values[gpu::GPU_FEATURE_TYPE_GPU_TILE_RASTERIZATION] ==
+           gpu::kGpuFeatureStatusEnabled;
+@@ -1301,7 +1301,7 @@ void GpuDataManagerImplPrivate::UpdateGpuPreferences(
+   // Directly toggling preferences instead of kWebGPUService to prevent
+   // bypass by enable_unsafe_webgpu.
+   if (GetContentClient()->browser()->IsAndroidAdvancedProtectionEnabled() &&
+-      base::FeatureList::IsEnabled(features::kAAPMBlocksWebGPU)) {
++      base::FeatureList::IsEnabled(::features::kAAPMBlocksWebGPU)) {
+     gpu_preferences->enable_webgpu = false;
+     gpu_preferences->enable_unsafe_webgpu = false;
+   }
+@@ -1348,7 +1348,7 @@ void GpuDataManagerImplPrivate::UpdateGpuPreferences(
+   gpu_preferences->fallback_gr_context_types.clear();
+
+   if (gpu_mode_ == gpu::GpuMode::HARDWARE_GRAPHITE &&
+-      features::IsUsingVulkan()) {
++      ::features::IsUsingVulkan()) {
+     // We add kVulkan to fallback types for the GPU process to fall back from
+     // kGraphiteDawn if the GPU detects that Graphite is blocklisted or the
+     // feature is disabled.
+@@ -1657,7 +1657,7 @@ void GpuDataManagerImplPrivate::FallBackToNextGpuModeDueToCrash() {
+   // If we fell back to sofware GL due to crashes and it is disabled with a
+   // feature. Fall back again.
+   if (gpu_mode_ == gpu::GpuMode::SOFTWARE_GL &&
+-      !features::IsSoftwareGLFallbackDueToCrashesAllowed(
++      !::features::IsSoftwareGLFallbackDueToCrashesAllowed(
+           base::CommandLine::ForCurrentProcess())) {
+     FallBackToNextGpuMode();
+     CHECK_NE(gpu_mode_, gpu::GpuMode::SOFTWARE_GL, base::NotFatalUntil::M159);
+diff --git a/content/browser/gpu/gpu_disk_cache_factory.cc b/content/browser/gpu/gpu_disk_cache_factory.cc
+index 4e38ef24bdd8b5cb469833b3015c2476c5742f41..1c87da2588aee93c70d4f8dccd92b502e833a3e4 100644
+--- a/content/browser/gpu/gpu_disk_cache_factory.cc
++++ b/content/browser/gpu/gpu_disk_cache_factory.cc
+@@ -21,7 +21,7 @@ void CreateFactoryInstance() {
+   CHECK(!factory_instance, base::NotFatalUntil::M159);
+   // Setup static reserved handles and their mapping to specific paths.
+   gpu::GpuDiskCacheFactory::HandleToPathMap handle_to_path_map;
+-  if (features::IsShaderDiskCacheEnabled(
++  if (::features::IsShaderDiskCacheEnabled(
+           base::CommandLine::ForCurrentProcess())) {
+     base::FilePath compositor_cache_dir =
+         GetContentClient()->browser()->GetShaderDiskCacheDirectory();
+diff --git a/content/browser/gpu/gpu_process_host.cc b/content/browser/gpu/gpu_process_host.cc
+index b40f374b35e15aefff98ecbc19bcdd485670f86c..cad535464db0ebd359ea2c5da962ce4ace26b2b2 100644
+--- a/content/browser/gpu/gpu_process_host.cc
++++ b/content/browser/gpu/gpu_process_host.cc
+@@ -562,8 +562,8 @@ void BindDiscardableMemoryReceiverOnUI(
+ // src/content/browser/browser_main_loop.cc once the persistent cache is used
+ // for all cache types.
+ void InitGpuPersistentCacheFileFactoryOnce() {
+-  if ((features::SkiaGraphiteUsesPersistentCache() ||
+-       base::FeatureList::IsEnabled(features::kGpuPersistentCache)) &&
++  if ((::features::SkiaGraphiteUsesPersistentCache() ||
++       base::FeatureList::IsEnabled(::features::kGpuPersistentCache)) &&
+       !viz::PersistentCacheSandboxedFileFactory::GetInstance()) {
+     base::FilePath cache_root_dir =
+         GetContentClient()->browser()->GetGPUPersistentCacheDirectory();
+@@ -977,7 +977,7 @@ bool GpuProcessHost::Init() {
+       viz_main_pending_remote.InitWithNewPipeAndPassReceiver());
+   viz::GpuHostImpl::InitParams params;
+   params.restart_id = host_id_;
+-  params.disable_gpu_shader_disk_cache = !features::IsShaderDiskCacheEnabled(
++  params.disable_gpu_shader_disk_cache = !::features::IsShaderDiskCacheEnabled(
+       base::CommandLine::ForCurrentProcess());
+   params.product = GetContentClient()->browser()->GetProduct();
+   params.deadline_to_synchronize_surfaces =
+@@ -1015,7 +1015,7 @@ void GpuProcessHost::OnProcessLaunched() {
+     gpu_host_->SetProcessId(process_id_);
+
+ #if BUILDFLAG(IS_MAC)
+-    if (base::FeatureList::IsEnabled(features::kAdjustGpuProcessPriority)) {
++    if (base::FeatureList::IsEnabled(::features::kAdjustGpuProcessPriority)) {
+       browser_child_process_backgrounded_bridge_ =
+           std::make_unique<BrowserChildProcessBackgroundedBridge>(
+               process_.get());
+@@ -1317,7 +1317,7 @@ bool GpuProcessHost::LaunchGpuProcess() {
+                                          : ChildProcessHost::CHILD_NORMAL;
+ #elif BUILDFLAG(IS_MAC)
+   int child_flags =
+-      features::IsSwiftShaderAllowed(base::CommandLine::ForCurrentProcess())
++      ::features::IsSwiftShaderAllowed(base::CommandLine::ForCurrentProcess())
+           ? ChildProcessHost::CHILD_GPU
+           : ChildProcessHost::CHILD_NORMAL;
+ #else
+diff --git a/content/browser/guest_page_holder_impl.cc b/content/browser/guest_page_holder_impl.cc
+index 61bc6674bfe91689a87d2121ea1972d0628788bf..d8f422f5fdc9f4e033c9ade15041a475730a575d 100644
+--- a/content/browser/guest_page_holder_impl.cc
++++ b/content/browser/guest_page_holder_impl.cc
+@@ -327,7 +327,7 @@ FrameTree* GuestPageHolderImpl::CreateNewWindow(
+ bool GuestPageHolderImpl::OnRenderFrameProxyVisibilityChanged(
+     RenderFrameProxyHost* render_frame_proxy_host,
+     blink::mojom::FrameVisibility visibility) {
+-  CHECK(base::FeatureList::IsEnabled(features::kGuestViewMPArch));
++  CHECK(base::FeatureList::IsEnabled(::features::kGuestViewMPArch));
+
+   if (render_frame_proxy_host->frame_tree_node() != frame_tree_.root()) {
+     return false;
+diff --git a/content/browser/hid/hid_service.cc b/content/browser/hid/hid_service.cc
+index ff6959cc8dea83f1d1cac6d0fbbf5450b9f5ba03..d2e838d46baa90239252c84baab3e1d237c495b0 100644
+--- a/content/browser/hid/hid_service.cc
++++ b/content/browser/hid/hid_service.cc
+@@ -91,7 +91,7 @@ HidService::HidService(
+       origin_(origin) {
+   if (render_frame_host &&
+       base::FeatureList::IsEnabled(
+-          features::kWebHidAttributeAllowsBackForwardCache)) {
++          ::features::kWebHidAttributeAllowsBackForwardCache)) {
+     // Prevent `render_frame_host` from entering the back forward cache once the
+     // HidService is created.
+     // TODO(crbug.com/40232335): Remove after WebHID API has been updated to
+@@ -119,7 +119,7 @@ HidService::HidService(
+ #if BUILDFLAG(IS_ANDROID)
+   if (!base::FeatureList::IsEnabled(blink::features::kWebHID) ||
+       !base::FeatureList::IsEnabled(
+-          features::kWebHidOnDesktopAndroidServiceWorkers)) {
++          ::features::kWebHidOnDesktopAndroidServiceWorkers)) {
+     return;
+   }
+ #endif  // BUILDFLAG(IS_ANDROID)
+@@ -231,7 +231,7 @@ void HidService::Create(
+ #if BUILDFLAG(IS_ANDROID)
+   if (!base::FeatureList::IsEnabled(blink::features::kWebHID) ||
+       !base::FeatureList::IsEnabled(
+-          features::kWebHidOnDesktopAndroidServiceWorkers)) {
++          ::features::kWebHidOnDesktopAndroidServiceWorkers)) {
+     return;
+   }
+ #endif  // BUILDFLAG(IS_ANDROID)
+@@ -348,13 +348,13 @@ void HidService::RemoveProtectedReports(device::mojom::HidDeviceInfo& device,
+   // If the origin is allowed to access FIDO and `device` is a known FIDO U2F
+   // security key, do not remove any reports.
+   if (base::FeatureList::IsEnabled(
+-          features::kSecurityKeyHidInterfacesAreFido) &&
++          ::features::kSecurityKeyHidInterfacesAreFido) &&
+       is_known_security_key && is_fido_allowed) {
+     return;
+   }
+
+   std::vector<device::mojom::HidCollectionInfoPtr> collections;
+-  if (base::FeatureList::IsEnabled(features::kWebHidRecursiveFiltering)) {
++  if (base::FeatureList::IsEnabled(::features::kWebHidRecursiveFiltering)) {
+     // Clone to preserve original state for queries.
+     auto original_device = device.Clone();
+     for (size_t i = 0; i < device.collections.size(); ++i) {
+@@ -421,7 +421,7 @@ void HidService::RegisterClient(
+ #if BUILDFLAG(IS_ANDROID)
+   if (!base::FeatureList::IsEnabled(blink::features::kWebHID) ||
+       !base::FeatureList::IsEnabled(
+-          features::kWebHidOnDesktopAndroidServiceWorkers)) {
++          ::features::kWebHidOnDesktopAndroidServiceWorkers)) {
+     return;
+   }
+ #endif  // BUILDFLAG(IS_ANDROID)
+diff --git a/content/browser/host_zoom_map_impl.cc b/content/browser/host_zoom_map_impl.cc
+index a58fbfbaf6b408969917f24fcefa68e0db94df2e..f2e48c3f4049702819925cad053db31a66b8277d 100644
+--- a/content/browser/host_zoom_map_impl.cc
++++ b/content/browser/host_zoom_map_impl.cc
+@@ -83,7 +83,7 @@ bool IsIndependentSubframeZoomEnabled() {
+   // only return true here if some feature that requires subframe zoom is also
+   // enabled.
+   return base::FeatureList::IsEnabled(kSubframeZoom) &&
+-         (base::FeatureList::IsEnabled(features::kGuestViewMPArch) ||
++         (base::FeatureList::IsEnabled(::features::kGuestViewMPArch) ||
+           GetContentClient()->browser()->ShouldEnableSubframeZoom());
+ }
+
+diff --git a/content/browser/media/cdm_storage_manager.cc b/content/browser/media/cdm_storage_manager.cc
+index f8de4191f2d82919095955ea1c8fc5277b9a1f41..8d9e7171bebb4949d8ab1c5a8dc83d43266115e6 100644
+--- a/content/browser/media/cdm_storage_manager.cc
++++ b/content/browser/media/cdm_storage_manager.cc
+@@ -19,7 +19,7 @@ namespace content {
+
+ namespace {
+
+-const char kUmaPrefix[] = "Media.EME.CdmStorageManager.";
++const char kCdmStorageManagerUmaPrefix[] = "Media.EME.CdmStorageManager.";
+
+ const char kWriteFileError[] = "WriteFileError.";
+ const char kReadFileError[] = "ReadFileError.";
+@@ -223,8 +223,9 @@ void CdmStorageManager::DidWriteFile(base::OnceCallback<void(bool)> callback,
+
+ void CdmStorageManager::ReportDatabaseOpenError(CdmStorageOpenError error) {
+   // General Errors without distinguishing incognito or not.
+-  base::UmaHistogramEnumeration(
+-      std::string{kUmaPrefix} + std::string{kDatabaseOpenErrorNoPeriod}, error);
++  base::UmaHistogramEnumeration(std::string{kCdmStorageManagerUmaPrefix} +
++                                    std::string{kDatabaseOpenErrorNoPeriod},
++                                error);
+
+   // Histogram split by incognito and non-incognito.
+   base::UmaHistogramEnumeration(
+diff --git a/content/browser/webid/delegation/email_verifier_network_request_manager.cc b/content/browser/webid/delegation/email_verifier_network_request_manager.cc
+index 96fc00cdeaf58db1849cfb0dc758ff01c3be5248..2a7bc4603a09d9dfbb11bae409854c7434e2417d 100644
+--- a/content/browser/webid/delegation/email_verifier_network_request_manager.cc
++++ b/content/browser/webid/delegation/email_verifier_network_request_manager.cc
+@@ -32,7 +32,7 @@ namespace content::webid {
+
+ namespace {
+ // Path to find the well-known file for email verification.
+-constexpr char kWellKnownPath[] = "/.well-known/email-verification";
++constexpr char kEmailWellKnownPath[] = "/.well-known/email-verification";
+
+ // Well-known file JSON keys
+ constexpr char kIssuerKey[] = "issuer";
+@@ -41,9 +41,9 @@ constexpr char kJwksUriKey[] = "jwks_uri";
+ constexpr char kSigningAlgValuesSupportedKey[] = "signing_alg_values_supported";
+
+ // Shared between the well-known files and config files
+-constexpr char kIssuanceTokenKey[] = "issuance_token";
++constexpr char kEmailIssuanceTokenKey[] = "issuance_token";
+
+-void OnWellKnownParsed(
++void OnEmailWellKnownParsed(
+     EmailVerifierNetworkRequestManager::FetchWellKnownCallback callback,
+     const GURL& well_known_url,
+     FetchStatus fetch_status,
+@@ -96,7 +96,7 @@ void OnWellKnownParsed(
+                           std::move(well_known));
+ }
+
+-void OnTokenRequestParsed(
++void OnEmailTokenRequestParsed(
+     EmailVerifierNetworkRequestManager::TokenRequestCallback callback,
+     FetchStatus fetch_status,
+     std::optional<base::DictValue> result) {
+@@ -108,7 +108,8 @@ void OnTokenRequestParsed(
+     return;
+   }
+
+-  const std::string* issuance_token = result->FindString(kIssuanceTokenKey);
++  const std::string* issuance_token =
++      result->FindString(kEmailIssuanceTokenKey);
+
+   if (issuance_token) {
+     token_result.token = base::Value(*issuance_token);
+@@ -202,12 +203,12 @@ void EmailVerifierNetworkRequestManager::FetchWellKnown(
+     const GURL& provider,
+     FetchWellKnownCallback callback) {
+   GURL::Replacements replacements;
+-  replacements.SetPathStr(kWellKnownPath);
++  replacements.SetPathStr(kEmailWellKnownPath);
+   GURL well_known_url = provider.ReplaceComponents(replacements);
+
+   DownloadAndParseUncredentialedUrl(
+-      well_known_url,
+-      base::BindOnce(&OnWellKnownParsed, std::move(callback), well_known_url));
++      well_known_url, base::BindOnce(&OnEmailWellKnownParsed,
++                                     std::move(callback), well_known_url));
+ }
+
+ void EmailVerifierNetworkRequestManager::SendTokenRequest(
+@@ -223,7 +224,7 @@ void EmailVerifierNetworkRequestManager::SendTokenRequest(
+
+   DownloadJsonAndParse(
+       std::move(resource_request), post_data,
+-      base::BindOnce(&OnTokenRequestParsed, std::move(callback)),
++      base::BindOnce(&OnEmailTokenRequestParsed, std::move(callback)),
+       /*allow_http_error_results=*/false,
+       /*content_type=*/"application/json");
+ }
