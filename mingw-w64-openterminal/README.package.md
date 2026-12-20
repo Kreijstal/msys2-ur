@@ -6,12 +6,14 @@ with `pacman -S mingw-w64-ucrt-x86_64-openterminal`. Run `openterminal` in a
 UCRT64 shell or `openterminal.cmd` from the UCRT64 bin directory on Windows.
 Both launchers put the MinGW runtime libraries from gcc-libs on PATH.
 
-The application opens on Windows 11. The tab strip supports Equal, Title
-length and Compact widths, profile icons and individual close buttons.
-The [UI tests](https://github.com/Kreijstal/openterminal/tree/809688f9bfd2576f19e7413ece72e3232ef6b5aa/phase4)
-describe the interactions and layout measurements covered so far.
-The results for the earlier packaged build refer to r249. This experimental
-port still has visual differences from Microsoft's Windows Terminal.
+Press `Ctrl+,` to open Settings. This build updates the sidebar, profile icons,
+search suggestions, expandable sections, color schemes and keyboard shortcuts.
+The tab strip supports Equal, Title length and Compact widths.
+
+The [Windows 11 checks](https://github.com/Kreijstal/openterminal/tree/1b190e92c36be38f2d2ded4a4f7fdfe52fc70f33/phase4)
+cover 33 Settings checks at 100% scaling in dark mode and all three tab widths.
+The Dropdown Menu editor, color picker, number fields and some icons still
+differ from Microsoft Windows Terminal.
 
 ## Build and verification
 
