@@ -42587,3 +42587,31 @@ index 0bd22dd733b97125992465f7763ac37e49934836..47878e8c5448025764fe3c0c78f8fddb
    ComPtr<IActivateAudioInterfaceAsyncOperation> async_op;
    HRESULT hr = GetActivateAudioInterfaceAsyncCallback().Run(
        VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient),
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Sun, 20 Dec 2026 16:24:59 +0100
+Subject: [PATCH] base: exclude two MinGW sources from jumbo compilation
+
+Build the single-thread task runner and Windows thread metrics separately in both the shared base and the browser. The SDK manifest checks the generated jumbo files, so the two builds must make identical exclusions.
+---
+ base/BUILD.gn | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+index 51667b328726835064951167b51639e27e62f651..19768e8c8577be8af09d2d2e95b7f7b246828c6e 100644
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -2121,6 +2121,12 @@ jumbo_component("base") {
+         "win/vector.h",
+       ]
+
++      # These files collide with other base sources in MinGW jumbo builds.
++      jumbo_excluded_sources += [
++        "task/single_thread_task_runner.cc",
++        "threading/platform_thread_metrics_win.cc",
++      ]
++
+       defines += [
+         "STRSAFE_NO_DEPRECATE",
+         "__STRSAFE__NO_INLINE",
