@@ -1,5 +1,24 @@
 # V8 / Chromium acceptance
 
+## Chromium 159 runtime
+
+Run this in a non-elevated UCRT64 desktop session with the browser,
+SwiftShader 2026.10.14-2 or later, and Python's `websocket-client` installed.
+The Vulkan loader can ignore the selected driver in an elevated process.
+
+```sh
+python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe
+```
+
+The test uses an isolated profile and a local page. It enables software WebGL
+for this process, checks the renderer and pixel output in WebGL 1 and 2, and
+encodes an AV1 key frame. On Windows it checks the GPU process's SwiftShader
+DLL and the renderer's libaom path. To test an extracted archive, extract the
+SwiftShader package under the same staging root, then supply the staged
+`chrome.exe` and `--system-bin /ucrt64/bin` for the installed libaom.
+
+## V8 SDK
+
 Run the configuration gate tests without building the engine:
 
 ```sh

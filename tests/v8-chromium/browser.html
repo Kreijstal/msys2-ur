@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>UCRT64 Chromium graphics and codec test</title>
+<script>
+function render(api) {
+  const gl = document.createElement('canvas').getContext(api);
+  if (!gl) throw Error(api + ' context creation failed');
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+  if (!/SwiftShader/i.test(renderer)) throw Error(api + ' renderer was ' + renderer);
+
+  gl.clearColor(0.25, 0.5, 0.75, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const pixel = new Uint8Array(4);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  const expected = [64, 128, 191, 255];
+  if (gl.getError() !== gl.NO_ERROR || pixel.some((x, i) => Math.abs(x - expected[i]) > 1)) {
+    throw Error(api + ' returned pixel ' + pixel);
+  }
+  return {renderer, pixel: Array.from(pixel)};
+}
+
+async function encode() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fa9038';
+  ctx.fillRect(0, 0, 64, 64);
+  let packets = 0;
+  const encoder = new VideoEncoder({
+    output(chunk) { if (chunk.type === 'key' && chunk.byteLength) packets++; },
+    error(error) { console.error(error); }
+  });
+  encoder.configure({codec: 'av01.0.04M.08', width: 64, height: 64, bitrate: 80000,
+                     framerate: 24, hardwareAcceleration: 'prefer-software'});
+  const frame = new VideoFrame(canvas, {timestamp: 0, duration: 41667});
+  encoder.encode(frame, {keyFrame: true});
+  frame.close();
+  await encoder.flush();
+  encoder.close();
+  if (packets !== 1) throw Error('Expected one AV1 key frame, received ' + packets);
+  return packets;
+}
+
+async function probe() {
+  return {webgl: render('webgl'), webgl2: render('webgl2'), av1: await encode()};
+}
+</script>
