@@ -1,0 +1,39 @@
+import("//build/config/linux/pkg_config.gni")
+
+pkg_config("qt_core") {
+  packages = [
+    "Qt6Core",
+    "Qt6WebChannel",
+  ]
+}
+
+# Compile actual Qt sources against Blink, content, V8 and generated Mojo.
+# Object-only. This deliberately does not link QtWebEngineCore.
+source_set("qt_renderer_probe") {
+  sources = [
+    "renderer/content_settings_observer_qt.cpp",
+    "renderer/render_configuration.cpp",
+    "renderer/render_frame_observer_qt.cpp",
+    "renderer/web_channel_ipc_transport.cpp",
+    "renderer/web_engine_page_render_frame.cpp",
+    "renderer_host/web_channel_ipc_transport_host.cpp",
+  ]
+  include_dirs = [
+    ".",
+    "api",
+    "inc",
+  ]
+  defines = [ "QT_NO_KEYWORDS" ]
+  configs += [ ":qt_core" ]
+  deps = [
+    "//base",
+    "//components/content_settings/common:mojom",
+    "//components/web_cache/public/mojom",
+    "//content/public/renderer",
+    "//gin",
+    "//mojo/public/cpp/bindings",
+    "//qtwebengine/browser:interfaces",
+    "//qtwebengine/common:mojo_bindings",
+    "//v8:v8_headers",
+  ]
+}

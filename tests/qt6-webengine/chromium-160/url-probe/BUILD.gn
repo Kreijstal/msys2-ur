@@ -1,0 +1,27 @@
+import("//build/config/linux/pkg_config.gni")
+
+pkg_config("qt_core") {
+  packages = [ "Qt6Core" ]
+}
+
+executable("qt_url_probe") {
+  sources = [
+    "main.cc",
+    "qwebengineurlscheme.cpp",
+  ]
+  defines = [ "QT_NO_KEYWORDS" ]
+  configs += [ ":qt_core" ]
+  deps = [
+    "//base",
+    "//url",
+  ]
+  if (defined(chromium_base_sdk_gni) && chromium_base_sdk_gni != "") {
+    defines += [ "QT_PROBE_SHARED_ENGINE" ]
+    deps += [
+      "//ipc",
+      "//mojo/core/embedder",
+      "//mojo/public/cpp/system",
+      "//v8",
+    ]
+  }
+}

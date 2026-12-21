@@ -1,0 +1,167 @@
+diff --git a/content/common/url_schemes.cc b/content/common/url_schemes.cc
+index c72490fdf9f58971adaf3ed899e38c817e4948dc..074058d2dd0db264992b81c1c5c2692699a48069 100644
+--- a/content/common/url_schemes.cc
++++ b/content/common/url_schemes.cc
+@@ -18,6 +18,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "third_party/blink/public/common/scheme_registry.h"
+ #include "url/url_util.h"
++#include "url/url_util_qt.h"
+ 
+ namespace content {
+ namespace {
+@@ -129,6 +130,8 @@ void RegisterContentSchemes(bool should_lock_registry) {
+   schemes.service_worker_schemes.push_back(kChromeUIScheme);
+   schemes.service_worker_schemes.push_back(kChromeUIUntrustedScheme);
+ 
++  url::CustomScheme::RegisterSchemes(schemes.service_worker_schemes);
++
+   // Prevent future modification of the scheme lists. This is to prevent
+   // accidental creation of data races in the program. Add*Scheme aren't
+   // threadsafe so must be called when GURL isn't used on any other thread. This
+diff --git a/url/BUILD.gn b/url/BUILD.gn
+index c61683d1b2cce961179c1c4935763f1478aabe5b..bbcfc4286c38f0292f39ceec82602221eccb888d 100644
+--- a/url/BUILD.gn
++++ b/url/BUILD.gn
+@@ -204,7 +204,6 @@ test("url_unittests") {
+     "url_canon_unittest.cc",
+     "url_parse_unittest.cc",
+     "url_test_utils.h",
+-    "url_util_qt_unittest.cc",
+     "url_util_unittest.cc",
+   ]
+ 
+diff --git a/url/origin.cc b/url/origin.cc
+index 81a5faa68b0572e10e1b45000c5fa8f4cfae33a7..4dc93d4034bb2b732a196984575d5d926cc3aba9 100644
+--- a/url/origin.cc
++++ b/url/origin.cc
+@@ -37,9 +37,8 @@ namespace url {
+ Origin::Origin() : nonce_(Nonce()) {}
+ 
+ Origin Origin::Create(const GURL& url) {
+-  if (!url.is_valid() && !url.IsCustom()) {
++  if (!url.is_valid())
+     return Origin();
+-  }
+ 
+   SchemeHostPort tuple;
+ 
+diff --git a/url/scheme_host_port.cc b/url/scheme_host_port.cc
+index c1a806fa3b53b53e15c514ff6d9466f26182f389..b34351c5b713a74f9f94fd91b6fe1324fc940fe7 100644
+--- a/url/scheme_host_port.cc
++++ b/url/scheme_host_port.cc
+@@ -110,8 +110,7 @@ bool IsValidInput(std::string_view scheme,
+ 
+     // Otherwise, allow non-standard schemes only if the Android WebView
+     // workaround is enabled.
+-    return !base::Contains(url::GetNoAccessSchemes(), scheme) &&
+-           AllowNonStandardSchemesForAndroidWebView();
++    return AllowNonStandardSchemesForAndroidWebView();
+   }
+ 
+   switch (scheme_type) {
+diff --git a/url/url_util.cc b/url/url_util.cc
+index 30bbdfe29c9e594b1fd1ed3c56365693b163a7df..36a251ccc1b63ab1e45d300e5810da7a006ff73f 100644
+--- a/url/url_util.cc
++++ b/url/url_util.cc
+@@ -346,9 +346,7 @@ bool DoResolveRelative(std::string_view base_spec,
+     // schemes since the rest are already canonicalized to start with a slash.
+     // The effect is to allow, for example, GURL("qrc:foo").Resolve("bar") to
+     // return "qrc:bar" instead of just erroring out.
+-    std::string_view scheme_piece(&base_spec[base_parsed.scheme.begin],
+-                                  base_parsed.scheme.len);
+-    if (CustomScheme::FindScheme(scheme_piece)) {
++    if (CustomScheme::FindScheme(base_parsed.scheme.AsViewOn(base_spec))) {
+       base_is_hierarchical = true;
+     }
+   }
+@@ -506,11 +504,9 @@ void DoSchemeModificationPreamble() {
+   //
+   // This normally means you're trying to set up a new scheme too late or using
+   // the SchemeRegistry too early in your application's init process.
+-  // QWE: We violate this but it is harmless.
+-  //   DCHECK(!g_scheme_registries_used.load())
+-  //       << "Trying to add a scheme after the lists have been used. "
+-  //          "Make sure that you haven't added any static GURL initializers in
+-  //          tests.";
++  DCHECK(!g_scheme_registries_used.load())
++      << "Trying to add a scheme after the lists have been used. "
++         "Make sure that you haven't added any static GURL initializers in tests.";
+ 
+   // If this assert triggers, it means you've called Add*Scheme after
+   // LockSchemeRegistries has been called (see the header file for
+@@ -559,6 +555,14 @@ void DoAddSchemeWithType(std::string_view new_scheme,
+ 
+ }  // namespace
+ 
++// Checking duplicates during startup must not mark the registry as used.
++// The content layer installs the collected schemes before locking it.
++bool CustomScheme::IsStandardForRegistration(std::string_view scheme) {
++  SchemeType unused;
++  return DoIsInSchemes<char>(scheme, &unused,
++                             GetSchemeRegistryWithoutLocking()->standard_schemes);
++}
++
+ void ClearSchemesForTests() {
+   DCHECK(!g_scheme_registries_used.load())
+       << "Schemes already used "
+diff --git a/url/url_util_qt.cc b/url/url_util_qt.cc
+index 8d51c8db10121fa7b91356feff09c6cadb2987c6..11243eb9c817325aa054716649e9117d162e2b69 100644
+--- a/url/url_util_qt.cc
++++ b/url/url_util_qt.cc
+@@ -1,5 +1,7 @@
+ #include "url/url_util_qt.h"
+ 
++#include "base/check.h"
++#include "base/check_op.h"
+ #include "base/command_line.h"
+ #include "base/no_destructor.h"
+ #include "base/numerics/safe_conversions.h"
+@@ -209,6 +211,33 @@ void CustomScheme::AddScheme(const CustomScheme& cs) {
+   GetMutableSchemes().push_back(cs);
+ }
+ 
++void CustomScheme::RegisterSchemes(
++    std::vector<std::string>& service_worker_schemes) {
++  for (const auto& scheme : GetSchemes()) {
++    if (scheme.has_host_component()) {
++      AddStandardScheme(scheme.name, scheme.type);
++    }
++    if (scheme.flags & Secure) {
++      AddSecureScheme(scheme.name);
++    }
++    if (scheme.flags & Local) {
++      AddLocalScheme(scheme.name);
++    }
++    if (scheme.flags & NoAccessAllowed) {
++      AddNoAccessScheme(scheme.name);
++    }
++    if (scheme.flags & ContentSecurityPolicyIgnored) {
++      AddCSPBypassingScheme(scheme.name);
++    }
++    if (scheme.flags & CorsEnabled) {
++      AddCorsEnabledScheme(scheme.name);
++    }
++    if (scheme.flags & ServiceWorkersAllowed) {
++      service_worker_schemes.push_back(scheme.name);
++    }
++  }
++}
++
+ const CustomScheme* CustomScheme::FindScheme(std::string_view name) {
+   for (const CustomScheme& cs : GetSchemes()) {
+     if (base::EqualsCaseInsensitiveASCII(name, cs.name)) {
+diff --git a/url/url_util_qt.h b/url/url_util_qt.h
+index 9c338eb6a6ed210e2dc8e04b4655108825687c5c..1c5ac7496f5cbeb8b8bcb231c36527f3417529c2 100644
+--- a/url/url_util_qt.h
++++ b/url/url_util_qt.h
+@@ -45,7 +45,9 @@ struct COMPONENT_EXPORT(URL) CustomScheme {
+   static std::vector<CustomScheme>& GetMutableSchemes();
+   static void ClearSchemes();
+ 
++  static bool IsStandardForRegistration(std::string_view scheme);
+   static void AddScheme(const CustomScheme& cs);
++  static void RegisterSchemes(std::vector<std::string>& service_worker_schemes);
+   static const CustomScheme* FindScheme(std::string_view name);
+ 
+   static const char kCommandLineFlag[];

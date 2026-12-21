@@ -1,0 +1,102 @@
+# Qt WebEngine on the shared Chromium 160 sources
+
+The port uses the same Chromium 160.0.8195.45 archive, MinGW patches and
+V8 profile as [Chromium and Electron](../../chromium-160/README.md).
+The [Qt frontend](https://github.com/qt/qtwebengine/tree/282bb323d15c8bc6e9518421e365bfbede10b45b)
+originally targets Chromium 146.0.7680.216. The frontend and
+[Qt's Chromium integration sources](https://github.com/qt/qtwebengine-chromium/tree/754ecd3c2f40827877b32c56d1dab2432059397b)
+are independent inputs. Only the Qt additions from the 152 branch and
+two verified URL patches are imported. The process does not use a Qt
+Chromium tarball or the old Qt third-party object package.
+
+## Prepare the sources
+
+Use disposable checkouts. The integration scripts patch the source in place.
+For a filtered qtwebengine-chromium repository the following export only
+needs the blobs for Qt's own directory and extension feature file.
+
+```sh
+q="$PWD/tests/qt6-webengine/chromium-160"
+git -C "$QT_SRC" checkout --detach 282bb323d15c8bc6e9518421e365bfbede10b45b
+git -C "$QT_CHROMIUM" fetch --filter=blob:none origin 754ecd3c2f40827877b32c56d1dab2432059397b
+bash "$q/additions.sh" "$QT_CHROMIUM" "$QT_ADDITIONS"
+python3 -B "$q/check.py" --qt "$QT_SRC" --chromium "$CHROMIUM_SRC"
+```
+
+The Python check applies the frontend patch in a temporary directory,
+checks include paths and compiles the first-party cookie and service
+worker overrides against extracted Chromium declarations.
+
+## Linux control tests
+
+Use a fresh Chromium lite extraction and a pristine frontend for the URL
+test. It fetches Chromium's Linux Clang and Rust tools. Use Qt 6 development
+headers, including private Core and WebEngine headers, moc, Qt WebChannel,
+pkg-config, Go and Ninja. The existing Qt WebEngine installation supplies
+configuration and export headers. The test compiles Qt's URL scheme
+implementation directly against Chromium 160.
+
+```sh
+bash "$q/url-probe/run.sh" "$QT_SRC" "$CHROMIUM_SRC"
+```
+
+For the remaining controls in that same Linux tree, copy the Qt additions
+and patch the frontend once. The shared UCRT64 SDK is exercised separately
+on Windows. These controls use the Linux Chromium build tools.
+
+```sh
+cp -r "$QT_ADDITIONS/qtwebengine" "$CHROMIUM_SRC/"
+cp "$QT_ADDITIONS/_webengine_api_features.json" "$CHROMIUM_SRC/extensions/common/api/"
+patch --binary --batch -F0 -Np1 -d "$QT_SRC" -i "$q/0001-adapt-core-apis.patch"
+git -C "$CHROMIUM_SRC" apply --include='gin/*' --include='qtwebengine/*' "$q/0003-chromium-qtcore.patch"
+export OUT_DIR="$CHROMIUM_SRC/out/qt"
+bash "$q/mojo-probe/run.sh" "$CHROMIUM_SRC"
+bash "$q/renderer-probe/run.sh" "$QT_SRC" "$CHROMIUM_SRC"
+```
+
+The URL test checks registration, duplicate rejection, port validation,
+command-line round trips, origins and resolution. The Mojo test sends
+Unicode JSON, changes the world ID and exercises the page callbacks with
+64-bit request IDs. It uses real Mojo pipes and test receivers. The renderer
+test compiles the actual Qt sources for configuration, frame navigation,
+content settings, page text and markup, and both ends of WebChannel. It
+runs neither a renderer process nor a GUI.
+
+## Windows UCRT64
+
+Start from an unmodified Qt checkout and a new work directory. Install the
+matching V8 and Chromium base packages. Set CHROMIUM_INPUTS to the directory
+containing the pinned Chromium archive and the two Microsoft source checkouts
+from the Chromium candidate's makepkg source directory. Use the same build
+dependencies as that recipe plus CMake, Qt 6 Core and moc.
+
+```sh
+export NINJAFLAGS="-j2 -k 2"
+bash "$q/windows.sh" "$QT_SRC" "$QT_ADDITIONS" "$CHROMIUM_INPUTS" "$QT_WORK"
+python -B "$q/check_generated.py" "$QT_WORK/out"
+bash "$q/mojo-probe/run.sh" "$QT_WORK/chromium-160.0.8195.45"
+```
+
+Use a separate fresh Chromium extraction and Qt checkout for the URL probe.
+The UCRT64 branch of `url-probe/run.sh` applies the shared patches and
+requires V8, Mojo, IPC and the base SDK. The main Qt graph renders Qt's
+upstream template and CMake source declarations. Its generator test covers
+moc, the extension schema, seven Mojo interfaces and two resource packs.
+
+## Release criteria still open
+
+* Complete the CMake integration, Qt private includes and generated
+  configuration, response files, exports and link rules. Replace Qt's
+  obsolete source and security version metadata when building the module.
+  The graph helper alone cannot produce a distributable Qt DLL.
+* Finish the Chromium-side Qt adaptations for windowing, sandbox, GPU,
+  network, PDF, extensions and remaining frontend APIs. A raw three-way
+  merge of the Qt 152 delta into 160 produced conflicts in 927 files.
+  It includes build changes and reversions that need individual review.
+  This count does not measure the remaining number of necessary patches.
+* Revalidate the real SDK's generated and source header hashes. Build the
+  full library, QtWebEngineProcess, Widgets and Quick. Check the DLL imports
+  and loaded module paths alongside Chromium and Electron.
+* Test main-frame and isolated-world WebChannel dispatch, subframe
+  rejection, custom schemes, cookies, service workers, WebGL, extensions,
+  PDF, profile persistence, Bluetooth permissions and shutdown on Windows.

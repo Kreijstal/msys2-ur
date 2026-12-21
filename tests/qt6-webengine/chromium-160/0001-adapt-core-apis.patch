@@ -1,0 +1,1075 @@
+diff --git a/src/core/api/qwebengineurlscheme.cpp b/src/core/api/qwebengineurlscheme.cpp
+index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b1636e27c 100644
+--- a/src/core/api/qwebengineurlscheme.cpp
++++ b/src/core/api/qwebengineurlscheme.cpp
+@@ -25,6 +25,7 @@ ASSERT_ENUMS_MATCH(QWebEngineUrlScheme::ServiceWorkersAllowed, url::CustomScheme
+ ASSERT_ENUMS_MATCH(QWebEngineUrlScheme::ViewSourceAllowed, url::CustomScheme::ViewSourceAllowed)
+ ASSERT_ENUMS_MATCH(QWebEngineUrlScheme::ContentSecurityPolicyIgnored, url::CustomScheme::ContentSecurityPolicyIgnored)
+ ASSERT_ENUMS_MATCH(QWebEngineUrlScheme::CorsEnabled, url::CustomScheme::CorsEnabled)
++ASSERT_ENUMS_MATCH(QWebEngineUrlScheme::FetchApiAllowed, url::CustomScheme::FetchApiAllowed)
+ 
+ static bool g_schemesLocked = false;
+ 
+@@ -240,7 +241,7 @@ bool QWebEngineUrlScheme::operator==(const QWebEngineUrlScheme &that) const
+ */
+ QByteArray QWebEngineUrlScheme::name() const
+ {
+-    return QByteArray::fromStdString(d->name);
++    return QByteArray(d->name.data(), qsizetype(d->name.size()));
+ }
+ 
+ /*!
+@@ -252,7 +253,8 @@ QByteArray QWebEngineUrlScheme::name() const
+ */
+ void QWebEngineUrlScheme::setName(const QByteArray &newValue)
+ {
+-    d->name = newValue.toLower().toStdString();
++    const QByteArray lower = newValue.toLower();
++    d->name.assign(lower.constData(), size_t(lower.size()));
+ }
+ 
+ /*!
+@@ -353,7 +355,7 @@ void QWebEngineUrlScheme::registerScheme(const QWebEngineUrlScheme &scheme)
+         return;
+     }
+ 
+-    if (url::IsStandard(scheme.d->name.data(), url::Component(0, static_cast<int>(scheme.d->name.size())))) {
++    if (url::CustomScheme::IsStandardForRegistration(scheme.d->name)) {
+         qWarning("QWebEngineUrlScheme::registerScheme: Scheme %s is a standard scheme",
+                  scheme.d->name.data());
+         return;
+diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
+index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..bc0d86f2a4dec4b5c958b403b863f4ac0bc064d5 100644
+--- a/src/core/browser_main_parts_qt.cpp
++++ b/src/core/browser_main_parts_qt.cpp
+@@ -32,7 +32,6 @@
+ #include "select_file_dialog_factory_qt.h"
+ #include "services/service_manager/public/cpp/connector.h"
+ #include "services/service_manager/public/cpp/service.h"
+-#include "type_conversion.h"
+ #include "ui/display/screen.h"
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -60,7 +59,6 @@
+ 
+ #include <QDeadlineTimer>
+ #include <QtGui/qtgui-config.h>
+-#include <QStandardPaths>
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/message_loop/message_pump_apple.h"
+@@ -75,10 +73,6 @@
+ #include "desktop_screen_qt.h"
+ #endif
+ 
+-#if defined(Q_OS_LINUX)
+-#include "components/os_crypt/sync/key_storage_config_linux.h"
+-#include "components/os_crypt/sync/os_crypt.h"
+-#endif
+ 
+ namespace QtWebEngineCore {
+ 
+@@ -227,14 +221,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
+ {
+     if (!device_event_log::IsInitialized())
+         device_event_log::Initialize(0 /* default max entries */);
+-
+-#if defined(Q_OS_LINUX)
+-    auto config = std::make_unique<os_crypt::Config>();
+-    config->product_name = "Qt WebEngine";
+-    config->should_use_preference = false;
+-    config->user_data_path = toFilePath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+-    OSCrypt::SetConfig(std::move(config));
+-#endif
+ }
+ 
+ int BrowserMainPartsQt::PreMainMessageLoopRun()
+diff --git a/src/core/compositor/display_overrides.cpp b/src/core/compositor/display_overrides.cpp
+index 87fbf6a2584600855228f10f28287a754f48628e..818050a700c20b55f3e8911e1aea362ef8bd9fac 100644
+--- a/src/core/compositor/display_overrides.cpp
++++ b/src/core/compositor/display_overrides.cpp
+@@ -7,7 +7,6 @@
+ 
+ #include "components/viz/service/display_embedder/output_surface_provider_impl.h"
+ #include "components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h"
+-#include "gpu/ipc/in_process_command_buffer.h"
+ 
+ #include <qtgui-config.h>
+ #include <QtQuick/qquickwindow.h>
+diff --git a/src/core/compositor/native_skia_output_device.cpp b/src/core/compositor/native_skia_output_device.cpp
+index dfd49b2901290766830aa716aa0da295e34f4e78..ce91628330ab53bc53b86a0a7f086f40d8dfb3bf 100644
+--- a/src/core/compositor/native_skia_output_device.cpp
++++ b/src/core/compositor/native_skia_output_device.cpp
+@@ -29,7 +29,7 @@
+ #define USE_VULKAN_XCB
+ #endif
+ #endif
+-#include "components/viz/common/gpu/vulkan_context_provider.h"
++#include "gpu/command_buffer/service/vulkan_context_provider.h"
+ #include "gpu/vulkan/vulkan_device_queue.h"
+ #include "gpu/vulkan/vulkan_function_pointers.h"
+ #endif
+diff --git a/src/core/compositor/native_skia_output_device_opengl.cpp b/src/core/compositor/native_skia_output_device_opengl.cpp
+index 8933d4889366c989f16a8df16dfa97291f044480..dffddde8b2662d9bfe25e12b97f2d4ccb5836dc8 100644
+--- a/src/core/compositor/native_skia_output_device_opengl.cpp
++++ b/src/core/compositor/native_skia_output_device_opengl.cpp
+@@ -41,7 +41,7 @@
+ #endif // BUILDFLAG(SUPPORTS_OZONE_X11)
+ #include "gpu/vulkan/vulkan_function_pointers.h"
+ 
+-#include "components/viz/common/gpu/vulkan_context_provider.h"
++#include "gpu/command_buffer/service/vulkan_context_provider.h"
+ #include "gpu/vulkan/vulkan_device_queue.h"
+ #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
+ #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
+diff --git a/src/core/compositor/native_skia_output_device_vulkan.cpp b/src/core/compositor/native_skia_output_device_vulkan.cpp
+index 867196659ddbe4160ad401edc0ef8cc2dc0027e7..427145bb950f016d157ceab75f761f9d713bd969 100644
+--- a/src/core/compositor/native_skia_output_device_vulkan.cpp
++++ b/src/core/compositor/native_skia_output_device_vulkan.cpp
+@@ -25,7 +25,7 @@
+ #endif
+ #endif // BUILDFLAG(SUPPORTS_OZONE_X11)
+ #include "gpu/vulkan/vulkan_function_pointers.h"
+-#include "components/viz/common/gpu/vulkan_context_provider.h"
++#include "gpu/command_buffer/service/vulkan_context_provider.h"
+ #include "gpu/vulkan/vulkan_device_queue.h"
+ #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
+ #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
+diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
+index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b711495d1b 100644
+--- a/src/core/configure/BUILD.root.gn.in
++++ b/src/core/configure/BUILD.root.gn.in
+@@ -82,6 +82,7 @@ config("QtWebEngineCore_config") {
+ declare_args() {
+   use_embedded_config = false
+   enable_webenginedriver = true
++  enable_webrtc = true
+ }
+ 
+ config("embedded_config") {
+@@ -89,8 +90,10 @@ config("embedded_config") {
+ }
+ 
+ config("cpp20_config") {
+-  # Chromium is built with C++20
+-  if (is_win && !is_clang) {
++  # Chromium 160 uses C++23 with the MinGW toolchain.
++  if (is_mingw) {
++    cflags_cc = [ "-std=gnu++23" ]
++  } else if (is_win && !is_clang) {
+     cflags_cc = [ "/std:c++20" ]
+   } else if (is_gcc) {
+     cflags_cc = [ "-std=gnu++20" ]
+@@ -106,8 +109,6 @@ if (ozone_platform_x11) {
+ }
+ 
+ shared_library("QtWebEngineCore") {
+-  rsp_types = [ "objects", "archives", "libs", "ldir", "lflags" ]
+-  lflags_remove = "(--sysroot=)(\\.\\./.*\\S*?)" # ignore sysroot with realative path
+   configs += [
+     ":cpp20_config",
+     ":QtWebEngineCore_config",
+@@ -157,7 +158,6 @@ shared_library("QtWebEngineCore") {
+     "//content/public/app",
+     "//content/public/browser",
+     "//content",
+-    "//gpu/ipc:gl_in_process_context",
+     "//media:media_buildflags",
+     "//net",
+     "//services/proxy_resolver:lib",
+@@ -195,6 +195,7 @@ shared_library("QtWebEngineCore") {
+   if (is_win) {
+     configs -= [ "//build/config/compiler:no_rtti" ]
+     configs += [ "//build/config/compiler:rtti" ]
++    deps += [ "//components/os_crypt/async/browser" ]
+     data_deps += [ ":QtWebEngineCoreSandbox" ]
+   }
+   if (use_embedded_config) {
+@@ -319,7 +320,7 @@ source_set("qtwebengine_sources") {
+     "//chrome/browser/resources/device_log:resources",
+     "//chrome/browser/resources/net_internals:resources",
+     "//chrome/browser/resources/usb_internals:resources",
+-    "//chrome/browser/signin:identity_manager_provider",
++    "//components/signin/public/identity_manager",
+     "//chrome/browser/ui/webui/usb_internals:mojo_bindings",
+     "//chrome/common:buildflags",
+     "//chrome/common:channel_info",
+@@ -411,7 +412,6 @@ source_set("qtwebengine_sources") {
+     "//chrome/browser/ui/webui/usb_internals/usb_internals_page_handler.h",
+     "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.cc",
+     "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.h",
+-    "//chrome/common/chrome_switches.cc",
+     "//chrome/common/chrome_switches.h",
+     "//chrome/common/pref_names.h",
+     "//chrome/common/url_constants.h",
+@@ -470,14 +470,16 @@ source_set("qtwebengine_sources") {
+       "//extensions/renderer",
+       "//extensions:extensions_resources",
+       "//extensions/strings",
++      "//extensions/browser/mime_handler",
++      "//extensions/browser/mime_handler:stream_container",
+       "//qtwebengine/browser/extensions/api:api_registration",
+       "//qtwebengine/common/extensions/api:api",
+       "//qtwebengine/browser/extensions/webui:mojo_bindings",
+       "//qtwebengine/browser/extensions/resources",
+     ]
+     sources += [
+-      "//chrome/browser/extensions/api/streams_private/streams_private_api.cc",
+-      "//chrome/browser/extensions/api/streams_private/streams_private_api.h",
++      "//chrome/browser/extensions/api/mime_handlers/dispatch_mime_handler_event.cc",
++      "//chrome/browser/extensions/api/mime_handlers/dispatch_mime_handler_event.h",
+       "//chrome/browser/extensions/api/enterprise_hardware_platform/enterprise_hardware_platform_api.cc",
+       "//chrome/browser/extensions/api/enterprise_hardware_platform/enterprise_hardware_platform_api.h",
+       "//chrome/common/extensions/permissions/chrome_api_permissions.cc",
+@@ -518,7 +520,6 @@ source_set("qtwebengine_sources") {
+   if (enable_spellcheck) {
+     deps += [
+       ":qtwebengine_spellcheck_sources",
+-      "//chrome/tools/convert_dict:lib",
+       "//third_party/hunspell",
+     ]
+   }
+@@ -645,7 +646,6 @@ repack("qtwebengine_repack_resources") {
+     "$root_gen_dir/components/dev_ui_components_resources.pak",
+     "$root_gen_dir/components/ukm_resources.pak",
+     "$root_gen_dir/components/user_actions_ui_resources.pak",
+-    "$root_gen_dir/content/attribution_internals_resources.pak",
+     "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
+     "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
+     "$root_gen_dir/content/content_resources.pak",
+@@ -680,7 +680,6 @@ repack("qtwebengine_repack_resources") {
+      "//components/resources:dev_ui_components_resources_grit",
+      "//components/ukm/debug:resources",
+      "//components/webui/user_actions/resources",
+-     "//content/browser/resources/attribution_reporting:resources",
+      "//content/browser/resources/gpu:resources",
+      "//content/browser/resources/histograms:resources_grit",
+      "//content/browser/resources/indexed_db:resources",
+@@ -707,7 +706,7 @@ repack("qtwebengine_repack_resources") {
+     ]
+     deps += [
+       "//chrome/browser/resources:component_extension_resources_grit",
+-      "//extensions:extensions_renderer_resources_grit",
++      "//extensions/renderer/resources:extensions_renderer_resources",
+       "//extensions:extensions_resources_grd_grit",
+       "//qtwebengine/browser/extensions/resources:resources_grit"
+     ]
+@@ -853,7 +852,7 @@ if (enable_extensions) {
+ 
+ if (enable_spellcheck) {
+   shared_library("convert_dict") {
+-    rsp_types = [ "objects", "archives", "libs", "ldir", "lflags" ]
++    testonly = true
+     configs += [ "//build/config/compiler:wexit_time_destructors" ]
+     deps = [
+       "//chrome/tools/convert_dict:lib",
+diff --git a/src/core/content_browser_client_qt.cpp b/src/core/content_browser_client_qt.cpp
+index 8e0d96d92f0527a03eb55e2d0275468d23199062..03aeef0b68a31503616fb40384eea86ec3048e86 100644
+--- a/src/core/content_browser_client_qt.cpp
++++ b/src/core/content_browser_client_qt.cpp
+@@ -5,7 +5,6 @@
+ #include "content_browser_client_qt.h"
+ 
+ #include "base/command_line.h"
+-#include "base/containers/contains.h"
+ #include "base/files/file_util.h"
+ #include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
+ #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
+@@ -910,8 +909,10 @@ ContentBrowserClientQt::CreateURLLoaderThrottles(
+     result.push_back(std::make_unique<ProtocolHandlerThrottle>(
+                          ProtocolHandlerRegistryFactory::GetForBrowserContext(browser_context)));
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+-    result.push_back(std::make_unique<PluginResponseInterceptorURLLoaderThrottle>(
+-                         request.destination, frame_tree_node_id));
++    if (navigation_id) {
++        result.push_back(std::make_unique<PluginResponseInterceptorURLLoaderThrottle>(
++                request.destination, frame_tree_node_id, *navigation_id));
++    }
+ #endif
+     return result;
+ }
+@@ -1084,8 +1085,10 @@ bool ContentBrowserClientQt::ShouldUseSpareRenderProcessHost(content::BrowserCon
+     return ContentBrowserClient::ShouldUseSpareRenderProcessHost(browser_context, site_url, refused_reason);
+ }
+ 
+-bool ContentBrowserClientQt::ShouldTreatURLSchemeAsFirstPartyWhenTopLevel(std::string_view scheme, bool is_embedded_origin_secure)
++bool ContentBrowserClientQt::ShouldTreatAsFirstPartyWhenTopLevel(
++        const url::Origin &top_frame_origin, bool is_embedded_origin_secure)
+ {
++    const auto &scheme = top_frame_origin.scheme();
+     if (is_embedded_origin_secure && scheme == content::kChromeUIScheme)
+         return true;
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -1266,7 +1269,7 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
+     bool install_file_scheme = false;
+     if (web_contents && !is_background_page) {
+         const std::string scheme(url.scheme());
+-        install_file_scheme = base::Contains(url::GetLocalSchemes(), scheme);
++        install_file_scheme = std::ranges::contains(url::GetLocalSchemes(), scheme);
+         if (const url::CustomScheme *cs = url::CustomScheme::FindScheme(scheme))
+             install_file_scheme = cs->flags & (url::CustomScheme::LocalAccessAllowed | url::CustomScheme::Local);
+     }
+@@ -1512,15 +1515,6 @@ std::unique_ptr<content::WebContentsViewDelegate> ContentBrowserClientQt::GetWeb
+      return nullptr;
+ }
+ 
+-content::ContentBrowserClient::AllowWebBluetoothResult
+-ContentBrowserClientQt::AllowWebBluetooth(content::BrowserContext *browser_context,
+-                                          const url::Origin &requesting_origin,
+-                                          const url::Origin &embedding_origin)
+-{
+-    DCHECK(browser_context);
+-    return content::ContentBrowserClient::AllowWebBluetoothResult::BLOCK_GLOBALLY_DISABLED;
+-}
+-
+ content::WebAuthenticationDelegate *ContentBrowserClientQt::GetWebAuthenticationDelegate()
+ {
+     if (!m_webAuthenticationDelegate)
+diff --git a/src/core/content_browser_client_qt.h b/src/core/content_browser_client_qt.h
+index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e56e66fe9 100644
+--- a/src/core/content_browser_client_qt.h
++++ b/src/core/content_browser_client_qt.h
+@@ -130,9 +130,6 @@ public:
+                               content::BrowserContext *context,
+                               const std::vector<content::GlobalRenderFrameHostId> &render_frames,
+                               const blink::StorageKey &storage_key) override;
+-    AllowWebBluetoothResult AllowWebBluetooth(content::BrowserContext *browser_context,
+-                                              const url::Origin &requesting_origin,
+-                                              const url::Origin &embedding_origin) override;
+ 
+ #if QT_CONFIG(webengine_geolocation)
+     std::unique_ptr<device::LocationProvider> OverrideSystemLocationProvider() override;
+@@ -145,8 +142,8 @@ public:
+                                          const GURL &effective_site_url) override;
+     bool ShouldUseSpareRenderProcessHost(content::BrowserContext *browser_context, const GURL &site_url,
+                                          std::optional<SpareProcessRefusedByEmbedderReason> &refused_reason) override;
+-    bool ShouldTreatURLSchemeAsFirstPartyWhenTopLevel(std::string_view scheme,
+-                                                      bool is_embedded_origin_secure) override;
++    bool ShouldTreatAsFirstPartyWhenTopLevel(const url::Origin &top_frame_origin,
++                                            bool is_embedded_origin_secure) override;
+     bool DoesSchemeAllowCrossOriginSharedWorker(const std::string &scheme) override;
+     void OverrideURLLoaderFactoryParams(content::BrowserContext *browser_context,
+                                         const url::Origin &origin,
+diff --git a/src/core/content_main_delegate_qt.cpp b/src/core/content_main_delegate_qt.cpp
+index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..f692ce7a2d52fce16b5aacd321bc8f87b13cadb3 100644
+--- a/src/core/content_main_delegate_qt.cpp
++++ b/src/core/content_main_delegate_qt.cpp
+@@ -20,7 +20,7 @@
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/webui/jstemplate_builder.h"
+ #include "net/grit/net_resources.h"
+-#include "net/base/net_module.h"
++#include "net/base/module/net_module.h"
+ #include "sandbox/policy/switches.h"
+ #include "url/url_util_qt.h"
+ 
+diff --git a/src/core/desktop_media_controller.cpp b/src/core/desktop_media_controller.cpp
+index a80d4573ae0904cc1a3cb92df22d29412b4ea78f..feab009d1fb68ff72ce1d696eceb0fcc0555201b 100644
+--- a/src/core/desktop_media_controller.cpp
++++ b/src/core/desktop_media_controller.cpp
+@@ -6,7 +6,6 @@
+ #include "desktop_media_controller_p.h"
+ #include "type_conversion.h"
+ 
+-#include "base/containers/contains.h"
+ #include "base/functional/callback.h"
+ #include "chrome/browser/media/webrtc/desktop_capturer_wrapper.h"
+ #include "chrome/browser/media/webrtc/native_desktop_media_list.h"
+diff --git a/src/core/extensions/component_extension_resource_manager_qt.cpp b/src/core/extensions/component_extension_resource_manager_qt.cpp
+index c3c9743d6e10b6de6825b8652b558df15f767c5a..047bc2baf4a4510233c691b26ade306c286d1a71 100644
+--- a/src/core/extensions/component_extension_resource_manager_qt.cpp
++++ b/src/core/extensions/component_extension_resource_manager_qt.cpp
+@@ -10,7 +10,6 @@
+ #include "component_extension_resource_manager_qt.h"
+ 
+ #include "base/check.h"
+-#include "base/containers/contains.h"
+ #include "base/path_service.h"
+ #include "base/stl_util.h"
+ #include "base/values.h"
+@@ -85,7 +84,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+         resource_path = resource_path.NormalizePathSeparators();
+ 
+         if (!gen_folder_path.IsParent(resource_path)) {
+-            DCHECK(!base::Contains(path_to_resource_id_, resource_path));
++            DCHECK(!path_to_resource_id_.contains(resource_path));
+             path_to_resource_id_[resource_path] = entries[i].id;
+         } else {
+             // If the resource is a generated file, strip the generated folder's path,
+@@ -94,7 +93,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+             base::FilePath effective_path =
+             base::FilePath().AppendASCII(resource_path.AsUTF8Unsafe().substr(
+                     gen_folder_path.value().length()));
+-            DCHECK(!base::Contains(path_to_resource_id_, effective_path));
++            DCHECK(!path_to_resource_id_.contains(effective_path));
+             path_to_resource_id_[effective_path] = entries[i].id;
+         }
+     }
+diff --git a/src/core/extensions/extension_system_qt.cpp b/src/core/extensions/extension_system_qt.cpp
+index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..57ddbc7b38652a79ee5b2f7005b2d40ca4d80f72 100644
+--- a/src/core/extensions/extension_system_qt.cpp
++++ b/src/core/extensions/extension_system_qt.cpp
+@@ -55,7 +55,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/mime_types_handler.h"
+-#include "extensions/common/manifest_url_handlers.h"
++#include "extensions/common/manifest_handlers/manifest_url_handlers.h"
+ #include "net/base/mime_util.h"
+ #include "pdf/buildflags.h"
+ #include "qtwebengine/grit/qt_webengine_resources.h"
+diff --git a/src/core/net/custom_url_loader_factory.cpp b/src/core/net/custom_url_loader_factory.cpp
+index c59ba55cb34103215e0bffa4dc5004f628cbf062..31f11d3adf2860fcd0883b1db5f1e49542179d18 100644
+--- a/src/core/net/custom_url_loader_factory.cpp
++++ b/src/core/net/custom_url_loader_factory.cpp
+@@ -4,7 +4,7 @@
+ 
+ #include "custom_url_loader_factory.h"
+ 
+-#include "base/containers/contains.h"
++#include <algorithm>
+ #include "base/strings/stringprintf.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -126,7 +126,7 @@ private:
+             if (m_isLocal) {
+                 std::string fromScheme = m_request.request_initiator->GetTupleOrPrecursorTupleIfOpaque().scheme();
+                 const std::vector<std::string> &localSchemes = url::GetLocalSchemes();
+-                bool fromLocal = base::Contains(localSchemes, fromScheme);
++                bool fromLocal = std::ranges::contains(localSchemes, fromScheme);
+                 bool hasLocalAccess = fromLocal;
+                 if (const url::CustomScheme *cs = url::CustomScheme::FindScheme(fromScheme))
+                     hasLocalAccess = cs->flags & (url::CustomScheme::LocalAccessAllowed | url::CustomScheme::Local);
+diff --git a/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp b/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
+index b93c029fe25597d7a73f31bc8789ee007f562eaf..075bf0328ba104f73ff36ec692299b42b105563e 100644
+--- a/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
++++ b/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
+@@ -9,9 +9,10 @@
+ 
+ #include "plugin_response_interceptor_url_loader_throttle.h"
+ 
++#include "base/containers/span.h"
+ #include "base/functional/bind.h"
+ #include "base/uuid.h"
+-#include "chrome/browser/extensions/api/streams_private/streams_private_api.h"
++#include "chrome/browser/extensions/api/mime_handlers/dispatch_mime_handler_event.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/download_manager.h"
+@@ -19,6 +20,7 @@
+ #include "content/public/browser/download_utils.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/guest_view/mime_handler_view/mime_handler_view_attach_helper.h"
++#include "extensions/browser/mime_handler/mime_handler_body_cache.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/manifest_handlers/mime_types_handler.h"
+@@ -82,8 +84,9 @@ namespace QtWebEngineCore {
+ 
+ PluginResponseInterceptorURLLoaderThrottle::PluginResponseInterceptorURLLoaderThrottle(
+         network::mojom::RequestDestination request_destination,
+-        content::FrameTreeNodeId frame_tree_node_id)
+-    : m_request_destination(request_destination), m_frame_tree_node_id(frame_tree_node_id)
++        content::FrameTreeNodeId frame_tree_node_id, int64_t navigation_id)
++    : m_request_destination(request_destination), m_frame_tree_node_id(frame_tree_node_id),
++      m_navigation_id(navigation_id)
+ {}
+ 
+ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL &response_url,
+@@ -149,11 +152,9 @@ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL
+     mojo::ScopedDataPipeConsumerHandle consumer_handle;
+     CHECK_EQ(MOJO_RESULT_OK, mojo::CreateDataPipe(kFullPageMimeHandlerDataPipeSize, producer_handle, consumer_handle));
+ 
+-    size_t len = payload.size();
+-    CHECK_EQ(MOJO_RESULT_OK,
+-                producer_handle->WriteData(
+-                     base::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()), len),
+-                     MOJO_WRITE_DATA_FLAG_ALL_OR_NONE, len));
++    size_t len = 0;
++    CHECK_EQ(MOJO_RESULT_OK, producer_handle->WriteData(
++            base::as_byte_span(payload), MOJO_WRITE_DATA_FLAG_ALL_OR_NONE, len));
+ 
+     network::URLLoaderCompletionStatus status(net::OK);
+     status.decoded_body_length = len;
+@@ -189,9 +190,11 @@ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL
+             network::mojom::RequestDestination::kDocument;
+     content::GetUIThreadTaskRunner({})->PostTask(
+             FROM_HERE,
+-            base::BindOnce(&extensions::StreamsPrivateAPI::SendExecuteMimeTypeHandlerEvent,
++            base::BindOnce(&extensions::mime_handlers::SendExecuteMimeTypeHandlerEvent,
+                            extension_id, stream_id, embedded, m_frame_tree_node_id,
+-                           std::move(transferrable_loader), response_url, internal_id));
++                           m_navigation_id, std::move(transferrable_loader), response_url,
++                           internal_id, response_head->mime_type,
++                           scoped_refptr<extensions::MimeHandlerBodyCache>()));
+ }
+ 
+ void PluginResponseInterceptorURLLoaderThrottle::ResumeLoad()
+diff --git a/src/core/net/plugin_response_interceptor_url_loader_throttle.h b/src/core/net/plugin_response_interceptor_url_loader_throttle.h
+index e2724e1fe395df373267646aa1d98df3aa355586..5b9ddd430b93b384084c245ef726744bb9a3c16d 100644
+--- a/src/core/net/plugin_response_interceptor_url_loader_throttle.h
++++ b/src/core/net/plugin_response_interceptor_url_loader_throttle.h
+@@ -5,6 +5,8 @@
+ #ifndef PLUGIN_RESPONSE_INTERCEPTOR_URL_LOADER_THROTTLE_H_
+ #define PLUGIN_RESPONSE_INTERCEPTOR_URL_LOADER_THROTTLE_H_
+ 
++#include <cstdint>
++
+ #include "base/memory/weak_ptr.h"
+ #include "content/public/browser/frame_tree_node_id.h"
+ #include "services/network/public/mojom/fetch_api.mojom-shared.h"
+@@ -21,7 +23,7 @@ class PluginResponseInterceptorURLLoaderThrottle : public blink::URLLoaderThrott
+ public:
+     PluginResponseInterceptorURLLoaderThrottle(
+             network::mojom::RequestDestination request_destination,
+-            content::FrameTreeNodeId frame_tree_node_id);
++            content::FrameTreeNodeId frame_tree_node_id, int64_t navigation_id);
+     ~PluginResponseInterceptorURLLoaderThrottle() override = default;
+ 
+ private:
+@@ -34,6 +36,7 @@ private:
+ 
+     const network::mojom::RequestDestination m_request_destination;
+     const content::FrameTreeNodeId m_frame_tree_node_id;
++    const int64_t m_navigation_id;
+ 
+     base::WeakPtrFactory<PluginResponseInterceptorURLLoaderThrottle>
+         weak_factory_{this};
+diff --git a/src/core/net/proxying_url_loader_factory_qt.cpp b/src/core/net/proxying_url_loader_factory_qt.cpp
+index 90750b890730d448c126f3fde151390711378adc..5f83e50afcfa4711945e05afee8a1252390f6cb2 100644
+--- a/src/core/net/proxying_url_loader_factory_qt.cpp
++++ b/src/core/net/proxying_url_loader_factory_qt.cpp
+@@ -7,7 +7,7 @@
+ #include <utility>
+ 
+ #include "base/command_line.h"
+-#include "base/containers/contains.h"
++#include <algorithm>
+ #include "base/functional/bind.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -222,8 +222,8 @@ InterceptedRequest::InterceptedRequest(
+         const std::vector<std::string> &localSchemes = url::GetLocalSchemes();
+         const std::string fromScheme = request_.request_initiator->GetTupleOrPrecursorTupleIfOpaque().scheme();
+         const std::string toScheme(request_.url.scheme());
+-        const bool fromLocal = base::Contains(localSchemes, fromScheme);
+-        const bool toLocal = base::Contains(localSchemes, toScheme);
++        const bool fromLocal = std::ranges::contains(localSchemes, fromScheme);
++        const bool toLocal = std::ranges::contains(localSchemes, toScheme);
+         bool hasLocalAccess = false;
+         local_access_ = toLocal;
+         remote_access_ = !toLocal && (toScheme != "data");
+diff --git a/src/core/net/system_network_context_manager.cpp b/src/core/net/system_network_context_manager.cpp
+index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea78d09e4b5 100644
+--- a/src/core/net/system_network_context_manager.cpp
++++ b/src/core/net/system_network_context_manager.cpp
+@@ -17,6 +17,7 @@
+ #include "components/certificate_transparency/ct_known_logs.h"
+ #include "components/network_session_configurator/common/network_switches.h"
+ #include "content/public/browser/network_service_instance.h"
++#include "net/dns/public/insecure_dns_mode.h"
+ #include "content/public/common/content_switches.h"
+ #include "crypto/sha2.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+@@ -38,8 +39,6 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/net/chrome_mojo_proxy_resolver_win.h"
+-#include "components/os_crypt/sync/os_crypt.h"
+-#include "content/public/browser/network_service_util.h"
+ #endif
+ 
+ ASSERT_ENUMS_MATCH(net::SecureDnsMode::kSecure, QWebEngineGlobalSettings::SecureDnsMode::SecureOnly)
+@@ -229,11 +228,6 @@ void SystemNetworkContextManager::OnNetworkServiceCreated(network::mojom::Networ
+     network_service->SetUpHttpAuth(CreateHttpAuthStaticParams());
+     network_service->ConfigureHttpAuthPrefs(CreateHttpAuthDynamicParams());
+ 
+-#if BUILDFLAG(IS_WIN)
+-    if (content::IsOutOfProcessNetworkService())
+-        network_service->SetEncryptionKey(OSCrypt::GetRawEncryptionKey());
+-#endif
+-
+     // Configure the Certificate Transparency logs.
+     std::vector<std::pair<std::string, base::Time>> disqualified_logs =
+         certificate_transparency::GetDisqualifiedLogs();
+@@ -381,7 +375,12 @@ void configureStubHostResolver(QWebEngineGlobalSettings::SecureDnsMode dnsMode,
+             std::optional<net::DnsOverHttpsConfig> dohConfig = dnsOverHttpsTemplates.empty()
+                     ? net::DnsOverHttpsConfig()
+                     : net::DnsOverHttpsConfig::FromString(dnsOverHttpsTemplates);
+-            networkService->ConfigureStubHostResolver(insecureDnsClientEnabled,
++            if (!dohConfig)
++                return;
++            const auto insecureMode = insecureDnsClientEnabled
++                    ? net::InsecureDnsMode::kEnabledBuiltIn
++                    : net::InsecureDnsMode::kDisabled;
++            networkService->ConfigureStubHostResolver(insecureMode,
+                                                       base::FeatureList::IsEnabled(net::features::kHappyEyeballsV3),
+                                                       net::SecureDnsMode(dnsMode), *dohConfig,
+                                                       additionalInsecureDnsTypesEnabled,
+diff --git a/src/core/ozone/gl_egl_utility_qt.cpp b/src/core/ozone/gl_egl_utility_qt.cpp
+index 434b307c4c8f1ead2c792024b5be47b4a1ed9018..f13d0ed4f73e9624633b93bb8144eab8572a2f39 100644
+--- a/src/core/ozone/gl_egl_utility_qt.cpp
++++ b/src/core/ozone/gl_egl_utility_qt.cpp
+@@ -12,7 +12,6 @@
+ 
+ #include "gl_egl_utility_qt.h"
+ 
+-#include "base/containers/contains.h"
+ #include "ui/base/ozone_buildflags.h"
+ 
+ #include <algorithm>
+@@ -72,7 +71,7 @@ void GLEGLUtilityQt::GetAdditionalEGLAttributes(EGLenum platform_type,
+     }
+ #endif
+ 
+-    if (base::Contains(*display_attributes, EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE)) {
++    if (std::ranges::contains(*display_attributes, EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE)) {
+         display_attributes->push_back(EGL_PLATFORM_ANGLE_NATIVE_PLATFORM_TYPE_ANGLE);
+         display_attributes->push_back(EGL_PLATFORM_VULKAN_DISPLAY_MODE_HEADLESS_ANGLE);
+         return;
+diff --git a/src/core/pref_service_adapter.cpp b/src/core/pref_service_adapter.cpp
+index 799741a6a572f60e23516590c72e7e9281ef90ab..13c071a7c95ed9573ebff2e52a36eee801a7e8ff 100644
+--- a/src/core/pref_service_adapter.cpp
++++ b/src/core/pref_service_adapter.cpp
+@@ -51,7 +51,7 @@
+ #endif
+ 
+ #if defined(Q_OS_WIN)
+-#include "components/os_crypt/sync/os_crypt.h"
++#include "components/os_crypt/async/browser/os_crypt_win.h"
+ #endif
+ 
+ namespace {
+@@ -110,7 +110,7 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
+     AccountTrackerService::RegisterPrefs(registry.get());
+ 
+ #if defined(Q_OS_WIN)
+-    OSCrypt::RegisterLocalPrefs(registry.get());
++    os_crypt_async::RegisterLocalPrefs(registry.get());
+ #endif
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+diff --git a/src/core/printing/print_view_manager_base_qt.cpp b/src/core/printing/print_view_manager_base_qt.cpp
+index 880d87776d92f4fdf492f91ff9ff628401a41f53..a034c865e7b2da34bffbfb9963f70c1cff29c731 100644
+--- a/src/core/printing/print_view_manager_base_qt.cpp
++++ b/src/core/printing/print_view_manager_base_qt.cpp
+@@ -230,7 +230,7 @@ void PrintViewManagerBaseQt::DidPrintDocument(printing::mojom::DidPrintDocumentP
+ void PrintViewManagerBaseQt::GetDefaultPrintSettings(GetDefaultPrintSettingsCallback callback)
+ {
+     content::RenderFrameHost *render_frame_host =
+-            print_manager_host_receivers_.GetCurrentTargetFrame();
++            &print_manager_host_receivers_.CurrentTargetFrame();
+     content::RenderProcessHost *render_process_host =
+             render_frame_host->GetProcess();
+ 
+@@ -276,7 +276,7 @@ void PrintViewManagerBaseQt::ScriptedPrint(printing::mojom::ScriptedPrintParamsP
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+     content::RenderFrameHost *render_frame_host =
+-            print_manager_host_receivers_.GetCurrentTargetFrame();
++            &print_manager_host_receivers_.CurrentTargetFrame();
+     content::RenderProcessHost *render_process_host =
+             render_frame_host->GetProcess();
+ 
+@@ -577,7 +577,7 @@ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
+     }
+ 
+     content::RenderFrameHost *render_frame_host =
+-            print_manager_host_receivers_.GetCurrentTargetFrame();
++            &print_manager_host_receivers_.CurrentTargetFrame();
+     std::unique_ptr<printing::PrinterQuery> printer_query =
+             m_printerQueriesQueue->CreatePrinterQuery(content::GlobalRenderFrameHostId());
+ 
+diff --git a/src/core/printing/print_view_manager_qt.cpp b/src/core/printing/print_view_manager_qt.cpp
+index 1167dd533b75920cce964d03d86bc4edb02f2561..cf78d95268c10fec8895cd2ec0e4c88cf6116ac6 100644
+--- a/src/core/printing/print_view_manager_qt.cpp
++++ b/src/core/printing/print_view_manager_qt.cpp
+@@ -346,7 +346,7 @@ void PrintViewManagerQt::SetupScriptedPrintPreview(SetupScriptedPrintPreviewCall
+     content::WebContentsView *view = static_cast<content::WebContentsImpl*>(web_contents())->GetView();
+     WebContentsAdapterClient *client = WebContentsViewQt::from(view)->client();
+     content::RenderFrameHost *rfh =
+-        print_manager_host_receivers_.GetCurrentTargetFrame();
++        &print_manager_host_receivers_.CurrentTargetFrame();
+     if (!client)
+         return;
+ 
+@@ -376,7 +376,7 @@ void PrintViewManagerQt::RequestPrintPreview(printing::mojom::RequestPrintPrevie
+         if (WebContentsAdapterClient *client = WebContentsViewQt::from(view)->client())
+             client->printRequested();
+ 
+-        content::GlobalRenderFrameHostId rfhId = GetCurrentTargetFrame()->GetGlobalId();
++        content::GlobalRenderFrameHostId rfhId = CurrentTargetFrame().GetGlobalId();
+         auto *renderFrameHost = content::RenderFrameHost::FromID(rfhId);
+         if (renderFrameHost && renderFrameHost->IsRenderFrameLive())
+             GetPrintRenderFrame(renderFrameHost)->OnPrintPreviewDialogClosed();
+diff --git a/src/core/profile_adapter.cpp b/src/core/profile_adapter.cpp
+index c03f96764643e5d65eec1f8b52a4a1653a56d09e..f69facb71f8c759a1c1cf50eb9599a3eb5125253 100644
+--- a/src/core/profile_adapter.cpp
++++ b/src/core/profile_adapter.cpp
+@@ -537,7 +537,7 @@ static SchemeType schemeType(const QByteArray &canonicalScheme)
+         QByteArrayLiteral("gopher"),
+     };
+ 
+-    bool standardSyntax = url::IsStandard(canonicalScheme.data(), url::Component(0, canonicalScheme.size()));
++    bool standardSyntax = url::IsStandard(std::string_view(canonicalScheme));
+     bool customScheme = QWebEngineUrlScheme::schemeByName(canonicalScheme) != QWebEngineUrlScheme();
+     bool blacklisted = blacklist.contains(canonicalScheme);
+     bool whitelisted = whitelist.contains(canonicalScheme);
+diff --git a/src/core/render_widget_host_view_qt.cpp b/src/core/render_widget_host_view_qt.cpp
+index 5c14e1edc372045a26daf94c94b1251e263f22ed..9c8330c4b24315d3370ab69b060c930030a8eda6 100644
+--- a/src/core/render_widget_host_view_qt.cpp
++++ b/src/core/render_widget_host_view_qt.cpp
+@@ -50,7 +50,6 @@
+ 
+ #if defined(USE_AURA)
+ #include "ui/wm/core/cursor_util.h"
+-#include "ui/base/cursor/cursor_size.h"
+ #endif
+ 
+ #if defined(Q_OS_MACOS)
+diff --git a/src/core/renderer/content_renderer_client_qt.cpp b/src/core/renderer/content_renderer_client_qt.cpp
+index b0152231b313f44b877a1e110b78a5a1d7c9edcf..7e31abffb11cf1a6b04946aa355e13db0f065b87 100644
+--- a/src/core/renderer/content_renderer_client_qt.cpp
++++ b/src/core/renderer/content_renderer_client_qt.cpp
+@@ -486,27 +486,26 @@ void ContentRendererClientQt::DidInitializeServiceWorkerContextOnWorkerThread(
+ }
+ 
+ void ContentRendererClientQt::DidStartServiceWorkerContextOnWorkerThread(
+-        int64_t service_worker_version_id, const GURL &service_worker_scope, const GURL &script_url)
++        int64_t service_worker_version_id, const GURL &service_worker_scope, const GURL &script_url,
++        const blink::ServiceWorkerToken &service_worker_token)
+ {
+     extensions::ExtensionsRendererClient::Get()
+             ->dispatcher()
+-            ->DidStartServiceWorkerContextOnWorkerThread(service_worker_version_id,
+-                                                         service_worker_scope, script_url);
++            ->DidStartServiceWorkerContextOnWorkerThread(
++                    service_worker_version_id, service_worker_scope, script_url,
++                    service_worker_token);
+ }
+ 
+ void ContentRendererClientQt::WillDestroyServiceWorkerContextOnWorkerThread(
+         v8::Local<v8::Context> context, int64_t service_worker_version_id,
+-        const GURL &service_worker_scope, const GURL &script_url)
++        const GURL &service_worker_scope, const GURL &script_url,
++        const blink::ServiceWorkerToken &service_worker_token)
+ {
+     extensions::ExtensionsRendererClient::Get()
+             ->dispatcher()
+-            ->WillDestroyServiceWorkerContextOnWorkerThread(context, service_worker_version_id,
+-                                                            service_worker_scope, script_url);
+-}
+-
+-bool ContentRendererClientQt::AllowScriptExtensionForServiceWorker(const url::Origin &script_origin)
+-{
+-    return script_origin.scheme() == extensions::kExtensionScheme;
++            ->WillDestroyServiceWorkerContextOnWorkerThread(
++                    context, service_worker_version_id, service_worker_scope, script_url,
++                    service_worker_token);
+ }
+ 
+ #endif // QT_CONFIG(webengine_extensions)
+diff --git a/src/core/renderer/content_renderer_client_qt.h b/src/core/renderer/content_renderer_client_qt.h
+index d86fba092d79a91d2d7b68ff03da81239f0f1063..05bfbd2b16ea713d5d81517ac387ed7a97f81dc9 100644
+--- a/src/core/renderer/content_renderer_client_qt.h
++++ b/src/core/renderer/content_renderer_client_qt.h
+@@ -104,7 +104,8 @@ public:
+     void WillDestroyServiceWorkerContextOnWorkerThread(v8::Local<v8::Context> context,
+                                                        int64_t service_worker_version_id,
+                                                        const GURL &service_worker_scope,
+-                                                       const GURL &script_url) override;
++                                                       const GURL &script_url,
++                                                       const blink::ServiceWorkerToken &service_worker_token) override;
+ 
+     void DidInitializeServiceWorkerContextOnWorkerThread(
+             blink::WebServiceWorkerContextProxy *context_proxy, const GURL &service_worker_scope,
+@@ -112,8 +113,8 @@ public:
+ 
+     void DidStartServiceWorkerContextOnWorkerThread(int64_t service_worker_version_id,
+                                                     const GURL &service_worker_scope,
+-                                                    const GURL &script_url) override;
+-    bool AllowScriptExtensionForServiceWorker(const url::Origin &script_origin) override;
++                                                    const GURL &script_url,
++                                                    const blink::ServiceWorkerToken &service_worker_token) override;
+ #endif
+ 
+ private:
+diff --git a/src/core/renderer/extensions/extensions_renderer_client_qt.cpp b/src/core/renderer/extensions/extensions_renderer_client_qt.cpp
+index b24d13b02cf80457f98bac2265a33a09d9b9a09c..a04fcb52c9d5efc557fad6ab9895a6c5b2c6024a 100644
+--- a/src/core/renderer/extensions/extensions_renderer_client_qt.cpp
++++ b/src/core/renderer/extensions/extensions_renderer_client_qt.cpp
+@@ -26,7 +26,6 @@
+ #include "extensions/renderer/dispatcher.h"
+ #include "extensions/renderer/extension_frame_helper.h"
+ #include "extensions/renderer/extension_web_view_helper.h"
+-#include "extensions/renderer/extensions_render_frame_observer.h"
+ #include "extensions/renderer/renderer_extension_registry.h"
+ #include "extensions/renderer/script_context.h"
+ #include "extensions/renderer/extensions_renderer_api_provider.h"
+diff --git a/src/core/renderer/user_resource_controller.cpp b/src/core/renderer/user_resource_controller.cpp
+index a1c9b0fe99a47dce5dd730954865f9d13b97baaf..2087b6843f54a48b052541423407f30f07b630da 100644
+--- a/src/core/renderer/user_resource_controller.cpp
++++ b/src/core/renderer/user_resource_controller.cpp
+@@ -167,7 +167,7 @@ void UserResourceController::runScripts(QtWebEngineCore::UserScriptData::Injecti
+             continue;
+         if (!scriptMatchesURL(script, frame->GetDocument().Url()))
+             continue;
+-        blink::WebScriptSource source(blink::WebString::FromUTF8(script.source), script.url);
++        blink::WebScriptSource source(blink::WebString::FromUtf8(script.source), script.url);
+         if (script.worldId)
+             frame->ExecuteScriptInIsolatedWorld(script.worldId, source, blink::BackForwardCacheAware::kAllow); // FIXME, check
+         else
+diff --git a/src/core/renderer/web_channel_ipc_transport.cpp b/src/core/renderer/web_channel_ipc_transport.cpp
+index 35f02122fa1204c155a5aec6ac1e308023115f78..abb7e871aa0a76f263f4efa94b0419bfdf226edc 100644
+--- a/src/core/renderer/web_channel_ipc_transport.cpp
++++ b/src/core/renderer/web_channel_ipc_transport.cpp
+@@ -10,7 +10,9 @@
+ 
+ #include "content/public/renderer/render_frame.h"
+ #include "gin/arguments.h"
+-#include "gin/handle.h"
++#include "v8/include/cppgc/allocation.h"
++#include "v8/include/cppgc/prefinalizer.h"
++#include "v8/include/v8-cppgc.h"
+ #include "gin/object_template_builder.h"
+ #include "gin/wrappable.h"
+ #include "third_party/blink/public/web/blink.h"
+@@ -24,25 +26,29 @@
+ 
+ namespace QtWebEngineCore {
+ 
+-class WebChannelTransport : public gin::DeprecatedWrappable<WebChannelTransport>
++class WebChannelTransport final : public gin::Wrappable<WebChannelTransport>
+ {
++    CPPGC_USING_PRE_FINALIZER(WebChannelTransport, Dispose);
++
+ public:
+-    static gin::DeprecatedWrapperInfo kWrapperInfo;
++    static constexpr gin::WrapperInfo kWrapperInfo = {
++        { gin::kEmbedderNativeGin }, gin::kQtWebChannelTransport
++    };
++    WebChannelTransport() = default;
+     static void Install(blink::WebLocalFrame *frame, uint worldId);
+     static void Uninstall(blink::WebLocalFrame *frame, uint worldId);
+ 
+ private:
+-    WebChannelTransport() {}
++    void Dispose() { m_remote.reset(); }
+     void NativeQtSendMessage(gin::Arguments *args);
+ 
+-    // gin::DeprecatedWrappableBase
++    // gin::WrappableBase
++    const gin::WrapperInfo *wrapper_info() const override { return &kWrapperInfo; }
+     gin::ObjectTemplateBuilder GetObjectTemplateBuilder(v8::Isolate *isolate) override;
+     mojo::AssociatedRemote<qtwebchannel::mojom::WebChannelTransportHost> m_remote;
+     content::RenderFrame *m_renderFrame = nullptr;
+ };
+ 
+-gin::DeprecatedWrapperInfo WebChannelTransport::kWrapperInfo = { gin::kEmbedderNativeGin };
+-
+ void WebChannelTransport::Install(blink::WebLocalFrame *frame, uint worldId)
+ {
+     v8::Isolate *isolate = frame->GetAgentGroupScheduler()->Isolate();
+@@ -51,13 +57,15 @@ void WebChannelTransport::Install(blink::WebLocalFrame *frame, uint worldId)
+     if (worldId == 0)
+         context = frame->MainWorldScriptContext();
+     else
+-        context = frame->IsolatedWorldScriptContext(worldId);
++        context = frame->GetScriptContextFromWorldId(isolate, worldId);
+     if (context.IsEmpty())
+         return;
+     v8::Context::Scope contextScope(context);
+ 
+-    gin::Handle<WebChannelTransport> transport = gin::CreateHandle(isolate, new WebChannelTransport);
+-    if (transport.IsEmpty())
++    auto *transport = cppgc::MakeGarbageCollected<WebChannelTransport>(
++            isolate->GetCppHeap()->GetAllocationHandle());
++    v8::Local<v8::Object> wrapper;
++    if (!transport->GetWrapper(isolate).ToLocal(&wrapper))
+         return;
+ 
+     v8::Local<v8::Object> global = context->Global();
+@@ -68,7 +76,7 @@ void WebChannelTransport::Install(blink::WebLocalFrame *frame, uint worldId)
+                                qtObject).Check();
+     qtObject->CreateDataProperty(context,
+                                  gin::StringToSymbol(isolate, "webChannelTransport"),
+-                                 transport.ToV8()).Check();
++                                 wrapper).Check();
+ }
+ 
+ void WebChannelTransport::Uninstall(blink::WebLocalFrame *frame, uint worldId)
+@@ -79,7 +87,7 @@ void WebChannelTransport::Uninstall(blink::WebLocalFrame *frame, uint worldId)
+     if (worldId == 0)
+         context = frame->MainWorldScriptContext();
+     else
+-        context = frame->IsolatedWorldScriptContext(worldId);
++        context = frame->GetScriptContextFromWorldId(isolate, worldId);
+     if (context.IsEmpty())
+         return;
+     v8::Context::Scope contextScope(context);
+@@ -129,7 +137,7 @@ void WebChannelTransport::NativeQtSendMessage(gin::Arguments *args)
+ 
+ gin::ObjectTemplateBuilder WebChannelTransport::GetObjectTemplateBuilder(v8::Isolate *isolate)
+ {
+-    return gin::DeprecatedWrappable<WebChannelTransport>::GetObjectTemplateBuilder(isolate).SetMethod(
++    return gin::Wrappable<WebChannelTransport>::GetObjectTemplateBuilder(isolate).SetMethod(
+             "send", &WebChannelTransport::NativeQtSendMessage);
+ }
+ 
+@@ -176,9 +184,7 @@ void WebChannelIPCTransport::ResetWorldId()
+ void WebChannelIPCTransport::DispatchWebChannelMessage(const std::vector<uint8_t> &json,
+                                                        uint32_t worldId)
+ {
+-    DCHECK(m_worldId == worldId);
+-
+-    if (!m_canUseContext)
++    if (!m_canUseContext || !m_worldInitialized || m_worldId != worldId)
+         return;
+ 
+     blink::WebLocalFrame *frame = render_frame()->GetWebFrame();
+@@ -188,7 +194,9 @@ void WebChannelIPCTransport::DispatchWebChannelMessage(const std::vector<uint8_t
+     if (worldId == 0)
+         context = frame->MainWorldScriptContext();
+     else
+-        context = frame->IsolatedWorldScriptContext(worldId);
++        context = frame->GetScriptContextFromWorldId(isolate, worldId);
++    if (context.IsEmpty())
++        return;
+     v8::Context::Scope contextScope(context);
+ 
+     v8::Local<v8::Object> global(context->Global());
+diff --git a/src/core/renderer/web_engine_page_render_frame.cpp b/src/core/renderer/web_engine_page_render_frame.cpp
+index a5b8ec9d29cfb782c33ab686d535fe1ac41e9e23..02a72174fd54c168b009f304e405ba1f449aeb8c 100644
+--- a/src/core/renderer/web_engine_page_render_frame.cpp
++++ b/src/core/renderer/web_engine_page_render_frame.cpp
+@@ -14,6 +14,9 @@
+ 
+ // Pretend we are part of blink to access non public blink headers:
+ #define INSIDE_BLINK 1
++#include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/editing/serializers/serialization.h"
++#include "third_party/blink/renderer/core/exported/web_view_impl.h"
+ #include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
+ #include "third_party/blink/renderer/platform/heap/thread_state.h"
+ #undef INSIDE_BLINK
+@@ -60,12 +63,12 @@ void WebEnginePageRenderFrame::FetchDocumentMarkup(uint64_t requestId,
+                                                    FetchDocumentMarkupCallback callback)
+ {
+     blink::WebLocalFrame *frame = render_frame()->GetWebFrame();
+-    blink::WebString markup;
+-    if (m_ready)
+-        markup = blink::WebFrameContentDumper::DumpAsMarkup(frame);
+-    else
+-        markup = blink::WebString::FromUTF8("<html><head></head><body></body></html>");
+-    std::move(callback).Run(requestId, markup.Utf8());
++    if (!m_ready) {
++        std::move(callback).Run(requestId, "<html><head></head><body></body></html>");
++        return;
++    }
++    auto *document = To<blink::WebLocalFrameImpl>(frame)->GetFrame()->GetDocument();
++    std::move(callback).Run(requestId, blink::CreateMarkup(document).Utf8());
+ }
+ 
+ void WebEnginePageRenderFrame::FetchDocumentInnerText(uint64_t requestId,
+@@ -84,7 +87,8 @@ void WebEnginePageRenderFrame::FetchDocumentInnerText(uint64_t requestId,
+ 
+ void WebEnginePageRenderFrame::SetBackgroundColor(uint32_t color)
+ {
+-    render_frame()->GetWebFrame()->View()->SetBaseBackgroundColorOverrideForInspector(color);
++    if (auto *view = render_frame()->GetWebFrame()->View())
++        To<blink::WebViewImpl>(view)->SetBaseBackgroundColorOverrideForInspector(color);
+ }
+ 
+ void WebEnginePageRenderFrame::OnDestruct()
+diff --git a/src/core/renderer_host/web_channel_ipc_transport_host.cpp b/src/core/renderer_host/web_channel_ipc_transport_host.cpp
+index b44beddf3f3bc64d7f8ff1048f946825553fc40f..caddcf4cf064ff01b4239edb4f5cade987126e85 100644
+--- a/src/core/renderer_host/web_channel_ipc_transport_host.cpp
++++ b/src/core/renderer_host/web_channel_ipc_transport_host.cpp
+@@ -88,7 +88,7 @@ void WebChannelIPCTransportHost::DispatchWebChannelMessage(const std::vector<uin
+ {
+     content::RenderFrameHost *frame = web_contents()->GetPrimaryMainFrame();
+ 
+-    if (m_receiver.GetCurrentTargetFrame() != frame) {
++    if (&m_receiver.CurrentTargetFrame() != frame) {
+         return;
+     }
+ 
+diff --git a/src/core/type_conversion.cpp b/src/core/type_conversion.cpp
+index f99a6b49fbf2954e8982b193b34f8416fd6f307e..73af88bc892c279cd6e954f429d4224a9867c79e 100644
+--- a/src/core/type_conversion.cpp
++++ b/src/core/type_conversion.cpp
+@@ -4,7 +4,7 @@
+ 
+ #include "type_conversion.h"
+ 
+-#include "base/containers/contains.h"
++#include <algorithm>
+ #include <components/favicon_base/favicon_util.h>
+ #include <net/cert/x509_certificate.h>
+ #include <net/cert/x509_util.h>
+@@ -228,7 +228,7 @@ QIcon toQIcon(const gfx::Image &image)
+     const std::vector<float> favicon_scales = favicon_base::GetFaviconScales();
+     for (const gfx::ImageSkiaRep& rep : image_skia.image_reps()) {
+         // Only save images with a supported scale.
+-        if (base::Contains(favicon_scales, rep.scale()))
++        if (std::ranges::contains(favicon_scales, rep.scale()))
+             bitmaps.push_back(rep.GetBitmap());
+     }
+     return toQIcon(bitmaps);
+diff --git a/src/core/web_engine_context.cpp b/src/core/web_engine_context.cpp
+index 7c4dcaf4da9f6e3cfcefaa5402d7f0fcaa15e380..77b4415311b5176333a2804091a7b4b5ef03c2fc 100644
+--- a/src/core/web_engine_context.cpp
++++ b/src/core/web_engine_context.cpp
+@@ -25,7 +25,7 @@
+ #include "content/common/process_priority_tracker.h"
+ #include "content/browser/compositor/surface_utils.h"
+ #include "content/browser/compositor/viz_process_transport_factory.h"
+-#include "content/browser/memory_coordinator/browser_memory_coordinator.h"
++#include "content/browser/memory_coordinator/browser_memory_coordinator_impl.h"
+ #include "components/viz/host/host_frame_sink_manager.h"
+ #if QT_CONFIG(webengine_printing_and_pdf)
+ #include "chrome/browser/printing/print_job_manager.h"
+@@ -909,7 +909,8 @@ WebEngineContext::WebEngineContext()
+ 
+     // This block mirrors ContentMainRunnerImpl::RunBrowser():
+ 
+-    m_browserMemoryCoordinator = std::make_unique<content::BrowserMemoryCoordinator>();
++    m_memoryPressureSource.emplace();
++    m_browserMemoryCoordinator = std::make_unique<content::BrowserMemoryCoordinatorImpl>();
+     m_mainDelegate->PreBrowserMain();
+     base::MessagePump::OverrideMessagePumpForUIFactory(messagePumpFactory);
+     content::BrowserTaskExecutor::Create();
+diff --git a/src/core/web_engine_context.h b/src/core/web_engine_context.h
+index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..7e1a1e891f7e2582caeb815fab8aab52d3deecfa 100644
+--- a/src/core/web_engine_context.h
++++ b/src/core/web_engine_context.h
+@@ -10,7 +10,9 @@
+ #include "build_config_qt.h"
+ #include "base/memory/ref_counted.h"
+ #include "base/values.h"
+-#include "base/memory_coordinator/memory_consumer_registry.h"
++#include "base/memory_coordinator/memory_pressure_source.h"
++
++#include <optional>
+ 
+ #include <QtGui/qtgui-config.h>
+ #include <QList>
+@@ -23,7 +25,7 @@ class FieldTrialList;
+ 
+ namespace content {
+ class BrowserMainRunner;
+-class BrowserMemoryCoordinator;
++class BrowserMemoryCoordinatorImpl;
+ class ContentMainRunner;
+ class MojoIpcSupport;
+ }
+@@ -102,7 +104,8 @@ private:
+ #if QT_CONFIG(webengine_printing_and_pdf)
+     std::unique_ptr<printing::PrintJobManager> m_printJobManager;
+ #endif
+-    std::unique_ptr<content::BrowserMemoryCoordinator> m_browserMemoryCoordinator;
++    std::optional<base::MemoryPressureSource> m_memoryPressureSource;
++    std::unique_ptr<content::BrowserMemoryCoordinatorImpl> m_browserMemoryCoordinator;
+ 
+     static scoped_refptr<QtWebEngineCore::WebEngineContext> m_handle;
+     static bool m_destroyed;

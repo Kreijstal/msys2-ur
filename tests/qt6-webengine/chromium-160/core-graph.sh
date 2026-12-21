@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Apply only to a disposable, freshly prepared Chromium 160 tree.
+# The resulting GN graph exercises the Qt frontend and the Chromium libraries.
+set -eo pipefail
+here=$(dirname "$(realpath "$0")")
+qt=$(realpath "${1:?Pass a disposable Qt WebEngine checkout}")
+additions=$(realpath "${2:?Pass Qt Chromium source additions}")
+cd "${3:?Pass the patched Chromium source tree}"
+test "$(paste -sd. chrome/VERSION | sed -E 's/[A-Z]+=//g')" = 160.0.8195.45
+test ! -e qtcore && test ! -e qtwebengine && test ! -e url/url_util_qt.h || {
+    echo 'Start after chromium_patch and before the product patches.' >&2
+    exit 1
+}
+test -f v8/system_v8/verify_sdk.py
+test -f v8/include/v8.h
+# The sparse checkout contains only Qt's additions from its Chromium 152 branch.
+(
+    cd "$additions"
+    printf '%s  %s\n' 4f3d1ccd83b85fd97f81529ee8ffeded26ed179ee23bbec82e54df5a78c4af9c \
+        _webengine_api_features.json | sha256sum -c -
+    cd qtwebengine
+    hash=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --binary | sha256sum)
+    test "${hash%% *}" = d6d2f9b1370dc13ac52c8dbea5a1d690563cfa7c80ee507f81dcc447c99f6ea6
+)
+source "$here/url-patches.sh"
+qt_url_patches "$additions"
+cp -r "$additions/qtwebengine" .
+cp "$additions/_webengine_api_features.json" extensions/common/api/
+patch --binary --batch -s -F0 -Np1 -i "$here/0003-chromium-qtcore.patch"
+patch --binary --batch -s -F0 -Np1 -d "$qt" -i "$here/0001-adapt-core-apis.patch"
+echo 'exec_script_allowlist += [ "//qtcore/BUILD.gn" ]' >> .gn
+mkdir qtcore
+if [[ ${MSYSTEM:-} == UCRT64 ]]; then
+    qt=$(cygpath -m "$qt")
+fi
+cmake -DWEBENGINE_ROOT_SOURCE_DIR="$qt" \
+    -DMOC="$(pkg-config --variable=libexecdir Qt6Core)/moc" \
+    -DOUT="$PWD/qtcore/BUILD.gn" -P "$here/core-graph.cmake"
