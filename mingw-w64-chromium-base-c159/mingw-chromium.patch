@@ -43192,3 +43192,172 @@ index c85f747fa51c71bd0179c773f54fcd356c9deaaf..4812d3dad7a9cb4bbbcbd2471d88861c
      }
      forward_variables_from(invoker, "*", variables_to_not_forward)
    }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Mon, 21 Dec 2026 16:40:49 +0100
+Subject: [PATCH 1/2] unbundle: build the Vulkan allocator implementation for
+ header-only MSYS2 packages
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Use Chromium’s vma.cpp once with the same Vulkan callbacks as the bundled target. The MSYS2 recipes forward the two include paths to <vma/vk_mem_alloc.h>. Keep the system library for other platforms.
+---
+ build/linux/unbundle/vulkan_memory_allocator.gn | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/build/linux/unbundle/vulkan_memory_allocator.gn b/build/linux/unbundle/vulkan_memory_allocator.gn
+index 19774725f124510f0da6b02865906dc79c817634..6e812cb678cc76eacbcaef1edd93f187f8f228b0 100644
+--- a/build/linux/unbundle/vulkan_memory_allocator.gn
++++ b/build/linux/unbundle/vulkan_memory_allocator.gn
+@@ -1,7 +1,22 @@
+ config("vulkan_memory_allocator_config") {
+-  libs = [ "VulkanMemoryAllocator" ]
++  if (is_mingw) {
++    # MSYS2 packages the header. The MinGW recipes forward both ANGLE's
++    # <vk_mem_alloc.h> and vma.cpp's "include/vk_mem_alloc.h" to it.
++    include_dirs = [ "include" ]
++    defines = [
++      "VMA_DYNAMIC_VULKAN_FUNCTIONS=0",
++      "VMA_STATIC_VULKAN_FUNCTIONS=0",
++      "VMA_USE_STL_CONTAINERS=1",
++    ]
++  } else {
++    libs = [ "VulkanMemoryAllocator" ]
++  }
+ }
+
+ source_set("vulkan_memory_allocator") {
++  if (is_mingw) {
++    sources = [ "vma.cpp" ]
++    deps = [ "//third_party/vulkan-headers/src:vulkan_headers" ]
++  }
+   public_configs = [ ":vulkan_memory_allocator_config" ]
+ }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Mon, 21 Dec 2026 16:40:50 +0100
+Subject: [PATCH 2/2] media: let system libaom own its workers
+
+Use the worker hook only with the bundled codec that provides its private API. Keep the flag in a generated header for the two affected files so consumers of public libaom headers keep the same compile commands.
+---
+ build/linux/unbundle/libaom.gn      |  5 ++++-
+ media/base/BUILD.gn                 |  5 ++++-
+ media/base/libaom_thread_wrapper.cc | 10 +++++++++-
+ media/base/media.cc                 |  8 +++++++-
+ third_party/libaom/BUILD.gn         |  8 ++++++++
+ 5 files changed, 32 insertions(+), 4 deletions(-)
+
+diff --git a/build/linux/unbundle/libaom.gn b/build/linux/unbundle/libaom.gn
+index dab8dfaba7532e18ad27add6d51eae6d9d5ea53e..4b2847982404466fdbccc51d9e4f16ad3de818bf 100644
+--- a/build/linux/unbundle/libaom.gn
++++ b/build/linux/unbundle/libaom.gn
+@@ -5,7 +5,10 @@ import("//third_party/libaom/options.gni")
+
+ buildflag_header("libaom_buildflags") {
+   header = "libaom_buildflags.h"
+-  flags = [ "ENABLE_LIBAOM=$enable_libaom" ]
++  flags = [
++    "ENABLE_LIBAOM=$enable_libaom",
++    "LIBAOM_HAS_WORKER_INTERFACE=false",
++  ]
+ }
+
+ pkg_config("system_aom") {
+diff --git a/media/base/BUILD.gn b/media/base/BUILD.gn
+index aff4a81bfe68794437f701cc237525941792281e..adaf98961d66815d028c2167546fec5407723ab5 100644
+--- a/media/base/BUILD.gn
++++ b/media/base/BUILD.gn
+@@ -466,7 +466,10 @@ source_set("base") {
+       "libaom_thread_wrapper.cc",
+       "libaom_thread_wrapper.h",
+     ]
+-    deps += [ "//third_party/libaom" ]
++    deps += [
++      "//third_party/libaom",
++      "//third_party/libaom:libaom_buildflags",
++    ]
+   }
+
+   if (is_mac) {
+diff --git a/media/base/libaom_thread_wrapper.cc b/media/base/libaom_thread_wrapper.cc
+index b86e27320ac7fcb2e7c6f210f80e4379694de1fc..0d09e21d0758c76c87518cfb4cbd49f09acb59ac 100644
+--- a/media/base/libaom_thread_wrapper.cc
++++ b/media/base/libaom_thread_wrapper.cc
+@@ -2,9 +2,15 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+
++#include "media/base/libaom_thread_wrapper.h"
++
++#include "third_party/libaom/libaom_buildflags.h"
++
++// aom_set_worker_interface and aom_util/aom_thread.h are private to libaom.
++// A system library manages its own workers.
++#if BUILDFLAG(LIBAOM_HAS_WORKER_INTERFACE)
+ #include "base/logging.h"
+ #include "media/base/codec_worker_impl.h"
+-#include "media/base/libvpx_thread_wrapper.h"
+ #include "third_party/libaom/source/libaom/aom_util/aom_thread.h"
+
+ namespace media {
+@@ -19,3 +25,5 @@ void InitLibAomThreadWrapper() {
+ }
+
+ }  // namespace media
++
++#endif  // BUILDFLAG(LIBAOM_HAS_WORKER_INTERFACE)
+diff --git a/media/base/media.cc b/media/base/media.cc
+index 30c443e341b6d4d1a600aa611f9570e10ce1259b..3a3bb7133b71a9d26c7b349e30db7bb99096e3cb 100644
+--- a/media/base/media.cc
++++ b/media/base/media.cc
+@@ -12,13 +12,17 @@
+ #include "base/metrics/field_trial.h"
+ #include "base/no_destructor.h"
+ #include "base/trace_event/trace_event.h"
+-#include "media/base/libaom_thread_wrapper.h"
+ #include "media/base/libvpx_thread_wrapper.h"
+ #include "media/base/media_switches.h"
+ #include "media/media_buildflags.h"
+ #include "partition_alloc/buildflags.h"
+ #include "third_party/libyuv/include/libyuv.h"
+
++#if BUILDFLAG(ENABLE_LIBAOM)
++#include "media/base/libaom_thread_wrapper.h"
++#include "third_party/libaom/libaom_buildflags.h"
++#endif
++
+ #if BUILDFLAG(ENABLE_FFMPEG)
+ #include "third_party/ffmpeg/ffmpeg_features.h"  // nogncheck
+ extern "C" {
+@@ -56,7 +60,9 @@ class MediaInitializer {
+     InitLibVpxThreadWrapper();
+ #endif  // BUILDFLAG(ENABLE_LIBVPX)
+ #if BUILDFLAG(ENABLE_LIBAOM)
++#if BUILDFLAG(LIBAOM_HAS_WORKER_INTERFACE)
+     InitLibAomThreadWrapper();
++#endif
+ #endif  // BUILDFLAG(ENABLE_LIBAOM)
+   }
+
+diff --git a/third_party/libaom/BUILD.gn b/third_party/libaom/BUILD.gn
+index 9e793726aeca9b957e9ef86fe2584eff29d1616f..a669191b0d5e90283710e43bd1e0dfe8fcdf46f3 100644
+--- a/third_party/libaom/BUILD.gn
++++ b/third_party/libaom/BUILD.gn
+@@ -11,6 +11,14 @@ import("//third_party/libaom/libaom_test_srcs.gni")
+ import("//third_party/libaom/options.gni")
+ import("//third_party/nasm/nasm_assemble.gni")
+
++buildflag_header("libaom_buildflags") {
++  header = "libaom_buildflags.h"
++  flags = [
++    "ENABLE_LIBAOM=$enable_libaom",
++    "LIBAOM_HAS_WORKER_INTERFACE=true",
++  ]
++}
++
+ # Sets the architecture name for building libaom.
+ if (current_cpu == "x86") {
+   cpu_arch_full = "ia32"

@@ -7,7 +7,7 @@ Set `QTWEBENGINE_JUMBO=0` to disable Qt jumbo merging, or set a positive merge c
 The Chromium 159 fork activates existing jumbo templates for content/browser, extensions/browser, net, services/network, Blink core and Blink platform. MinGW defaults to merging 50 files with GCC and 20 with Clang. Other platforms retain the previous disabled default; `use_jumbo_build=false` disables merging explicitly. The UCRT64 browser and base recipes select GCC's limit 50. Build/install the updated base package first: the browser takes its integration patches from that package.
 
 To check the shared base against a prepared UCRT64 browser tree, install
-`chromium-base-c159` 159.0.8154.34-8 or later and run GN for both builds.
+`chromium-base-c159` 159.0.8154.34-9 or later and run GN for both builds.
 Use the same Chromium source directory name and merge limit in each build.
 With the SDK built, generate just the browser's base jumbo files and compare
 the two output directories.

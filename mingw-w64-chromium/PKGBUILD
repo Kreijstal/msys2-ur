@@ -47,12 +47,12 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
          "${MINGW_PACKAGE_PREFIX}-spirv-tools"
-         "${MINGW_PACKAGE_PREFIX}-swiftshader"
+         "${MINGW_PACKAGE_PREFIX}-swiftshader>=2026.10.14-2"
          "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
          "${MINGW_PACKAGE_PREFIX}-woff2"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
-makedepends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}-8"
+makedepends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}-9"
              "${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
@@ -131,6 +131,8 @@ prepare() {
   done < "${_share}/forks"
   python build/linux/unbundle/replace_gn_files.py \
     --system-libraries $(<"${_share}/system-libs") "${_system_libs[@]}"
+  # ANGLE and vma.cpp both search this directory before system includes.
+  printf '#include <vma/vk_mem_alloc.h>\n' > third_party/vulkan_memory_allocator/include/vk_mem_alloc.h
   _regen_flatbuffers
 
   # Chromium's build scripts run node from here; use the system one.
@@ -201,18 +203,26 @@ build() {
   NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja "${_ninja_flags[@]}" -C "${_out}" chrome
 }
 
-check() {
+check() (
+  local _profile
   cd "${srcdir}/out"
-  ./chrome.exe --headless --disable-gpu --no-sandbox \
-    --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -q unbundled
-}
+  _profile=$(mktemp -d)
+  trap 'rm -rf -- "${_profile}"' EXIT
+  set -o pipefail
+  timeout 90 ./chrome.exe --headless --disable-gpu --no-sandbox --no-first-run \
+    --no-default-browser-check --disable-background-networking \
+    --user-data-dir="$(cygpath -m "${_profile}")" \
+    --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -F '<p id="t">unbundled</p>'
+)
 
 package() {
   local _out="${srcdir}/out"
   local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -Dm755 "${_out}"/{chrome.exe,chrome.dll,chrome_elf.dll} -t "${_dest}"
-  # ANGLE is Chromium's own GL layer.
-  install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  # Static ANGLE builds produce empty DLL stubs for upstream build tools.
+  if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
+    install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  fi
   # Points ANGLE at the system SwiftShader.
   install -Dm644 "${_out}/vk_swiftshader_icd.json" -t "${_dest}"
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \

@@ -6,7 +6,7 @@ _slot=c159
 pkgbase=mingw-w64-${_realname}-${_slot}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}-${_slot}"
 pkgver=159.0.8154.34
-pkgrel=8
+pkgrel=9
 pkgdesc="Chromium base, mojo and ipc as shared libraries for Chromium 159 consumers (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
@@ -93,6 +93,8 @@ prepare() {
     patch -Np1 -d "${_f#*:}" -i "${srcdir}/mingw-${_f%%:*}.patch"
   done
   python build/linux/unbundle/replace_gn_files.py --system-libraries "${_system_libs[@]}"
+  # ANGLE and vma.cpp both search this directory before system includes.
+  printf '#include <vma/vk_mem_alloc.h>\n' > third_party/vulkan_memory_allocator/include/vk_mem_alloc.h
   # Chromium's build scripts run node from here; use the system one.
   install -Dm755 "${MINGW_PREFIX}/bin/node.exe" third_party/node/win/node.exe
   # The port carries the system-V8 branch; only drop bundled V8.
