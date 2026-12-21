@@ -1,6 +1,6 @@
 """Exercise the fork's actual GN jumbo templates and compile the generated units.
 
-This is a small compiler fixture, not a Chromium runtime or performance test.
+This fixture covers small compiler inputs and the heavy targets' pool settings.
 """
 from pathlib import Path
 import argparse,json,shutil,subprocess
@@ -21,6 +21,17 @@ default_compiler_configs = []
 default_shared_library_configs = []
 set_default_toolchain("//:host")
 ''')
+pool_targets = {'content/browser': 'browser', 'third_party/blink/renderer/core': 'core'}
+(a.out/'build/toolchain').mkdir()
+(a.out/'build/toolchain/BUILD.gn').write_text('pool("link_pool") { depth = 1 }\n')
+for folder, target in pool_targets.items():
+ path = a.out / folder
+ path.mkdir(parents=True)
+ (path/'BUILD.gn').write_text(f'''import("//build/config/jumbo.gni")
+jumbo_source_set("{target}") {{
+  sources = [ "//part0.cc", "//part1.cc" ]
+}}
+''')
 sources=[f'part{i}.cc' for i in range(53)]+['excluded.cc']
 for i in range(53):
  extra='namespace { constexpr int kCollision = 1; }\n' if i==0 else ''
@@ -28,6 +39,9 @@ for i in range(53):
 (a.out/'excluded.cc').write_text('namespace { constexpr int kCollision = 2; }\nint excluded() { return kCollision; }\n')
 (a.out/'main.cc').write_text(''.join(f'int value{i}();\n' for i in range(53))+'int excluded();\nint main() { return ('+'+'.join(f'value{i}()' for i in range(53))+'+excluded()) == 55 ? 0 : 1; }\n')
 (a.out/'BUILD.gn').write_text('''import("//build/config/jumbo.gni")
+group("heavy") {
+  deps = [ "//content/browser", "//third_party/blink/renderer/core" ]
+}
 jumbo_static_library("sample") {
   sources = [ SOURCES ]
   jumbo_excluded_sources = [ "excluded.cc" ]
@@ -48,10 +62,17 @@ results={}
 for name,args,expected in [
  ('gcc-default','',50),('clang-default','is_clang=true',20),
  ('override','jumbo_file_merge_limit=8',8),
+ ('excluded','jumbo_build_excluded=["//content/browser:browser"]',50),
  ('disabled','use_jumbo_build=false',0),('non-mingw','is_mingw=false',0)]:
  out=a.out/name
  run=subprocess.run(['gn','gen',str(out),'--root='+str(a.out),'--args='+args],capture_output=True,text=True)
  if run.returncode:raise RuntimeError(name+run.stdout+run.stderr)
+ for folder, target in pool_targets.items():
+  graph = (out/'obj'/folder/(target+'.ninja')).read_text()
+  pooled = name in ('gcc-default', 'override', 'excluded') and not (
+      name == 'excluded' and folder == 'content/browser')
+  assert ('  pool = build_toolchain_link_pool' in graph) == pooled, (name, folder)
+ assert '  pool = build_toolchain_link_pool' not in (out/'obj/sample.ninja').read_text()
  subprocess.run(['ninja','-C',str(out),'-j2','sample'],check=True,capture_output=True,text=True)
  description=json.loads(subprocess.check_output(['gn','desc',str(out),'//:sample','sources','--format=json','--root='+str(a.out)],text=True))
  desc=next(iter(description.values()))['sources']

@@ -7,7 +7,7 @@ Set `QTWEBENGINE_JUMBO=0` to disable Qt jumbo merging, or set a positive merge c
 The Chromium 159 fork activates existing jumbo templates for content/browser, extensions/browser, net, services/network, Blink core and Blink platform. MinGW defaults to merging 50 files with GCC and 20 with Clang. Other platforms retain the previous disabled default; `use_jumbo_build=false` disables merging explicitly. The UCRT64 browser and base recipes select GCC's limit 50. Build/install the updated base package first: the browser takes its integration patches from that package.
 
 To check the shared base against a prepared UCRT64 browser tree, install
-`chromium-base-c159` 159.0.8154.34-7 or later and run GN for both builds.
+`chromium-base-c159` 159.0.8154.34-8 or later and run GN for both builds.
 Use the same Chromium source directory name and merge limit in each build.
 With the SDK built, generate just the browser's base jumbo files and compare
 the two output directories.
@@ -23,6 +23,13 @@ single-thread task runner and Windows thread metrics. If a browser-only
 include appears, check the installed SDK's integration patch and rerun
 the browser's `prepare()` with the updated package. The browser build still
 runs the full SDK manifest check.
+
+On MinGW GCC the merged Blink core and content/browser targets share
+Chromium's link pool. GN sets its depth from the available memory, with
+`concurrent_links` available as an override. On the 16 GiB test VM the
+depth was one. A single GCC process used over 8 GiB while compiling a
+browser group. Other targets continue to use normal Ninja parallelism.
+Keep `NINJAFLAGS` within the host's limits for those targets as well.
 
 Run the small compiler fixture against the patched fork:
 
@@ -82,6 +89,11 @@ using the Windows Ninja graphs and the fork's merge script. MinGW GCC
 16.2.0 compiled the 13 net groups on Windows. The other 94 groups passed
 `-O2 -fsyntax-only` with the Linux MinGW cross compiler, using the Windows
 build's target flags and headers. Both previously failing Blink platform
-groups also compiled to objects on Windows. These checks cover source
-grouping and compiler errors. Browser linking and runtime require a full
-build.
+groups also compiled to objects on Windows.
+
+On December 21 all 107 groups compiled to objects on Windows, including
+the five that initially exhausted memory at six parallel jobs. The
+generated includes matched the December 20 package checks for every
+group. The updated Windows graph kept all of those includes and assigned
+the two largest targets to the memory-limited pool. Browser linking and
+runtime require a full build.

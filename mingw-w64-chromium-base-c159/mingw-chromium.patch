@@ -43158,3 +43158,37 @@ index 96fc00cdeaf58db1849cfb0dc758ff01c3be5248..2a7bc4603a09d9dfbb11bae409854c74
        /*allow_http_error_results=*/false,
        /*content_type=*/"application/json");
  }
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Mon, 21 Dec 2026 04:10:26 +0100
+Subject: [PATCH] build: bound heavy MinGW GCC jumbo compilations by link
+ concurrency
+
+Share the toolchain link pool for merged Blink core and content/browser targets. A single GCC process can exceed 8 GiB for these units. Other targets keep their parallelism and explicit pool overrides take precedence.
+---
+ build/config/jumbo.gni | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/build/config/jumbo.gni b/build/config/jumbo.gni
+index c85f747fa51c71bd0179c773f54fcd356c9deaaf..4812d3dad7a9cb4bbbcbd2471d88861cc231928e 100644
+--- a/build/config/jumbo.gni
++++ b/build/config/jumbo.gni
+@@ -236,6 +236,17 @@ template("internal_jumbo_target") {
+         include_dirs = invoker.include_dirs
+       }
+       include_dirs += [ root_build_dir ]
++
++      # GCC can use over 8 GiB for one of these merged units. Share the
++      # memory-based link pool so large compiles and links do not overlap
++      # on small Windows builders. Other targets keep normal parallelism.
++      if (is_mingw && !is_clang && !defined(invoker.pool)) {
++        _label = get_label_info(":$target_name", "label_no_toolchain")
++        if (_label == "//content/browser:browser" ||
++            _label == "//third_party/blink/renderer/core:core") {
++          pool = "//build/toolchain:link_pool($default_toolchain)"
++        }
++      }
+     }
+     forward_variables_from(invoker, "*", variables_to_not_forward)
+   }
