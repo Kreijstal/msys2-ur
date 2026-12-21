@@ -1,0 +1,104 @@
+diff --git a/src/base/macros.h b/src/base/macros.h
+--- a/src/base/macros.h
++++ b/src/base/macros.h
+@@ -359,8 +359,12 @@
+ # else
+ #  define V8_PTR_PREFIX   ""
+ # endif  // V8_HOST_ARCH_64_BIT
+-#elif V8_CC_MINGW64
+-# define V8_PTR_PREFIX    "I64"
++#elif V8_CC_MINGW
++# if V8_TARGET_ARCH_X64
++#  define V8_PTR_PREFIX   "I64"
++# else
++#  define V8_PTR_PREFIX   ""
++# endif
+ #elif V8_HOST_ARCH_64_BIT
+ # define V8_PTR_PREFIX    "l"
+ #else
+diff --git a/src/base/platform/platform-win32.cc b/src/base/platform/platform-win32.cc
+--- a/src/base/platform/platform-win32.cc
++++ b/src/base/platform/platform-win32.cc
+@@ -81,7 +81,6 @@
+   __asm__ __volatile__("xchgl %%eax,%0 ":"=r" (barrier));
+ }
+ 
+-#endif  // __MINGW64_VERSION_MAJOR
+ 
+ 
+ int localtime_s(tm* out_tm, const time_t* time) {
+@@ -134,6 +133,7 @@
+   return 0;
+ }
+ 
++#endif  // __MINGW64_VERSION_MAJOR
+ #endif  // __MINGW32__
+ 
+ namespace v8 {
+diff --git a/src/bigint/mul-karatsuba.cc b/src/bigint/mul-karatsuba.cc
+--- a/src/bigint/mul-karatsuba.cc
++++ b/src/bigint/mul-karatsuba.cc
+@@ -48,7 +48,7 @@
+   // Round up, unless we're only just above the threshold. This smoothes
+   // the steps by which time goes up as input size increases.
+   uint32_t additive = ((1 << shift) - 1);
+-  if (shift >= 2 && (len & additive) < (1 << (shift - 2))) {
++  if (shift >= 2 && ((int)len & (int)additive) < (1 << (shift - 2))) {
+     return len;
+   }
+   return ((len + additive) >> shift) << shift;
+diff --git a/src/libplatform/default-platform.cc b/src/libplatform/default-platform.cc
+--- a/src/libplatform/default-platform.cc
++++ b/src/libplatform/default-platform.cc
+@@ -28,10 +28,12 @@
+ namespace {
+ 
+ void PrintStackTrace() {
++#ifdef DEBUG
+   v8::base::debug::StackTrace trace;
+   trace.Print();
+   // Avoid dumping duplicate stack trace on abort signal.
+   v8::base::debug::DisableSignalStackDump();
++#endif
+ }
+ 
+ constexpr int kMaxThreadPoolSize = 16;
+@@ -51,9 +53,11 @@
+     InProcessStackDumping in_process_stack_dumping,
+     std::unique_ptr<v8::TracingController> tracing_controller,
+     PriorityMode priority_mode) {
++#ifdef DEBUG
+   if (in_process_stack_dumping == InProcessStackDumping::kEnabled) {
+     v8::base::debug::EnableInProcessStackDumping();
+   }
++#endif
+   thread_pool_size = GetActualThreadPoolSize(thread_pool_size);
+   auto platform = std::make_unique<DefaultPlatform>(
+       thread_pool_size, idle_task_support, std::move(tracing_controller),
+@@ -65,9 +69,11 @@
+     IdleTaskSupport idle_task_support,
+     InProcessStackDumping in_process_stack_dumping,
+     std::unique_ptr<v8::TracingController> tracing_controller) {
++#ifdef DEBUG
+   if (in_process_stack_dumping == InProcessStackDumping::kEnabled) {
+     v8::base::debug::EnableInProcessStackDumping();
+   }
++#endif
+   auto platform = std::make_unique<DefaultPlatform>(
+       0, idle_task_support, std::move(tracing_controller));
+   return platform;
+diff --git a/src/objects/swiss-hash-table-helpers.h b/src/objects/swiss-hash-table-helpers.h
+--- a/src/objects/swiss-hash-table-helpers.h
++++ b/src/objects/swiss-hash-table-helpers.h
+@@ -20,8 +20,9 @@
+ // The following #defines are taken from Abseil's have_sse.h (but renamed).
+ #ifndef V8_SWISS_TABLE_HAVE_SSE2_HOST
+ #if (defined(__SSE2__) ||  \
+-     (defined(_MSC_VER) && \
+-      (defined(_M_X64) || (defined(_M_IX86) && _M_IX86_FP >= 2))))
++     (defined(_WIN32) && \
++      (defined(__x86_64__) || defined(__i686__) || \
++       defined(_M_X64) || (defined(_M_IX86) && _M_IX86_FP >= 2))))
+ #define V8_SWISS_TABLE_HAVE_SSE2_HOST 1
+ #else
+ #define V8_SWISS_TABLE_HAVE_SSE2_HOST 0

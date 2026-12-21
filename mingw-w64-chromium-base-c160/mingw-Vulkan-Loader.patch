@@ -1,0 +1,80 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 475fbd1ed30c4edeb1c17eae5031ef24da34d9b7..f105d9a18e1278e7a53f130d7f35fbc5cba1a8af 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -37,7 +37,7 @@ if (is_win) {
+ 
+ config("vulkan_internal_config") {
+   defines = [ "VK_ENABLE_BETA_EXTENSIONS" ]
+-  if (is_clang || !is_win) {
++  if (is_clang || !is_msvc) {
+     cflags = [
+       "-Wno-conversion",
+       "-Wno-extra-semi",
+@@ -78,7 +78,7 @@ config("vulkan_loader_config") {
+   ]
+ 
+   cflags = []
+-  if (is_win) {
++  if (is_msvc) {
+     cflags += [ "/wd4201" ]
+   }
+   if (is_linux || is_chromeos) {
+@@ -103,6 +103,9 @@ config("vulkan_loader_config") {
+     # applications created using Vulkan-Hpp can run correctly.
+     cflags += [ "-fno-sanitize=function" ]
+   }
++  if (!vulkan_loader_shared) {
++    defines += [ "BUILD_STATIC_LOADER" ]
++  }
+ }
+ 
+ if (!is_android) {
+@@ -249,7 +252,13 @@ if (!is_android) {
+         "$target_gen_dir/loader.rc",
+         "loader/vulkan-1.def",
+       ]
+-      if (!is_clang) {
++      if (!vulkan_loader_shared) {
++        sources -= [
++          "loader/loader.rc",
++          "loader/vulkan-1.def",
++        ]
++      }
++      if (is_msvc && !is_clang) {
+         cflags = [
+           "/wd4054",  # Type cast from function pointer
+           "/wd4055",  # Type cast from data pointer
+@@ -268,7 +277,11 @@ if (!is_android) {
+       if (is_clang) {
+         cflags = [ "-Wno-incompatible-pointer-types" ]
+       }
+-      libs = [ "Cfgmgr32.lib" ]
++      if (is_mingw) {
++        libs = [ "cfgmgr32" ]
++      } else {
++        libs = [ "Cfgmgr32.lib" ]
++      }
+       deps += [ ":gen_loader_rc" ]
+     }
+     if (is_linux || is_chromeos) {
+diff --git a/loader/loader_windows.c b/loader/loader_windows.c
+index cc9162883f2ae37e4a39b1b965460e0e6406da4e..4512f830720abd9adb1917cd102ded8391f88d85 100644
+--- a/loader/loader_windows.c
++++ b/loader/loader_windows.c
+@@ -98,6 +98,7 @@ void windows_initialization(void) {
+ #endif
+ }
+ 
++#ifndef BUILD_STATIC_LOADER
+ BOOL WINAPI DllMain(HINSTANCE hinstance, DWORD reason, LPVOID reserved) {
+     (void)hinstance;
+     switch (reason) {
+@@ -118,6 +119,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstance, DWORD reason, LPVOID reserved) {
+     }
+     return TRUE;
+ }
++#endif
+ 
+ static wchar_t* loader_get_next_path_wide(wchar_t* path) {
+     uint32_t len;

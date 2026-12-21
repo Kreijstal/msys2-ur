@@ -1,0 +1,51 @@
+diff --git a/build/toolchain/gcc_toolchain.gni b/build/toolchain/gcc_toolchain.gni
+--- a/build/toolchain/gcc_toolchain.gni
++++ b/build/toolchain/gcc_toolchain.gni
+@@ -861,26 +861,24 @@
+       }
+ 
+       tool("rust_dylib") {
+-        # Like in `tool("rust_rlib")`, we must always prefix with `lib` (even
+-        # if the library name already starts with that prefix), because
+-        # `rustc` looks for `lib<crate name>...` files.
++        # Rust metadata uses lib on every platform. Windows DLLs omit it.
++        dll_prefix = "lib"
++        if (is_win) {
++          dll_prefix = ""
++        }
+         rmetaname = "{{output_dir}}/lib{{target_output_name}}.rmeta"
+-        dllname = "{{output_dir}}/lib{{target_output_name}}{{output_extension}}"
++        dllname = "{{output_dir}}/${dll_prefix}{{target_output_name}}{{output_extension}}"
+         depfile = "$dllname.d"
+         rspfile = rustc_rsp_path
+         pool = "//build/toolchain:link_pool($default_toolchain)"
+ 
+         default_output_extension = default_shlib_extension
+ 
+-        # This is prefixed unconditionally in `dllname`, `runtime_dllname`, and
+-        # `rmetaname`.
+-        # output_prefix = "lib"
+-
+         default_output_dir = "{{target_out_dir}}"
+         description = "RUST(DYLIB) {{output}}"
+ 
+         # See `--runtime-copy` in `//build/rust/gni_impl/rustc_wrapper.py`.
+-        runtime_dllname = "{{root_out_dir}}${default_shlib_subdir}/lib{{target_output_name}}{{output_extension}}"
++        runtime_dllname = "{{root_out_dir}}${default_shlib_subdir}/${dll_prefix}{{target_output_name}}{{output_extension}}"
+         link_output = runtime_dllname
+         depend_output = dllname
+         runtime_outputs = [ runtime_dllname ]
+@@ -906,7 +904,12 @@
+         pool = "//build/toolchain:link_pool($default_toolchain)"
+ 
+         default_output_extension = default_shlib_extension
+-        output_prefix = "lib"
++        if (is_win) {
++          # rustc finds windows-gnu DLL crates by name without a lib prefix.
++          output_prefix = ""
++        } else {
++          output_prefix = "lib"
++        }
+         default_output_dir = "{{root_out_dir}}${default_shlib_subdir}"
+         description = "RUST(MACRO) {{output}}"
+         outputs = [
