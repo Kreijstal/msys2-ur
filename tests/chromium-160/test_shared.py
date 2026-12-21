@@ -269,11 +269,13 @@ class SharedV8(unittest.TestCase):
                 (shared / f"{name}.exe").write_text(name)
             for name in (
                 "snapshot_blob.bin",
-                "resolved-args.json",
                 "interface.json",
                 "cppgc-interface.json",
             ):
                 (shared / name).write_text("{}")
+            (shared / "resolved-args.json").write_text(
+                json.dumps({"exec_root": root.resolve().as_posix() + "/"})
+            )
             for name in (
                 "include/v8.h",
                 "include/cppgc/heap.h",
@@ -304,6 +306,8 @@ class SharedV8(unittest.TestCase):
             )
             prefix = dest.rename(root / "relocated")
             path = prefix / "share/v8-c160/build-manifest.json"
+            resolved = json.loads((path.parent / "resolved-args.json").read_text())
+            self.assertEqual(resolved["exec_root"], "//")
             expected = dict(
                 config, version="16.0.141.27", revision=REVISION, runtime="ucrt64"
             )

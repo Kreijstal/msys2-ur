@@ -124,7 +124,13 @@ def install(args):
     payload.append(dest / manifest["startup_blob"])
     manifest["sha256"] = {p.relative_to(dest).as_posix(): digest(p) for p in payload}
     (share / "build-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
-    for name in ("resolved-args.json", "interface.json", "cppgc-interface.json", "v8-sdk-config.json"):
+    # GN expands the default remote execution root to the local source directory.
+    # Keep it source-relative in the diagnostics shipped with the SDK.
+    name = "resolved-args.json"
+    resolved = (shared / name).read_text(encoding="utf-8")
+    (share / name).write_text(
+        resolved.replace(source.resolve().as_posix() + "/", "//"), encoding="utf-8")
+    for name in ("interface.json", "cppgc-interface.json", "v8-sdk-config.json"):
         shutil.copy2(shared / name, share / name)
     for name, libs, requires in (
         ("v8", f"-lv8{suffix}", "v8_libbase"),
