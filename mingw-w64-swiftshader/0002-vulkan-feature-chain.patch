@@ -1,0 +1,14 @@
+--- a/src/Vulkan/CMakeLists.txt
++++ b/src/Vulkan/CMakeLists.txt
+@@ -132,6 +132,11 @@
+ endif()
+
+ set(VULKAN_COMPILE_OPTIONS "")
++if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
++    # Vulkan walks typed pNext chains through VkBaseOutStructure. GCC can
++    # otherwise discard their sType and pNext stores in getSupportedFeatures.
++    set_property(SOURCE VkPhysicalDevice.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-strict-aliasing)
++endif()
+ if(FUCHSIA)
+     # At the moment, the Fuchsia build uses unofficial VK_STRUCTURE_TYPE_XX
+     # constants that are defined as macros in <vulkan/fuchsia_extras.h>. When

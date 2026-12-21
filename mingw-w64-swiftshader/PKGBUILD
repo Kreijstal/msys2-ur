@@ -6,7 +6,7 @@ pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 # Chromium 159 DEPS swiftshader_revision (2026-10-14).
 _commit=cddb5c91b23ff70a1f607ea31610aa0d7f4b5ad5
 pkgver=2026.10.14
-pkgrel=1
+pkgrel=2
 pkgdesc="CPU-based Vulkan ICD, used by ANGLE for software WebGL (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
@@ -19,10 +19,12 @@ makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-ninja"
              "${MINGW_PACKAGE_PREFIX}-python")
 source=("${_realname}-${_commit}.tar.gz::https://github.com/google/swiftshader/archive/${_commit}.tar.gz"
-        "0001-mingw-gcc.patch")
+        "0001-mingw-gcc.patch"
+        "0002-vulkan-feature-chain.patch")
 noextract=("${_realname}-${_commit}.tar.gz")
-sha256sums=('SKIP'
-            'SKIP')
+sha256sums=('ea162eebba5a021069bc5d4d1c6bcb8eb50befbe4c4d304947cdfc0e8a49db75'
+            'f59f4fac4de0eb8a4c24408ddb6e5e6c747474dcb92bf80454db9d82b8fc8de3'
+            'ef780f1241b5867d6fee4131a116e702ef8efb465dc601a165a63a2945ef7bc4')
 
 prepare() {
   # LLVM 16 is unused (LLVM 10 is configured but not built); the two doc
@@ -32,14 +34,22 @@ prepare() {
     --exclude "*/third_party/subzero/*.rst"
   cd "${_realname}-${_commit}"
   patch -Np1 -i "${srcdir}/0001-mingw-gcc.patch"
+  patch -Np1 -i "${srcdir}/0002-vulkan-feature-chain.patch"
 }
 
 build() {
+  # Upstream enables ccache whenever it finds the executable.
+  local _cache=-DCCACHE_FOUND:BOOL=OFF
+  if check_buildoption "ccache" "y"; then
+    _cache=-UCCACHE_FOUND
+  fi
+  CXXFLAGS+=" -ffile-prefix-map=$(cygpath -m "${srcdir}")=."
   # LLVM support headers expect the C99 macro guards and libs MSVC autolinks.
   CXXFLAGS+=" -D__STDC_LIMIT_MACROS -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS"
   CXXFLAGS+=" -DHAVE_LIBPSAPI=1 -DHAVE_LIBSHELL32=1"
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
     cmake -G Ninja -S "${_realname}-${_commit}" -B "build-${MSYSTEM}" \
+      "${_cache}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DREACTOR_BACKEND=Subzero \
       -DSWIFTSHADER_BUILD_TESTS=OFF \
