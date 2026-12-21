@@ -13,7 +13,7 @@ python3 tests/electron-jumbo/test_recipe.py
 bash -n mingw-w64-electron/PKGBUILD
 ```
 
-The argument check executes the actual recipe build function with captured GN, SDK gate, and Ninja calls. It checks the default job count, an explicit job/load override, the generated jumbo settings, and the Node executable environment. It does not configure or compile Electron.
+The argument check executes the actual recipe build function with captured GN, SDK gate and Ninja calls. It checks the default job count, a job/load override, generated jumbo and ANGLE settings, local source checksums and the Node executable environment. For native WebGL validation, follow the [shared SwiftShader checks](../v8-chromium/README.md#shared-software-webgl-in-electron-and-chromium).
 
 To replay the affected GN patches from pristine source archives (requires Git, GNU patch and `filterdiff` from patchutils):
 
@@ -37,6 +37,6 @@ Native Windows GN generated 26,224 targets from 3,896 files. The graph check ver
 
 All 104 merged units pass MinGW GCC 16.2.0 syntax checks (`-O0 -fsyntax-only`) with the original per-target Electron flags and existing generated headers. Cross checks run on Linux with the exact native Windows headers copied from the build. Successful unchanged checks are reused by merged-input/command hash; changed units are compiled again. One merged networking unit also compiles to an actual native Windows Release COFF object with the original `-O2` flags.
 
-The ordered GN patch replay starts at pristine Chromium .207, applies the .249 delta, Electron's Chromium patch queue using Git, then the MinGW patches and final jumbo patch. Its six resulting files match the compiler-tested source. Recipe argument tests cover both the default job count and an explicit job/load override. All 36 source/checksum entries align and local source checksums pass.
+The ordered GN patch replay starts at pristine Chromium .207, applies the .249 delta, Electron's Chromium patch queue using Git, then the MinGW patches affecting those six targets. Its six resulting files match the compiler-tested source.
 
-Results and scope are recorded under `results/`. Full Electron linking/runtime, a fresh complete package build, and wall-clock savings remain untested; no new binary release was published for this source change.
+The December 11 results under `results/` cover the jumbo compilation checks. They do not measure wall-clock savings.

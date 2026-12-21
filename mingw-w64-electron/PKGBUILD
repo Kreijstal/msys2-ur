@@ -4,7 +4,7 @@ _realname=electron
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 pkgver=38.5.0
-pkgrel=2
+pkgrel=3
 # Electron 38.5.0 pins Chromium 140.0.7339.249, which has no source tarball;
 # .207 plus the upstream .207..249 delta stands in for it.
 _chromiumver=140.0.7339.207
@@ -37,8 +37,9 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=140.0.7339.225"
          "${MINGW_PACKAGE_PREFIX}-opus"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
+         "${MINGW_PACKAGE_PREFIX}-swiftshader>=2026.10.14-2"
+         "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
          "${MINGW_PACKAGE_PREFIX}-zlib")
-optdepends=("${MINGW_PACKAGE_PREFIX}-vulkan-loader: Vulkan GPU backend")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-gn"
              "${MINGW_PACKAGE_PREFIX}-ninja"
@@ -83,6 +84,7 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/chro
         0201-mingw-electron.patch
         0202-mingw-node.patch
         0203-chromium-jumbo.patch
+        0204-system-swiftshader.patch
         args.gn)
 noextract=("chromium-${_chromiumver}.tar.xz")
 sha256sums=('8d0ca453c3a055cbbca7588ba04a5117812e6e827d72611d3fbc88ba5f1f118b'
@@ -120,7 +122,8 @@ sha256sums=('8d0ca453c3a055cbbca7588ba04a5117812e6e827d72611d3fbc88ba5f1f118b'
             '3a2e1f3c3cf12b472e4bdad31b50ef4763448e45cd45df5081b0cd66325a3628'
             '1e790e0c07338f3156f60f084d1d81e0a6c89fa0c9d98104fd6f42d89caa9340'
             'b97474385ca73303ccefe9f1e4d6247130ae5e074c4919dec97cdfeaebe8bf59'
-            '1856ac0a07b2a7d208e514e69b4095d9051e661e0c01c768a6d622565c695485')
+            '54b98302096344076b98ec393faa58f88a9138f3f4bf9a4381d7614250a98212'
+            'fffdf0d044d74533d94e4a246eb90492e4a5cf49f3861843e9f2346f6e39d5ad')
 
 _src="chromium-${_chromiumver}"
 
@@ -243,7 +246,7 @@ package() {
   local _out="${srcdir}/out"
   local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -Dm755 "${_out}/electron.exe" -t "${_dest}"
-  # ANGLE is Chromium's own GL layer; V8 and Vulkan come from their packages.
+  # ANGLE loads the shared Vulkan loader and SwiftShader ICD from this prefix.
   install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"

@@ -43361,3 +43361,53 @@ index 9e793726aeca9b957e9ef86fe2584eff29d1616f..a669191b0d5e90283710e43bd1e0dfe8
  # Sets the architecture name for building libaom.
  if (current_cpu == "x86") {
    cpu_arch_full = "ia32"
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kreijstal <rainb@tfwno.gf>
+Date: Mon, 21 Dec 2026 20:14:18 +0100
+Subject: [PATCH] unbundle: use the installed SwiftShader manifest on MinGW
+
+The MinGW ANGLE port resolves the shared manifest directly. Preserve the GN dependencies without generating a second ICD beside chrome.dll.
+---
+ build/linux/unbundle/swiftshader-vulkan.gn | 27 +++-------------------
+ 1 file changed, 3 insertions(+), 24 deletions(-)
+
+diff --git a/build/linux/unbundle/swiftshader-vulkan.gn b/build/linux/unbundle/swiftshader-vulkan.gn
+index e3b6dbbf263ac5c2ed524a181cfe2201a1ef1908..1a2a4755fdb45e7ec6f5f9ef9b187f48b2eeba32 100644
+--- a/build/linux/unbundle/swiftshader-vulkan.gn
++++ b/build/linux/unbundle/swiftshader-vulkan.gn
+@@ -2,31 +2,10 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+
+-import("vulkan.gni")
+-
+-declare_args() {
+-  # The system vk_swiftshader library, relative to the ICD file in
+-  # $root_out_dir.
+-  swiftshader_system_library_path = ""
++# MinGW ANGLE resolves the installed ICD relative to its module. The
++# SwiftShader package owns both the manifest and the driver.
++group("icd_file") {
+ }
+
+-assert(swiftshader_system_library_path != "",
+-       "set swiftshader_system_library_path to the system vk_swiftshader")
+-
+ group("swiftshader_libvulkan") {
+ }
+-
+-# ANGLE looks for the ICD file next to itself.
+-action("icd_file") {
+-  script = "write_icd_json.py"
+-  inputs = [ swiftshader_icd_file_name ]
+-  outputs = [ "$root_out_dir/$swiftshader_icd_file_name" ]
+-  args = [
+-    "--input",
+-    rebase_path(swiftshader_icd_file_name, root_build_dir),
+-    "--output",
+-    rebase_path(outputs[0], root_build_dir),
+-    "--library_path",
+-    swiftshader_system_library_path,
+-  ]
+-}

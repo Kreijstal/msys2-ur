@@ -17,11 +17,12 @@ def check_dlls(browser, executable, system_bin):
     processes = browser.call("SystemInfo.getProcessInfo")["processInfo"]
     gpu = next(p for p in processes if p["type"] == "GPU")
     modules = loaded_modules(gpu["id"])
-    driver = modules.get("vk_swiftshader.dll")
-    expected = executable.parents[2] / "bin" / "vk_swiftshader.dll"
-    if not driver or not expected.samefile(driver):
-        raise ValueError(f"GPU loaded {driver}, expected {expected}")
-    print(f"GPU loaded {driver}")
+    for name in ("vk_swiftshader.dll", "vulkan-1.dll"):
+        loaded = modules.get(name)
+        expected = executable.parents[2] / "bin" / name
+        if not loaded or Path(loaded).resolve() != expected.resolve(strict=True):
+            raise ValueError(f"GPU loaded {loaded}, expected {expected}")
+        print(f"GPU loaded {loaded}")
     renderer = next(p for p in processes if p["type"] == "renderer")
     modules = loaded_modules(renderer["id"])
     codec = next((path for name, path in modules.items()
@@ -39,7 +40,10 @@ def exercise(executable, system_bin, profile):
         "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
         "about:blank",
     ]
-    process = subprocess.Popen(command, cwd=executable.parent)
+    env = os.environ.copy()
+    for key in ("VK_DRIVER_FILES", "VK_ICD_FILENAMES"):
+        env.pop(key, None)
+    process = subprocess.Popen(command, cwd=executable.parent, env=env)
     browser = None
     try:
         active = Path(profile) / "DevToolsActivePort"

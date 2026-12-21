@@ -1,0 +1,113 @@
+Use the Vulkan loader and SwiftShader ICD from the same MSYS2 prefix.
+
+ANGLE resolves both paths relative to its DLLs in lib/electron. The ICD
+itself locates bin/vk_swiftshader.dll. Avoid building private copies in
+the Chromium and ANGLE targets.
+
+--- a/ui/gl/BUILD.gn
++++ b/ui/gl/BUILD.gn
+@@ -186,7 +186,7 @@
+
+   data_deps = []
+   if (enable_swiftshader) {
+-    if (enable_swiftshader_vulkan) {
++    if (enable_swiftshader_vulkan && !is_mingw) {
+       data_deps += [
+         "//third_party/swiftshader/src/Vulkan:icd_file",
+         "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
+@@ -307,7 +307,7 @@
+       "//ui/gfx/mojom:dxgi_info",
+     ]
+
+-    if (enable_swiftshader) {
++    if (enable_swiftshader && !is_mingw) {
+     data_deps += [
+       "//third_party/swiftshader/src/Vulkan:icd_file",
+       "//third_party/swiftshader/src/Vulkan:swiftshader_libvulkan",
+@@ -319,7 +319,7 @@
+         "//third_party/angle:libGLESv2",
+       ]
+     }
+-    if (angle_shared_libvulkan && !is_chromeos) {
++    if (angle_shared_libvulkan && !is_chromeos && !is_mingw) {
+       data_deps += [ "//third_party/vulkan-loader/src:libvulkan" ]
+     }
+   }
+--- a/third_party/angle/src/common/vulkan/BUILD.gn
++++ b/third_party/angle/src/common/vulkan/BUILD.gn
+@@ -76,7 +76,10 @@
+     if (angle_enable_swiftshader) {
+       import("$swiftshader_dir/src/Vulkan/vulkan.gni")
+       _sws_icd = "./$swiftshader_icd_file_name"
+-      if (is_win) {
++      if (is_mingw) {
++        # The Windows loader splits the manifest path at the last backslash.
++        _sws_icd = "..\\\\..\\\\share\\\\vulkan\\\\icd.d\\\\$swiftshader_icd_file_name"
++      } else if (is_win) {
+         _sws_icd = ".\\\\$swiftshader_icd_file_name"
+       } else if (is_fuchsia) {
+         _sws_icd = "/pkg/$swiftshader_icd_file_name"
+@@ -84,10 +87,12 @@
+
+       defines += [ "ANGLE_VK_SWIFTSHADER_ICD_JSON=\"${_sws_icd}\"" ]
+
+-      data_deps += [
+-        "$swiftshader_dir/src/Vulkan:icd_file",
+-        "$swiftshader_dir/src/Vulkan:swiftshader_libvulkan",
+-      ]
++      if (!is_mingw) {
++        data_deps += [
++          "$swiftshader_dir/src/Vulkan:icd_file",
++          "$swiftshader_dir/src/Vulkan:swiftshader_libvulkan",
++        ]
++      }
+     }
+
+     public_deps = [
+@@ -123,7 +128,7 @@
+       if (!angle_use_vulkan_null_display) {
+         public_deps += [ "//third_party/fuchsia-sdk/sdk/pkg/vulkan_layers:VkLayer_image_pipe_swapchain" ]
+       }
+-    } else if (!is_android) {
++    } else if (!is_android && angle_use_custom_libvulkan) {
+       if (angle_shared_libvulkan) {
+         data_deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
+       } else {
+--- a/third_party/angle/src/common/vulkan/libvulkan_loader.cpp
++++ b/third_party/angle/src/common/vulkan/libvulkan_loader.cpp
+@@ -18,7 +18,9 @@
+ void *OpenLibVulkan()
+ {
+     constexpr const char *kLibVulkanNames[] = {
+-#if defined(ANGLE_PLATFORM_WINDOWS)
++#if defined(__MINGW32__) && !defined(ANGLE_USE_CUSTOM_LIBVULKAN)
++        "..\\..\\bin\\vulkan-1.dll",
++#elif defined(ANGLE_PLATFORM_WINDOWS)
+         "vulkan-1.dll",
+ #elif defined(ANGLE_PLATFORM_APPLE)
+         "libvulkan.dylib",
+@@ -32,7 +34,7 @@
+
+     constexpr SearchType kSearchTypes[] = {
+ // On Android and Fuchsia we use the system libvulkan.
+-#if defined(ANGLE_USE_CUSTOM_LIBVULKAN)
++#if defined(ANGLE_USE_CUSTOM_LIBVULKAN) || defined(__MINGW32__)
+         SearchType::ModuleDir,
+ #else
+         SearchType::SystemDir,
+--- a/third_party/angle/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp
++++ b/third_party/angle/src/libANGLE/renderer/vulkan/vk_cache_utils.cpp
+@@ -7213,6 +7213,13 @@
+     return &mCurrentVector->front();
+ }
+
++// Inline methods in vk_cache_utils.h call allocate() from other translation units.
++// Its definition is only visible here.
++template class UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<VkDescriptorBufferInfo>;
++template class UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<VkDescriptorImageInfo>;
++template class UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<VkWriteDescriptorSet>;
++template class UpdateDescriptorSetsBuilder::DescriptorInfoAllocator<VkBufferView>;
++
+ uint32_t UpdateDescriptorSetsBuilder::WriteDescriptorSetAllocator::updateDescriptorSets(
+     VkDevice device) const
+ {

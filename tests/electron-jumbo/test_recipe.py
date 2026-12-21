@@ -37,4 +37,27 @@ build
     self.assertIn('use_jumbo_build=true',args)
     self.assertIn('jumbo_file_merge_limit=50',args)
     self.assertIn('jumbo_build_excluded=["//base:base"]',args)
+    for flag in ('enable_swiftshader','enable_swiftshader_vulkan','angle_enable_vulkan','angle_enable_swiftshader'):
+     self.assertIn(flag+'=true',args.splitlines())
+    self.assertIn('angle_use_custom_libvulkan=false',args.splitlines())
+    self.assertNotIn('cc_wrapper=',args)
+
+ def test_runtime_packages(self):
+  recipe=REPO/'mingw-w64-electron/PKGBUILD'
+  script=r'''set -e
+MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
+source "$1"
+test "${#source[@]}" = "${#sha256sums[@]}"
+for i in "${!source[@]}"; do
+ case "${source[i]}" in
+  *.patch|args.gn) printf '%s  %s\n' "${sha256sums[i]}" "${source[i]}" | sha256sum --check --status ;;
+ esac
+done
+printf '%s\n' "${depends[@]}"
+'''
+  deps=subprocess.check_output(['bash','-c',script,'bash',str(recipe)],cwd=recipe.parent,text=True).splitlines()
+  self.assertIn('mingw-w64-ucrt-x86_64-swiftshader>=2026.10.14-2',deps)
+  self.assertIn('mingw-w64-ucrt-x86_64-vulkan-loader',deps)
+  self.assertIn('mingw-w64-ucrt-x86_64-chromium-base-c140>=140.0.7339.225',deps)
+  self.assertIn('mingw-w64-ucrt-x86_64-v8-c140>=14.0.365.10',deps)
 if __name__=='__main__':unittest.main()

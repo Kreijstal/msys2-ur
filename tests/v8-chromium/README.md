@@ -1,21 +1,53 @@
 # V8 / Chromium acceptance
 
-## Chromium 159 runtime
+## Shared software WebGL in Electron and Chromium
 
-Run this in a non-elevated UCRT64 desktop session with the browser,
-SwiftShader 2026.10.14-2 or later, and Python's `websocket-client` installed.
-The Vulkan loader can ignore the selected driver in an elevated process.
+Electron 38.5.0-3 and Chromium 159.0.8154.34-4 use the same UCRT64
+`swiftshader>=2026.10.14-2` and `vulkan-loader` packages. Each application
+keeps its own ANGLE version and matching Chromium base and V8 packages.
+ANGLE resolves `bin/vulkan-1.dll` and `share/vulkan/icd.d/vk_swiftshader_icd.json`
+relative to its module. The manifest locates `bin/vk_swiftshader.dll`.
+All three paths use the same installation prefix.
+
+Run the packaging checks on a host with Python and Bash. They use small
+fixtures to exercise the actual package functions, including stale Vulkan
+files in the build output.
+
+```sh
+python3 -B tests/v8-chromium/test_swiftshader.py -v
+```
+
+Run the following checks from the repository root in a non-elevated UCRT64
+desktop session. The Windows Vulkan loader can ignore driver selection in
+an elevated process. Both tests select software WebGL only for a local test
+page, clear external Vulkan driver overrides, verify WebGL 1 and 2 pixel
+readback, and check the paths of both DLLs in the GPU process.
+
+### Electron 38
+
+```sh
+(
+  profile=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$profile"' EXIT
+  unset ELECTRON_RUN_AS_NODE
+  /ucrt64/lib/electron/electron.exe --user-data-dir="$(cygpath -m "$profile")" \
+    --enable-logging=stderr "$(cygpath -m "$PWD/tests/v8-chromium/electron.cjs")"
+)
+```
+
+### Chromium 159
+
+This test also encodes one AV1 key frame and checks the renderer's libaom
+path. It requires Python's `websocket-client`.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe
 ```
 
-The test uses an isolated profile and a local page. It enables software WebGL
-for this process, checks the renderer and pixel output in WebGL 1 and 2, and
-encodes an AV1 key frame. On Windows it checks the GPU process's SwiftShader
-DLL and the renderer's libaom path. To test an extracted archive, extract the
-SwiftShader package under the same staging root, then supply the staged
-`chrome.exe` and `--system-bin /ucrt64/bin` for the installed libaom.
+To test the source-built archives, stage both applications, SwiftShader and the
+Vulkan loader under a common root. Substitute the staged executable paths
+in the commands above. For Chromium, add `--system-bin /ucrt64/bin` when
+using the installed libaom.
 
 ## V8 SDK
 
