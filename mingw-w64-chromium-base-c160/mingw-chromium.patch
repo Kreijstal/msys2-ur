@@ -968,6 +968,28 @@ index a661c4d80340afa730ad8184c19cb010a536720a..fc6e0e1039978ffb3122142a9651fd42
  template struct FeatureParam<TimeDelta>;
  template struct internal::FeatureParamTraits<TimeDelta>;
  
+diff --git a/base/power_monitor/battery_level_provider_win.cc b/base/power_monitor/battery_level_provider_win.cc
+index 3ebe63e7b6439dfc52bf8b48f9da8430b044044d..90a2c5f791dbee3b1e5755b2566729ab9eebf4c8 100644
+--- a/base/power_monitor/battery_level_provider_win.cc
++++ b/base/power_monitor/battery_level_provider_win.cc
+@@ -244,8 +244,16 @@ BatteryLevelProviderWin::GetBatteryStateImpl() {
+   // Battery interfaces are enumerated at every sample to detect when a new
+   // interface is added, and avoid holding dangling handles when a battery is
+   // disconnected.
++#if defined(__MINGW32__)
++  // In a jumbo TU poclass.h may have already been included before INITGUID.
++  // MinGW's libuuid does not define this interface GUID.
++  static constexpr GUID kBatteryInterface = {
++      0x72631e54, 0x78a4, 0x11d0, {0xbc, 0xf7, 0x00, 0xaa, 0x00, 0xb7, 0xb3, 0x2a}};
++#else
++  const auto& kBatteryInterface = GUID_DEVICE_BATTERY;
++#endif
+   base::win::ScopedDevInfo devices(::SetupDiGetClassDevs(
+-      &GUID_DEVICE_BATTERY, 0, 0, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE));
++      &kBatteryInterface, 0, 0, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE));
+   if (!devices.is_valid()) {
+     return std::nullopt;
+   }
 diff --git a/base/power_monitor/speed_limit_observer_win.cc b/base/power_monitor/speed_limit_observer_win.cc
 index 8c2f0fe66be09a8671c74b3494826ebd7ff53906..849a5fea2aab02d80909ca45e58b1fe9842bcfed 100644
 --- a/base/power_monitor/speed_limit_observer_win.cc
@@ -16580,10 +16602,10 @@ index bb7c677a8915dcd72647e666615a6d5337357be8..3b8ade5b6645ba8f6e40a15793c3d9f6
  
    # Some files are built when NSS is used for the platform certificate library.
 diff --git a/crypto/unexportable_key_win.cc b/crypto/unexportable_key_win.cc
-index bd89264bb3e183a04f94ae34ed5d01717b58e8ae..dc164d8adc6cf7d2b1564703935941dbaeb1a651 100644
+index bd89264bb3e183a04f94ae34ed5d01717b58e8ae..027010c887ca643e9356e118d1b052cc75021b64 100644
 --- a/crypto/unexportable_key_win.cc
 +++ b/crypto/unexportable_key_win.cc
-@@ -5,6 +5,32 @@
+@@ -5,6 +5,55 @@
  #include "crypto/unexportable_key_win.h"
  
  #include <ncrypt.h>
@@ -16609,6 +16631,29 @@ index bd89264bb3e183a04f94ae34ed5d01717b58e8ae..dc164d8adc6cf7d2b1564703935941db
 +#ifndef NCRYPT_PCP_RSA_SCHEME_HASH_ALG_PROPERTY
 +#define NCRYPT_PCP_RSA_SCHEME_HASH_ALG_PROPERTY L"PCP_RSA_SCHEME_HASH_ALG"
 +#endif
++// Windows SDK ncrypt.h and bcrypt.h declarations missing from mingw-w64.
++// NCryptIsAlgSupported still determines provider support at runtime.
++#ifndef NCRYPT_USE_VIRTUAL_ISOLATION_FLAG
++#define NCRYPT_USE_VIRTUAL_ISOLATION_FLAG 0x00020000
++#endif
++#ifndef NCRYPT_MLDSA_ALGORITHM
++#define NCRYPT_MLDSA_ALGORITHM L"ML-DSA"
++#endif
++#ifndef NCRYPT_PARAMETER_SET_NAME_PROPERTY
++#define NCRYPT_PARAMETER_SET_NAME_PROPERTY L"ParameterSetName"
++#endif
++#ifndef BCRYPT_MLDSA_PARAMETER_SET_65
++#define BCRYPT_MLDSA_PARAMETER_SET_65 L"65"
++#endif
++#ifndef BCRYPT_PQDSA_PUBLIC_BLOB
++#define BCRYPT_PQDSA_PUBLIC_BLOB L"PQDSAPUBLICBLOB"
++struct BCRYPT_PQDSA_KEY_BLOB {
++  ULONG dwMagic;
++  ULONG cbParameterSet;
++  ULONG cbKey;
++};
++static_assert(sizeof(BCRYPT_PQDSA_KEY_BLOB) == 12);
++#endif
 +#ifndef BCRYPT_ECDSA_ALGORITHM
 +#define BCRYPT_ECDSA_ALGORITHM L"ECDSA"
 +#endif
@@ -16616,7 +16661,7 @@ index bd89264bb3e183a04f94ae34ed5d01717b58e8ae..dc164d8adc6cf7d2b1564703935941db
  #include <tbs.h>
  
  #include <array>
-@@ -429,6 +455,7 @@ std::optional<std::vector<uint8_t>> GetP256ECDSASPKI(NCRYPT_KEY_HANDLE key) {
+@@ -429,6 +478,7 @@ std::optional<std::vector<uint8_t>> GetP256ECDSASPKI(NCRYPT_KEY_HANDLE key) {
      return std::nullopt;
    }
  
@@ -16624,7 +16669,7 @@ index bd89264bb3e183a04f94ae34ed5d01717b58e8ae..dc164d8adc6cf7d2b1564703935941db
    // Sometimes NCrypt will return a generic dwMagic even when asked for a P-256
    // key. In that case, do extra validation to make sure that `key` is in fact
    // a P-256 key.
-@@ -438,6 +465,7 @@ std::optional<std::vector<uint8_t>> GetP256ECDSASPKI(NCRYPT_KEY_HANDLE key) {
+@@ -438,6 +488,7 @@ std::optional<std::vector<uint8_t>> GetP256ECDSASPKI(NCRYPT_KEY_HANDLE key) {
        return std::nullopt;
      }
    }
