@@ -19,6 +19,8 @@ PRODUCTS = {
             "node_bindings",
             "node_service",
             "electron_main_delegate",
+            "electron_api_msix_updater",
+            "certificate_viewer_win",
         ),
     },
     "qt": {

@@ -111,6 +111,26 @@ python -B port/tests/chromium-160/check_objects.py qt "$out" content_browser_cli
 python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_qt print_view_manager_base_qt
 ```
 
+### Electron MSIX and certificate viewer
+
+The two additional Electron objects below compiled with UCRT64. The
+standalone probe ran on Windows 11 against an installed Calculator package.
+It queried PackageManager interfaces 5 and 9, toggled five settings on
+a local AddPackageOptions object, read package signature and installer
+information through IPackage4 and IPackage6, and checked the lifetime
+and single delivery of the completion callback. Calculator returned a
+Store signature and no App Installer metadata. No deployment was started.
+
+```sh
+python -B port/tests/chromium-160/check_objects.py electron native-electron/out electron_api_msix_updater certificate_viewer_win
+source_dir=native-electron/chromium-160.0.8195.45/electron
+g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -municode -I"$source_dir" port/tests/chromium-160/electron/msix-probe.cc -lruntimeobject -lole32 -luuid -o msix-probe.exe
+package=$(powershell.exe -NoProfile -NonInteractive -Command 'Get-AppxPackage Microsoft.WindowsCalculator | Select-Object -First 1 -ExpandProperty PackageFullName' | tr -d '\r')
+./msix-probe.exe ${package:+"$package"}
+```
+
+Omitting the argument skips only the installed package queries.
+
 ### Native links and runtime tests
 
 The following builds and isolated tests passed. The base smoke test ran
