@@ -13,6 +13,7 @@ COMMON = {
     "media/ffmpeg/ffmpeg": ("ffmpeg_common",),
     "media/filters/filters": ("ffmpeg_audio_decoder", "ffmpeg_demuxer", "ffmpeg_glue"),
     "services/webnn/public/cpp/win": ("platform_functions_win",),
+    "third_party/blink/renderer/core/core": ("miscellaneous_operations",),
     "third_party/blink/renderer/platform/character_data_generator": (
         "character_property_data_generator",
     ),
