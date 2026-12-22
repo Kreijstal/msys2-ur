@@ -59,7 +59,7 @@ and dependency resolution against the installed SDKs. The checks verified
 1 Chromium, 12 Electron and 70 Qt checksums. Each recipe also pinned the
 two Microsoft Git inputs. Both commits were present in the source cache
 for each recipe. The generated package metadata selected
-`chromium-base-c160>=160.0.8195.45-11` at build time.
+`chromium-base-c160>=160.0.8195.45-12` at build time.
 
 ```sh
 set -e
@@ -88,7 +88,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 11 with zero altered files.
+base files at revision 12 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -113,9 +113,10 @@ Comparing the 6,015 payload files to revision 7 showed the new
 `integration/mingw-chromium.patch` and only PE timestamp or checksum
 differences in the 40 DLLs and five tools. All import libraries matched.
 Revision 9 adds the split-tab fix and revision 10 extends it to saved
-groups. Revision 11 updates the system FFmpeg decoder lookup. Comparing
-each build to the previous revision gave the same result. For revision
-11, only the integration patch changed among the 6,015 files after
+groups. Revision 11 updates the system FFmpeg decoder lookup. Revision
+12 fixes the discardable memory byte counter. Comparing each build to
+the previous revision gave the same result. For revisions 11 and 12,
+only the integration patch changed among the 6,015 files after
 normalizing PE timestamps and checksums. All 40 import libraries matched
 byte for byte.
 
@@ -123,7 +124,7 @@ byte for byte.
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 11
+# Revisions 3 through 12
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -143,6 +144,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-9` | `dfdcff467a112ccfcea1b2221aece9e81c7ebc3d0ec873bd4d90f2c8dd74f422` |
 | `chromium-base-c160 160.0.8195.45-10` | `818a85fb6d8119a18447b43f172c7b744b94da870c0bc0d08bf8048f9f2e6c4a` |
 | `chromium-base-c160 160.0.8195.45-11` | `99c8c0d323746de7608e66e9a42c9f0904e88149a7b6d0415e4a6c573951d6b1` |
+| `chromium-base-c160 160.0.8195.45-12` | `0db2c793307ccf1efca41a0ecd98b6e18aef1892ee271aad27f54cbc854cf61f` |
 
 ### Application inputs
 
@@ -189,7 +191,7 @@ python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucr
 ```
 
 The Electron build resumed after the compiler fixes and regenerated
-its graph. The four checks below passed with SDK revisions 8 through 11, including
+its graph. The four checks below passed with SDK revisions 8 through 12, including
 the four generator executables in each graph. Qt's main build must
 repeat the check after regenerating its own output directory.
 
@@ -351,6 +353,33 @@ for source in platform_functions_win string_impl character_property_data_generat
     python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out "$source"
 done
 bash port/tests/chromium-160/check_character_data.sh native-chromium/out native-electron/out "$out"
+```
+
+### Autofill and ICU
+
+All three native builds compiled the country data object and the
+Autofill generator. Linked with the installed ICU and base SDK, all
+three generated the same 15,738-byte header with 513 country names.
+The test also checked the entries for Österreich and 日本. The
+SHA-256 was `d831f0a77bb50ebccdf532457c14c2c81446e0cfdf42fed4a448974788142327`.
+
+```sh
+bash port/tests/chromium-160/check_country_names.sh native-chromium/out native-electron/out "$out"
+```
+
+### Discardable shared memory
+
+GCC 16 rejected `bytes_allocated_(0)` in the shared-memory manager.
+The integer overload of `ByteSize` is `consteval`. Its default constructor
+already initializes the stored count to zero. Revision 12 uses that
+constructor and keeps the existing range checks. The original source
+failed in both the Windows Electron build rule and a MinGW cross compile.
+All three native compiles and both cross compiles passed with the fix.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out discardable_shared_memory_manager
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" discardable_shared_memory_manager
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out discardable_shared_memory_manager
 ```
 
 ### Blink stream validation
