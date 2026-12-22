@@ -1,7 +1,7 @@
 # Qt WebEngine on the shared Chromium 160 sources
 
 The port uses the same Chromium 160.0.8195.45 archive, MinGW patches and
-V8 profile as [Chromium and Electron](../../chromium-160/README.md).
+V8 profile as [Chromium and Electron](../tests/chromium-160/README.md).
 The [Qt frontend](https://github.com/qt/qtwebengine/tree/282bb323d15c8bc6e9518421e365bfbede10b45b)
 originally targets Chromium 146.0.7680.216. The frontend and
 [Qt's Chromium integration sources](https://github.com/qt/qtwebengine-chromium/tree/754ecd3c2f40827877b32c56d1dab2432059397b)
@@ -28,7 +28,7 @@ needs the blobs for Qt's own directory, extension feature file and two
 profile files.
 
 ```sh
-q="$PWD/tests/qt6-webengine/chromium-160"
+q="$PWD/mingw-w64-qt6-webengine"
 git -C "$QT_SRC" checkout --detach 282bb323d15c8bc6e9518421e365bfbede10b45b
 git -C "$QT_CHROMIUM" fetch --filter=blob:none origin 754ecd3c2f40827877b32c56d1dab2432059397b
 bash "$q/additions.sh" "$QT_CHROMIUM" "$QT_ADDITIONS"
@@ -48,7 +48,7 @@ patches, GNU patch, Git, bsdtar, Python, CMake and Qt 6 Core. It stops
 after generating the preliminary Qt GN file and unbundling the engine.
 
 ```sh
-bash tests/qt6-webengine/chromium-160/replay.sh "$SRCDEST" "$work"
+bash mingw-w64-qt6-webengine/replay.sh "$SRCDEST" "$work"
 ```
 
 ## Linux control tests
@@ -99,7 +99,7 @@ also exercise policy removal, disconnection and profile teardown.
 
 ## Windows UCRT64
 
-Install both shared SDKs and use the [three-product instructions](../../chromium-160/README.md)
+Install both shared SDKs and use the [three-product instructions](../tests/chromium-160/README.md)
 to prepare and configure the package, or use the manual workflow below.
 In the recipe directory, `MINGW_ARCH=ucrt64 makepkg-mingw --verifysource`
 checks the input files without compiling. The full build uses the usual
@@ -213,10 +213,10 @@ and creates its own HTTP server on loopback. It checks network cookie
 allow, block and filter removal, isolation across private profiles,
 notification permission persistence and reset, find results, consecutive
 PDF jobs to memory and disk and WebChannel in two JavaScript worlds.
-It also runs the [AV1 encode/decode test](../../v8-chromium/browser.html)
+It also runs the [AV1 encode/decode test](../tests/v8-chromium/browser.html)
 used by Chromium and Electron and checks the decoded pixel.
 Use the repository copy of the script. It uses UCRT64 Python
-and [the DLL audit](../../v8-chromium/check_modules.py) to check the
+and [the DLL audit](../tests/v8-chromium/check_modules.py) to check the
 application and media page's renderer against the installed c160 SDK.
 
 ```sh

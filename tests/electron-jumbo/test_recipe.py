@@ -8,7 +8,7 @@ class Recipe(unittest.TestCase):
   for override,expected in [(None,['-j4']),('-j2 -l2',['-j2','-l2'])]:
    with self.subTest(override=override),tempfile.TemporaryDirectory(prefix='electron-jobs-') as name:
     root=Path(name);src=root/'src';src.mkdir()
-    (src/'args.gn').write_bytes((REPO/'mingw-w64-electron/args.gn').read_bytes())
+    (src/'args.gn').write_bytes((REPO/'tests/previous-recipes/mingw-w64-electron/args.gn').read_bytes())
     env=dict(os.environ,srcdir=str(src),MINGW_PREFIX=str(root/'prefix'),MINGW_PACKAGE_PREFIX='mingw-w64-ucrt-x86_64',CAPTURE=str(root/'capture.json'))
     env.pop('NINJAFLAGS',None)
     if override is not None:env['NINJAFLAGS']=override
@@ -28,7 +28,7 @@ CAPTURE
 }
 build
 '''
-    r=subprocess.run(['bash','-c',script,'bash',str(REPO/'mingw-w64-electron/PKGBUILD')],env=env,cwd=root,capture_output=True,text=True)
+    r=subprocess.run(['bash','-c',script,'bash',str(REPO/'tests/previous-recipes/mingw-w64-electron/PKGBUILD')],env=env,cwd=root,capture_output=True,text=True)
     self.assertEqual(r.returncode,0,r.stderr)
     d=json.loads((root/'capture.json').read_text())
     self.assertEqual(d['args'],[*expected,'-C',str(src/'out'),'electron'])
@@ -43,7 +43,7 @@ build
     self.assertNotIn('cc_wrapper=',args)
 
  def test_runtime_packages(self):
-  recipe=REPO/'mingw-w64-electron/PKGBUILD'
+  recipe=REPO/'tests/previous-recipes/mingw-w64-electron/PKGBUILD'
   script=r'''set -e
 MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
 source "$1"

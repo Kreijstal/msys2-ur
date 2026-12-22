@@ -19,12 +19,12 @@ source "$repo/mingw-w64-chromium-base-c160/prepare.sh"
 crubit=$(archive 1)
 bsdtar -xf "$crubit"
 support=$srcdir/crubit-${_crubit}
-source "$repo/tests/chromium-160/electron/PKGBUILD"
+source "$repo/mingw-w64-electron/PKGBUILD"
 for idx in 3 4 5; do
     file=$(archive "$idx")
     bsdtar -xf "$file"
 done
-cp "$repo"/tests/chromium-160/electron/{patches.py,*.patch,node-probe.cc,addon.c} .
+cp "$repo"/mingw-w64-electron/{patches.py,*.patch,node-probe.cc,addon.c} .
 file=$(archive 0)
 chromium_extract "$file" "$_src"
 chromium_patch "$_src"

@@ -38,8 +38,8 @@ python3 tests/jumbo-build/check_jumbo.py --chromium /path/to/chromium --out /tmp
 python3 -B tests/jumbo-build/test_generated_jumbo.py
 python3 tests/jumbo-build/test_qt_profiles.py
 python3 tests/jumbo-build/check_qt_gn_patches.py --qt-source /path/to/qtwebengine-everywhere-src-6.11.2 --out /tmp/qt-gn-patches
-python3 mingw-w64-qt6-webengine/test_qt_repair_webengine_ninja.py
-python3 mingw-w64-qt6-webengine/test_qt_sanitize_webengine_ninja.py
+python3 tests/previous-recipes/mingw-w64-qt6-webengine/test_qt_repair_webengine_ninja.py
+python3 tests/previous-recipes/mingw-w64-qt6-webengine/test_qt_sanitize_webengine_ninja.py
 ```
 
 `check_jumbo.py` copies the fork's actual GN template and merge script into an isolated fixture, generates and compiles merged units, keeps a deliberately colliding source separate, links, and runs a result check. It covers GCC/Clang defaults, an explicit limit, disabling jumbo, and non-MinGW defaults. The Clang case tests GN selection with the host compiler; it is not a Clang Chromium build. `test_qt_profiles.py` executes recipe setup with a captured CMake call and checks mismatches and repackaging. Neither is a full Qt or Chromium build or a timing benchmark.
@@ -58,7 +58,7 @@ This invokes Ninja only for generated jumbo input files. It checks every
 configured exclusion and verifies that the merged and separate inputs
 cover the baseline exactly, including duplicates. Use native Windows Python
 and Ninja for Windows GN output directories. If you copy the script out of
-the repository, pass `--recipe /path/to/mingw-w64-chromium/PKGBUILD`.
+the repository, pass `--recipe /path/to/tests/previous-recipes/mingw-w64-chromium/PKGBUILD`.
 
 The merge script hashes the relative paths of its inputs. Changing the
 source directory from `../src/` to `../chromium-159.0.8154.34/` changed

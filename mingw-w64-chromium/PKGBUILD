@@ -1,19 +1,24 @@
+# UCRT64 Chromium 160 source port. Full Windows validation is in progress.
 # Maintainer: Kreijstal <rainb@tfwno.gf>
 
 _realname=chromium
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
-pkgver=159.0.8154.34
-pkgrel=4
-_slot=c159
-pkgdesc="Web browser from the Chromium project, unbundled, on the shared Chromium 159 base and V8 (mingw-w64)"
+pkgver=160.0.8195.45
+pkgrel=1
+_slot=c160
+_chromiumver=${pkgver}
+_src="chromium-${_chromiumver}"
+_archive="${_src}-lite.tar.xz"
+pkgdesc="Web browser from the Chromium project, unbundled, on the shared Chromium 160 base and V8 (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
 url="https://www.chromium.org/Home"
-msys2_repository_url="https://github.com/Kreijstal/chromium/tree/mingw/159"
+msys2_repository_url="https://chromium.googlesource.com/chromium/src"
 license=('spdx:BSD-3-Clause')
-depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}"
-         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}>=15.9.128.11"
+depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
+         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
          "${MINGW_PACKAGE_PREFIX}-aom"
          "${MINGW_PACKAGE_PREFIX}-brotli"
          "${MINGW_PACKAGE_PREFIX}-crc32c"
@@ -52,8 +57,8 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}"
          "${MINGW_PACKAGE_PREFIX}-woff2"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
-makedepends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${pkgver}-10"
-             "${MINGW_PACKAGE_PREFIX}-cc"
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-10"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
              "${MINGW_PACKAGE_PREFIX}-go"
@@ -73,152 +78,56 @@ options=('!strip')
 # Windows-only DEPS that the (Linux-made) tarball leaves out.
 _mmr_commit=8b1d8893d126547309f1bab8d8232418aa7c7109
 _webauthn_commit=ef82c157125a0490e05f6ea82a7adb1b8e1bad08
-source=("https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${pkgver}-lite.tar.xz"
+source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
         "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
-        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
-        args.gn)
-noextract=("chromium-${pkgver}-lite.tar.xz")
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}")
+noextract=("${_archive}")
+sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
+            'SKIP'
+            'SKIP')
 
-_src="chromium-${pkgver}"
-# Unbundled on top of the base's list; libs only Chromium itself uses.
-_system_libs=(freetype harfbuzz libaom libpng libwebm libwebp libxml libxslt libzip
-  opus re2 snappy swiftshader-vulkan vulkan-SPIRV-Headers vulkan-SPIRV-Tools)
-
-# Checked-in flatbuffers headers pin the flatc that made them; redo them
-# with the system flatc (options as in TensorFlow's Bazel rules).
-_regen_flatbuffers() {
-  local _r _d _f
-  for _r in third_party/tflite/src/tensorflow/compiler/mlir/lite \
-            third_party/litert/src/tflite/converter; do
-    for _f in schema conversion_metadata; do
-      flatc --cpp --gen-object-api --no-union-value-namespacing \
-        -o "${_r}/schema" "${_r}/schema/${_f}.fbs"
-    done
-  done
-  for _d in third_party/tflite/src/tensorflow/lite/acceleration/configuration \
-            third_party/litert/src/tflite/acceleration/configuration; do
-    flatc --proto -o "${_d}" "${_d}/configuration.proto"
-    sed -i 's/tflite\.proto/tflite/g' "${_d}/configuration.fbs"
-    flatc --cpp --gen-object-api --gen-compare -o "${_d}" "${_d}/configuration.fbs"
-    rm "${_d}/configuration.fbs"
-  done
-  for _r in third_party/tflite/src:tensorflow/lite third_party/litert/src:tflite; do
-    _d="${_r%%:*}/${_r#*:}/delegates/gpu"
-    _r="${_r%%:*}"
-    flatc --cpp -I "${_r}" -o "${_d}/cl" "${_d}/cl/compiled_program_cache.fbs"
-    flatc --cpp -I "${_r}" -o "${_d}/common" "${_d}/common/gpu_model.fbs"
-    flatc --cpp --scoped-enums -I "${_r}" -o "${_d}/cl" "${_d}/cl/serialization.fbs"
-    flatc --cpp --scoped-enums -I "${_r}" \
-      -o "${_d}/common/task" "${_d}/common/task/tflite_serialization_base.fbs"
-  done
-}
-
+_integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
 prepare() {
-  msg2 "Extracting Chromium ${pkgver}"
+  source "${_integration}/prepare.sh"
   rm -rf "${_src}"
-  # MSYS2 copies symlinks, which fails while the target isn't extracted yet;
-  # a second pass that keeps existing files fills those in.
-  bsdtar -xf "chromium-${pkgver}-lite.tar.xz" 2>/dev/null ||
-    bsdtar -xkf "chromium-${pkgver}-lite.tar.xz" 2>/dev/null || true
-  [[ -f "${_src}/chrome/VERSION" ]]
-  cd "${_src}"
+  chromium_extract "${srcdir}/${_archive}" "${_src}"
+  chromium_patch "${_src}"
 
-  local _share="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration" _f
-  while read -r _f; do
-    msg2 "Applying mingw-${_f%%:*}.patch"
-    patch --binary -Np1 -s -d "${_f#*:}" -i "${_share}/mingw-${_f%%:*}.patch"
-  done < "${_share}/forks"
-  python build/linux/unbundle/replace_gn_files.py \
-    --system-libraries $(<"${_share}/system-libs") "${_system_libs[@]}"
-  # ANGLE and vma.cpp both search this directory before system includes.
-  printf '#include <vma/vk_mem_alloc.h>\n' > third_party/vulkan_memory_allocator/include/vk_mem_alloc.h
-  _regen_flatbuffers
-
-  # Chromium's build scripts run node from here; use the system one.
-  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" third_party/node/win/node.exe
-  # WebUI TypeScript goes through tsgo here; use the system one, with
-  # Chromium's lib.dom.d.ts changes.
-  local _ts=third_party/typescript/windows-amd64
-  install -Dm755 "${MINGW_PREFIX}/lib/typescript-go/tsgo.exe" "${_ts}/src/lib/tsc.exe"
-  install -m644 "${MINGW_PREFIX}"/lib/typescript-go/*.d.ts -t "${_ts}/src/lib"
-  patch -Np1 -s -d "${_ts}/src" -i ../3pp/patches/typescript_native_preview.patch
-  # DevTools bundles with esbuild (same 0.28.2 as MSYS2's).
-  install -Dm755 "${MINGW_PREFIX}/bin/esbuild.exe" \
-    third_party/devtools-frontend/src/third_party/esbuild/esbuild.exe
-  cp -r "${srcdir}/multimedia-redirection/." \
-    third_party/microsoft_multimedia_redirection/src/
-  rm -rf third_party/microsoft_multimedia_redirection/src/.git
-  cp -r "${srcdir}/webauthn/." third_party/microsoft_webauthn/src/
-  rm -rf third_party/microsoft_webauthn/src/.git
-
-  # Shared V8 (v8-c159) and base/mojo/ipc (chromium-base-c159).
-  python -c 'import sys; sys.path.insert(0, sys.argv[1]); import apply; apply.hide_bundled(".")' \
+  chromium_unbundle "${_src}" "${_integration}/crubit" \
     "$(cygpath -m "${MINGW_PREFIX}/share/v8-${_slot}/integration")"
-  python - "${MINGW_PREFIX}/share/chromium-base-${_slot}" . <<'EOF'
-import json, os, shutil, sys
-sdk, dst = sys.argv[1], sys.argv[2]
-manifest = json.load(open(os.path.join(sdk, "manifest.json"), encoding="utf-8"))
-for path in manifest["sources"]:
-    src = os.path.join(sdk, "src", path)
-    if os.path.isfile(src):
-        out = os.path.join(dst, path)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        shutil.copy2(src, out)
-EOF
+  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" "${_src}/third_party/node/win/node.exe"
+  chromium_browser_tools "${_src}"
 }
 
 build() {
-  # Default to one Ninja job per CPU; NINJAFLAGS can lower memory use.
-  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
-  local -a _ninja_flags
-  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
-
-  # Chromium passes unstable rustc flags; the system Rust is stable.
-  export RUSTC_BOOTSTRAP=1
-  # third_party/node/node.py runs the system node.
-  export NODEJS_EXECUTABLE="$(cygpath -m "${MINGW_PREFIX}/bin/node.exe")"
-  local _root="$(cygpath -m "${srcdir}/${_src}")"
-  local _prefix="$(cygpath -m "${MINGW_PREFIX}")"
-  local _out="${srcdir}/out"
-  mkdir -p "${_out}"
-  sed -e "s|@PREFIX@|${_prefix}|g" -e "s|@RUSTC_VERSION@|$(rustc --version)|" \
-    "${srcdir}/args.gn" > "${_out}/args.gn"
-  if check_buildoption "ccache" "y"; then
-    echo 'cc_wrapper="ccache"' >> "${_out}/args.gn"
-  fi
-
-  # gn and ninja take GN labels, which MSYS2 would rewrite as paths.
-  MSYS2_ARG_CONV_EXCL='*' gn gen "$(cygpath -m "${_out}")" --root="${_root}" \
-    --script-executable="${_prefix}/bin/python.exe"
-
-  # The shared objects must match these sources.
-  MSYS2_ARG_CONV_EXCL='*' python \
-    "${_prefix}/share/chromium-base-${_slot}/integration/gate.py" \
-    --allow base/generated_build_date.h \
-    --allow base/version_info/version_info_values.h \
-    --manifest "${_prefix}/share/chromium-base-${_slot}/manifest.json" \
-    --source "${_root}" --out "$(cygpath -m "${_out}")"
-
-  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja "${_ninja_flags[@]}" -C "${_out}" chrome
+  source "${_integration}/prepare.sh"
+  chromium_build "${srcdir}/${_src}" "${srcdir}/out" chromium ""
 }
 
 check() (
-  local _profile
-  cd "${srcdir}/out"
-  _profile=$(mktemp -d)
-  trap 'rm -rf -- "${_profile}"' EXIT
-  set -o pipefail
-  timeout 90 ./chrome.exe --headless --disable-gpu --no-sandbox --no-first-run \
-    --no-default-browser-check --disable-background-networking \
-    --user-data-dir="$(cygpath -m "${_profile}")" \
-    --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -F '<p id="t">unbundled</p>'
+  set -eo pipefail
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  _stage_browser "${_tmp}/lib/chromium"
+  "${_integration}/../bin/sandbox-access.exe" "${_tmp}" chromium \
+    --stage-from "${MINGW_PREFIX}/bin"
+  export PATH="${_tmp}/bin:$PATH"
+  cd "${_tmp}/lib/chromium"
+  local _mode
+  for _mode in enable disable; do
+    timeout 90 ./chrome.exe --headless --disable-gpu --no-first-run \
+      --no-default-browser-check --disable-background-networking \
+      "--${_mode}-features=SeparateRendererBinary" \
+      --user-data-dir="$(cygpath -m "${_tmp}/profile-${_mode}")" \
+      --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -F '<p id="t">unbundled</p>'
+  done
 )
 
-package() {
-  local _out="${srcdir}/out"
-  local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
-  install -Dm755 "${_out}"/{chrome.exe,chrome.dll,chrome_elf.dll} -t "${_dest}"
+_stage_browser() {
+  local _out="${srcdir}/out" _dest=$1
+  install -Dm755 "${_out}"/{chrome,chrome_proxy,chrome_pwa_launcher}.exe \
+    "${_out}"/{chrome,chrome_elf,chrome_renderer,chrome_wer}.dll -t "${_dest}"
   # Static ANGLE builds produce empty DLL stubs for upstream build tools.
   if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
     install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
@@ -226,12 +135,17 @@ package() {
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"
   cp -r "${_out}/locales" "${_dest}/"
+  test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
+}
 
+package() {
+  source "${_integration}/prepare.sh"
+  chromium_sandbox_hook "${_realname}"
+  _stage_browser "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/${_realname}" <<'EOF'
 #!/usr/bin/env bash
-# The sandbox can't run from the MSYS2 tree yet, as with electron and qt6-webengine.
-exec "$(dirname "$(readlink -f "$0")")/../lib/chromium/chrome.exe" --no-sandbox "$@"
+exec "$(dirname "$(readlink -f "$0")")/../lib/chromium/chrome.exe" "$@"
 EOF
   chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/${_realname}"
 

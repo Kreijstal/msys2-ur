@@ -1,258 +1,222 @@
+# UCRT64 Chromium 160 source port. Full Windows validation is in progress.
 # Maintainer: Kreijstal <rainb@tfwno.gf>
 
 _realname=electron
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
-pkgver=38.5.0
-pkgrel=3
-# Electron 38.5.0 pins Chromium 140.0.7339.249, which has no source tarball;
-# .207 plus the upstream .207..249 delta stands in for it.
-_chromiumver=140.0.7339.207
-_nodever=22.20.0
-_nancommit=e14bdcd1f72d62bca1d541b66da43130384ec213
-_slot=c140
-pkgdesc="Build cross-platform desktop apps with web technologies, on the shared Chromium 140 base and V8 (mingw-w64)"
+pkgver=46.0.0.beta.6
+_electron=46.0.0-beta.6
+_nodever=26.15.0
+_nancommit=a1b4ba8f4bf2f46d2f270dbbb7bc0af482dc3e32
+pkgrel=1
+_slot=c160
+_chromiumver=160.0.8195.45
+_src="chromium-${_chromiumver}"
+_archive="${_src}-lite.tar.xz"
+pkgdesc="Build cross-platform desktop apps with web technologies, on the shared Chromium 160 base and V8 (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
 url="https://www.electronjs.org"
 msys2_repository_url="https://github.com/electron/electron"
 license=('spdx:MIT AND BSD-3-Clause AND Apache-2.0 AND ISC AND LGPL-2.1-or-later')
-depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=140.0.7339.225"
-         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}>=14.0.365.10"
+depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
+         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
+         "${MINGW_PACKAGE_PREFIX}-aom"
+         "${MINGW_PACKAGE_PREFIX}-brotli"
+         "${MINGW_PACKAGE_PREFIX}-crc32c"
+         "${MINGW_PACKAGE_PREFIX}-dav1d"
+         "${MINGW_PACKAGE_PREFIX}-double-conversion"
+         "${MINGW_PACKAGE_PREFIX}-expat"
          "${MINGW_PACKAGE_PREFIX}-ffmpeg"
+         "${MINGW_PACKAGE_PREFIX}-flac"
+         "${MINGW_PACKAGE_PREFIX}-flatbuffers"
          "${MINGW_PACKAGE_PREFIX}-freetype"
          "${MINGW_PACKAGE_PREFIX}-gcc-libs"
          "${MINGW_PACKAGE_PREFIX}-harfbuzz"
+         "${MINGW_PACKAGE_PREFIX}-highway"
          "${MINGW_PACKAGE_PREFIX}-icu"
+         "${MINGW_PACKAGE_PREFIX}-jsoncpp"
          "${MINGW_PACKAGE_PREFIX}-lcms2"
          "${MINGW_PACKAGE_PREFIX}-libjpeg-turbo"
          "${MINGW_PACKAGE_PREFIX}-libpng"
          "${MINGW_PACKAGE_PREFIX}-libtiff"
          "${MINGW_PACKAGE_PREFIX}-libvpx"
+         "${MINGW_PACKAGE_PREFIX}-libwebm"
          "${MINGW_PACKAGE_PREFIX}-libwebp"
          "${MINGW_PACKAGE_PREFIX}-libxml2"
          "${MINGW_PACKAGE_PREFIX}-libxslt"
+         "${MINGW_PACKAGE_PREFIX}-libyuv>=1974"
+         "${MINGW_PACKAGE_PREFIX}-libzip"
          "${MINGW_PACKAGE_PREFIX}-minizip"
+         "${MINGW_PACKAGE_PREFIX}-openh264"
          "${MINGW_PACKAGE_PREFIX}-openjpeg2"
          "${MINGW_PACKAGE_PREFIX}-opus"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
+         "${MINGW_PACKAGE_PREFIX}-spirv-tools"
          "${MINGW_PACKAGE_PREFIX}-swiftshader>=2026.10.14-2"
          "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
-         "${MINGW_PACKAGE_PREFIX}-zlib")
+         "${MINGW_PACKAGE_PREFIX}-woff2"
+         "${MINGW_PACKAGE_PREFIX}-zlib"
+         "${MINGW_PACKAGE_PREFIX}-zstd")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
-             "${MINGW_PACKAGE_PREFIX}-gn"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-10"
+             "${MINGW_PACKAGE_PREFIX}-esbuild"
+             "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
+             "${MINGW_PACKAGE_PREFIX}-go"
+             "${MINGW_PACKAGE_PREFIX}-nasm"
              "${MINGW_PACKAGE_PREFIX}-ninja"
              "${MINGW_PACKAGE_PREFIX}-nodejs"
              "${MINGW_PACKAGE_PREFIX}-pkgconf"
              "${MINGW_PACKAGE_PREFIX}-python"
-             "git"
-             "gperf")
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             "${MINGW_PACKAGE_PREFIX}-rust-bindgen"
+             "${MINGW_PACKAGE_PREFIX}-spirv-headers"
+             "${MINGW_PACKAGE_PREFIX}-typescript-go>=7.0.2"
+             "${MINGW_PACKAGE_PREFIX}-vulkan-memory-allocator"
+             "gperf"
+             "git")
 options=('!strip')
-source=("https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${_chromiumver}.tar.xz"
-        "electron-${pkgver}.tar.gz::https://github.com/electron/electron/archive/v${pkgver}.tar.gz"
+# Windows-only DEPS that the (Linux-made) tarball leaves out.
+_mmr_commit=8b1d8893d126547309f1bab8d8232418aa7c7109
+_webauthn_commit=ef82c157125a0490e05f6ea82a7adb1b8e1bad08
+source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
+        "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
+        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
+        "electron-${_electron}.tar.gz::https://github.com/electron/electron/archive/v${_electron}.tar.gz"
         "https://nodejs.org/dist/v${_nodever}/node-v${_nodever}.tar.xz"
-        "nan-${_nancommit}.tar.gz::https://github.com/nodejs/nan/archive/${_nancommit}.tar.gz"
-        0001-chromium-140.0.7339.207-to-249.patch
-        0101-mingw-base.patch
-        0102-mingw-build.patch
-        0103-mingw-chrome.patch
-        0104-mingw-components.patch
-        0105-mingw-content.patch
-        0106-mingw-extensions.patch
-        0107-mingw-gin.patch
-        0108-mingw-gpu.patch
-        0109-mingw-media.patch
-        0110-mingw-net.patch
-        0111-mingw-sandbox.patch
-        0112-mingw-services.patch
-        0113-mingw-ui.patch
-        0114-mingw-v8.patch
-        0115-mingw-misc.patch
-        0116-mingw-third_party.patch
-        0117-mingw-third_party-angle.patch
-        0118-mingw-third_party-blink.patch
-        0119-mingw-third_party-boringssl.patch
-        0120-mingw-third_party-crashpad.patch
-        0121-mingw-third_party-misc.patch
-        0122-mingw-third_party-nasm.patch
-        0123-mingw-third_party-pdfium.patch
-        0124-mingw-third_party-perfetto.patch
-        0125-mingw-third_party-skia.patch
-        0126-mingw-third_party-webrtc.patch
-        0127-mingw-third_party-zlib.patch
-        0201-mingw-electron.patch
-        0202-mingw-node.patch
-        0203-chromium-jumbo.patch
-        0204-system-swiftshader.patch
+        "nan-${_nancommit}.tar.gz::https://codeload.github.com/nodejs/nan/tar.gz/${_nancommit}"
+        0001-electron-accessibility.patch
+        0002-electron-node-mingw.patch
+        0003-electron-rolldown.patch
+        0004-node-probe.patch
+        node-probe.cc
+        addon.c
+        patches.py
         args.gn)
-noextract=("chromium-${_chromiumver}.tar.xz")
-sha256sums=('8d0ca453c3a055cbbca7588ba04a5117812e6e827d72611d3fbc88ba5f1f118b'
-            '5b27d50dd1da851bf9f37288c0238b093645046c19f72b4a3fc5300826209c6f'
-            'ff7a6a6e8a1312af5875e40058351c4f890d28ab64c32f12b2cc199afa22002d'
-            '02edf8d5b3fef9af94d8a1355da60564a57e7f2c99cb422bce042400607ed2eb'
-            '18cfa52b2f3a16d7676582fff3045193371322c8f8ee0d08b190c67f3bad4be0'
-            '37a6b4795afa115829657c1bc2db28495e61871e12a7bdb33336f862bec8d1e2'
-            'e66f01b94cf644747dd3a99b14916a3ea1af05ebe14c03baf19114131b2b09cd'
-            '8e3dbeb07a991d0f5654f3d8fef663fd6e51720126a568fd67dd19c6e594c8cd'
-            '37c4d1b2961fe9e904ef3fa00b0526a34deb153819dfa03952d8ea9d1171d1cb'
-            'e4e03706c621a337510ead2d37751f9fdb7aacbbbc28bc992480d014a8e1507e'
-            'c17f278f0d499324598ee911fa313d3185ef6a73ff0f4d07c5d11c77fb5f0909'
-            '507c858072ff98bff0a3aa168fbd01dbe73cb29ea374bbfec4758d14c22cbfa0'
-            '651900d59d5641623394b3714d2528ac9b9a905c05cc7455a59bf4e8cf72f694'
-            '3e40ec13c8014bfbe8fe58fe81c7a25f80345e616570a47d55cef3e2a34afad8'
-            'fa966a91619d7918a716b1124e74f5beae1939f0e5ebf8a07c32cb1cd6880a3d'
-            '63c51478eeb2d1eaf07caf90d514a8e92675e37e2dcca079ebb5b1d769f1ddf7'
-            '94ead9dea940fc0db2026332347bc03e2691f775ff76de45ecbb648663d9e56b'
-            'df12a9f74ca94a87fc45cf7093112d86525ef2590208286138237731aa36b2fc'
-            'efcd4b49a0a635403fcf7cf6890dfaab7af6e2c63a9f81298880ad26d995e8a9'
-            '54cd41254f81f55ffb1c196560eacea6f80fa195b12756df41ef91fd45a2df20'
-            '84ce3131ae6305b87efe1346f648c272c90c3189a0eda94276609217631cf2ff'
-            'ac59615622c707e8c49cb1566d690784027639856bfc6009d76b78d323bd76f2'
-            'c5f865f15dc5e05c2d0e1d55ca164e3747b1f0a4c8a0076bdb2d09cc1e257cf2'
-            '0e30b086fbaa0815dce270d22ec4fe9df9ab862269d7123f9051c07c99939e53'
-            'e1d84b76f3aec1d00951d2c3ce57dbe24d873712aef8e1a9a36107740576730e'
-            'e638b7148cabf9025cb422e4d0f6d2d829bcdce5a333f119128533cc7a860ae5'
-            '015e70aba14e6abe04d1cb509469a6700a0db89e010e2b5358c1b4236a298375'
-            'c345c884c2adca05e5f71b80ff692914678a8a8703943dfca4d450f15b3ae1cf'
-            '407ee94c1cf1c47bc89dd4d85698e66e4b3a19564373f8b91b917a95239151ce'
-            '1f52ce8aca9ca7f3ce824335f895ebdb49ba46b083ecb9c22bc96f983b552c90'
-            'e4640f7626230949b4e65f0d5ff09532dc8db0eb0a851852aeb989a497075165'
-            'b821e99857b72d81ff408513eb06b92a6e03f0677bdbae302e178c91d4cd9758'
-            '3a2e1f3c3cf12b472e4bdad31b50ef4763448e45cd45df5081b0cd66325a3628'
-            '1e790e0c07338f3156f60f084d1d81e0a6c89fa0c9d98104fd6f42d89caa9340'
-            '3aa061cc824a110adf997a7473337de5a7692056b194fcbe2223a8aca8fc0058'
-            '54b98302096344076b98ec393faa58f88a9138f3f4bf9a4381d7614250a98212'
-            'fffdf0d044d74533d94e4a246eb90492e4a5cf49f3861843e9f2346f6e39d5ad')
+noextract=("${_archive}")
+sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
+            'SKIP'
+            'SKIP'
+            'eb0b139715f1d713c04ddc3ea0f89c8d9f4fec145e5fabf179e232da7bf36d0b'
+            'b41e7fba2d7ecb25d3a6155bb6a4308023ac1df783e05ae078d3e24340235f4b'
+            'e51860b9af86a461fb45064127cc931eb50580db64104f03c54d2b53180d1173'
+            '2d66b44bfe647ca50ab68857017a83b8f11ec7c74b6f723cd70dc4b77e94d598'
+            'ef90f07001e8d7b9376943e7fb9b2c21e75b2e55ff1682cd8294b9f148ebdec0'
+            'b9b3ede818ea473a9e06796232c1abd2f0730ca83b57e3e1afabd9db581e1ab6'
+            '57f55fb1cd8e80d84884ab793b89c3f0817d182fcd5bc4b0c18d336a8b1674a9'
+            '863ad1459b8f04747d7821cb9f9b9745b47f4bf3eba8232517e9974e0b54fd3d'
+            '6c744702b7d6ba6929935554e625509ac6966fa3dc3e211121c3503024698b92'
+            '110d6e20aac367f10b202fdf91367df6ce8c59c6e0e7553898087c951ace69e5'
+            'aa23763dfcb41f72a0d9c7102eaf04d1bf9dbc74c5c20879d73063da0feb1dc2')
 
-_src="chromium-${_chromiumver}"
-
-# Applies Electron's patch queue for one repository of its patches/config.json.
-_electron_queue() {
-  local _queue="$1" _dir="$2" _patch
-  shift 2
-  while read -r _patch; do
-    [[ -n ${_patch} ]] || continue
-    git apply --whitespace=nowarn --directory="${_dir}" "$@" \
-      "electron/patches/${_queue}/${_patch}"
-  done < "electron/patches/${_queue}/.patches"
+_integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
+_electron_sources() {
+  cp -a "${srcdir}/electron-${_electron}" "${_src}/electron"
+  cp -a "${srcdir}/node-v${_nodever}" "${_src}/third_party/electron_node"
+  cp -a "${srcdir}/nan-${_nancommit}" "${_src}/third_party/nan"
+  (
+    cd "${_src}"
+    # Node's js2c embeds the profiling scripts. Use the same V8 revision
+    # as Chromium, then remove Node's private engine and headers.
+    rm -rf third_party/electron_node/deps/v8
+    install -Dm644 v8/tools/*.mjs -t third_party/electron_node/deps/v8/tools
+    GIT_CEILING_DIRECTORIES="${srcdir}" python -B "${srcdir}/patches.py"
+    install -m644 "${srcdir}/node-probe.cc" electron/
+  )
 }
 
 prepare() {
-  msg2 "Extracting Chromium ${_chromiumver}"
+  source "${_integration}/prepare.sh"
   rm -rf "${_src}"
-  # MSYS2 copies symlinks, which fails while the target isn't extracted yet;
-  # a second pass that keeps existing files fills those in. Links that
-  # still dangle (Linux sysroots, test fixtures) are not needed.
-  bsdtar -xf "chromium-${_chromiumver}.tar.xz" 2>/dev/null ||
-    bsdtar -xkf "chromium-${_chromiumver}.tar.xz" 2>/dev/null || true
-  [[ -f "${_src}/third_party/xcbproto/LICENSE" ]]
-  cd "${_src}"
-  # --binary: MSYS2 patch otherwise mangles CRLF files (e.g. electron_rc.tmpl).
-  patch --binary -Np1 -i "${srcdir}/0001-chromium-140.0.7339.207-to-249.patch"
-
-  cp -a "${srcdir}/electron-${pkgver}" electron
-  cp -a "${srcdir}/node-v${_nodever}" third_party/electron_node
-  cp -a "${srcdir}/nan-${_nancommit}" third_party/nan
-
-  msg2 "Applying Electron's patches"
-  # A checkout around srcdir would make git apply skip everything.
-  export GIT_CEILING_DIRECTORIES="${srcdir}"
-  # Test files the tarball doesn't carry.
-  _electron_queue chromium . --exclude='third_party/blink/web_tests/*'
-  _electron_queue boringssl third_party/boringssl/src
-  _electron_queue devtools_frontend third_party/devtools-frontend/src
-  _electron_queue ffmpeg third_party/ffmpeg
-  _electron_queue v8 v8
-  _electron_queue perfetto third_party/perfetto
-  _electron_queue webrtc third_party/webrtc
-  _electron_queue sqlite third_party/sqlite/src
-  _electron_queue angle third_party/angle
-  _electron_queue node third_party/electron_node \
-    --exclude='third_party/electron_node/deps/uv/test/*' \
-    --exclude='third_party/electron_node/deps/uv/docs/*'
-  _electron_queue nan third_party/nan
-
-  msg2 "Applying the MinGW port"
-  local _patch
-  for _patch in "${srcdir}"/01*.patch "${srcdir}"/02*.patch; do
-    patch --binary -Np1 -s -i "${_patch}"
-  done
-
-  # Shared V8 (v8-c140) and base/mojo/ipc (chromium-base-c140).
-  # Chromium's build scripts run node from here; use the system one.
-  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" third_party/node/win/node.exe
-
-  # The port patches carry the system-V8 branch; only drop bundled V8 here.
-  python -c 'import sys; sys.path.insert(0, sys.argv[1]); import apply; apply.hide_bundled(".")' \
+  chromium_extract "${srcdir}/${_archive}" "${_src}"
+  chromium_patch "${_src}"
+  _electron_sources
+  chromium_unbundle "${_src}" "${_integration}/crubit" \
     "$(cygpath -m "${MINGW_PREFIX}/share/v8-${_slot}/integration")"
-  python - "${MINGW_PREFIX}/share/chromium-base-${_slot}" . <<'EOF'
-import json, os, shutil, sys
-sdk, dst = sys.argv[1], sys.argv[2]
-manifest = json.load(open(os.path.join(sdk, "manifest.json"), encoding="utf-8"))
-for path in manifest["sources"]:
-    src = os.path.join(sdk, "src", path)
-    if os.path.isfile(src):
-        out = os.path.join(dst, path)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        shutil.copy2(src, out)
-EOF
+  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" "${_src}/third_party/node/win/node.exe"
+  chromium_browser_tools "${_src}"
 
-  msg2 "Installing Electron's build tooling (yarn)"
-  cd electron
-  npx --yes yarn@1.22.22 install --frozen-lockfile --ignore-scripts \
-    --network-timeout 600000
+  cd "${_src}/electron"
+  node .yarn/releases/yarn-4.18.0.cjs install --immutable --mode=skip-build
 }
 
 build() {
-  # Default to one Ninja job per CPU; NINJAFLAGS can lower memory use.
-  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
-  local -a _ninja_flags
-  read -r -a _ninja_flags <<< "${NINJAFLAGS}"
-
-  local _root="$(cygpath -m "${srcdir}/${_src}")"
-  local _prefix="$(cygpath -m "${MINGW_PREFIX}")"
-  local _out="${srcdir}/out"
-  mkdir -p "${_out}"
-  sed "s|@PREFIX@|${_prefix}|g" "${srcdir}/args.gn" > "${_out}/args.gn"
-  echo "override_electron_version=\"${pkgver}\"" >> "${_out}/args.gn"
-  if check_buildoption "ccache" "y"; then
-    echo 'cc_wrapper="ccache"' >> "${_out}/args.gn"
-  fi
-
-  # gn and ninja take GN labels, which MSYS2 would rewrite as paths.
-  MSYS2_ARG_CONV_EXCL='*' gn gen "$(cygpath -m "${_out}")" --root="${_root}" \
-    --root-target=//electron --script-executable="${_prefix}/bin/python.exe"
-
-  # The shared objects must match these sources.
-  MSYS2_ARG_CONV_EXCL='*' python \
-    "${_prefix}/share/chromium-base-${_slot}/integration/gate.py" \
-    --allow base/generated_build_date.h \
-    --allow base/version_info/version_info_values.h \
-    --manifest "${_prefix}/share/chromium-base-${_slot}/manifest.json" \
-    --source "${_root}" --out "$(cygpath -m "${_out}")"
-
-  NODEJS_EXECUTABLE="${_prefix}/bin/node.exe" ninja "${_ninja_flags[@]}" -C "${_out}" electron
+  source "${_integration}/prepare.sh"
+  local -a _flags
+  read -ra _flags <<< "${NINJAFLAGS:--j$(nproc)}"
+  chromium_configure "${srcdir}/${_src}" "${srcdir}/out" electron "${srcdir}/args.gn"
+  ninja "${_flags[@]}" -C "${srcdir}/out" electron_node_probe
+  _test_embedding
+  ninja "${_flags[@]}" -C "${srcdir}/out" electron
 }
 
-check() {
-  cd "${srcdir}/out"
-  local _ver
-  _ver="$(ELECTRON_RUN_AS_NODE=1 ./electron.exe -p process.versions.electron)"
-  [[ ${_ver} == "${pkgver}" ]]
+_build_addon() (
+  set -e
+  # Resolve Node-API calls against the executable being tested, even on a
+  # developer machine with a separate node.exe and import library.
+  printf 'LIBRARY %s\nEXPORTS\n' "$1" > addon.def
+  printf '  %s\n' napi_get_cb_info napi_get_value_int32 napi_create_int32 \
+    napi_get_version napi_create_function napi_throw_error napi_throw_type_error >> addon.def
+  dlltool -d addon.def -l libhost.dll.a
+  gcc -std=c11 -Wall -Wextra -Werror -DBUILDING_NODE_EXTENSION -DNAPI_VERSION=8 \
+    -I"${srcdir}/${_src}/third_party/electron_node/src" \
+    -shared "${srcdir}/addon.c" libhost.dll.a -o probe.node
+  rm -f addon.def libhost.dll.a
+)
+
+_test_embedding() (
+  set -e
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  cp "${srcdir}/out/electron_node_probe.exe" "${_tmp}/"
+  cd "${_tmp}"
+  _build_addon electron_node_probe.exe
+  C160_BIN="$(cygpath -am "${MINGW_PREFIX}/bin")" timeout 60 ./electron_node_probe.exe
+)
+
+check() (
+  set -eo pipefail
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  _stage_electron "${_tmp}/app"
+  cd "${_tmp}/app"
+  export ELECTRON_RUN_AS_NODE=1
+  [[ $(timeout 60 ./electron.exe -p process.versions.electron) == "${_electron}" ]]
+  [[ $(timeout 60 ./electron.exe -p process.versions.chrome) == "${_chromiumver}" ]]
+  [[ $(timeout 60 ./electron.exe -p process.versions.node) == "${_nodever}" ]]
+  _build_addon electron.exe
+  timeout 60 ./electron.exe -e '
+    const answer = require("./probe.node");
+    const assert = require("node:assert/strict");
+    assert.equal(process.versions.modules, "154");
+    assert.equal(answer(21), 42);
+    assert.throws(() => answer("21"), TypeError);
+  '
+)
+
+_stage_electron() {
+  local _out="${srcdir}/out" _dest=$1
+  install -Dm755 "${_out}"/{electron.exe,electron_wer.dll} -t "${_dest}"
+  # With static ANGLE these DLLs contain only Chromium's dummy_stub.o.
+  if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
+    install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  fi
+  install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
+    -t "${_dest}"
+  printf '%s' "${_electron}" > "${_dest}/version"
+  cp -r "${_out}/locales" "${_out}/resources" "${_dest}/"
+  test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
 }
 
 package() {
+  source "${_integration}/prepare.sh"
+  chromium_sandbox_hook "${_realname}"
   local _out="${srcdir}/out"
-  local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
-  install -Dm755 "${_out}/electron.exe" -t "${_dest}"
-  # ANGLE loads the shared Vulkan loader and SwiftShader ICD from this prefix.
-  install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
-  install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
-    -t "${_dest}"
-  printf '%s' "${pkgver}" > "${_dest}/version"
-  cp -r "${_out}/locales" "${_out}/resources" "${_dest}/"
-
+  _stage_electron "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/${_realname}" <<'EOF'
 #!/usr/bin/env bash

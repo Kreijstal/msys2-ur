@@ -47,7 +47,7 @@ if [[ $mode == --link || $mode == --control ]]; then
     g++ profile.o "${libs[@]}" "${libraries[@]}" -o profile.exe
     if [[ $mode == --link ]]; then exit 0; fi
 fi
-media="$here/../../v8-chromium/browser.html"
+media="$here/../tests/v8-chromium/browser.html"
 test -s "$media"
 export QT_PROBE_MEDIA
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
@@ -56,9 +56,9 @@ else
     QT_PROBE_MEDIA=$(realpath "$media")
 fi
 if [[ $mode == --run || $mode == --installed ]]; then
-    test -s "$here/../../v8-chromium/check_modules.py"
+    test -s "$here/../tests/v8-chromium/check_modules.py"
     export QT_PROBE_DLL_CHECK QT_PROBE_SYSTEM_BIN
-    QT_PROBE_DLL_CHECK=$(cygpath -am "$here/../../v8-chromium/check_modules.py")
+    QT_PROBE_DLL_CHECK=$(cygpath -am "$here/../tests/v8-chromium/check_modules.py")
     QT_PROBE_SYSTEM_BIN=$(cygpath -am "$MINGW_PREFIX/bin")
     unset QTWEBENGINE_DISABLE_SANDBOX
     if [[ $mode == --installed ]]; then

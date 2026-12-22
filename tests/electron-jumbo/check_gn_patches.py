@@ -11,7 +11,7 @@ p.add_argument('--chromium-source',type=Path,required=True)
 p.add_argument('--electron-source',type=Path,required=True)
 p.add_argument('--out',type=Path,required=True)
 a=p.parse_args();a.out.mkdir();repo=Path(__file__).resolve().parents[2]
-recipe=repo/'mingw-w64-electron';files=[
+recipe=repo/'tests/previous-recipes/mingw-w64-electron';files=[
  'content/browser/BUILD.gn','extensions/browser/BUILD.gn','net/BUILD.gn',
  'services/network/BUILD.gn','third_party/blink/renderer/core/BUILD.gn',
  'third_party/blink/renderer/platform/BUILD.gn',

@@ -2,7 +2,7 @@
 # Replay the Qt source stages from a makepkg SRCDEST on a Linux host.
 set -eo pipefail
 here=$(dirname "$(realpath "$0")")
-repo=$(realpath "$here/../../..")
+repo=$(realpath "$here/..")
 cache=$(realpath "${1:?Pass the makepkg source cache}")
 work=$(realpath -m "${2:?Pass a new work directory}")
 mkdir "$work"

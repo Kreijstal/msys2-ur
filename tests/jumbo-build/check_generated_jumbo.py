@@ -57,7 +57,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--exclusions', type=Path, required=True)
     parser.add_argument('--recipe', type=Path,
-                        default=Path(__file__).resolve().parent.parent.parent / 'mingw-w64-chromium/PKGBUILD')
+                        default=Path(__file__).resolve().parent.parent.parent / 'tests/previous-recipes/mingw-w64-chromium/PKGBUILD')
     parser.add_argument('--ninja', default='ninja')
     parser.add_argument('--result', type=Path, required=True)
     args = parser.parse_args()

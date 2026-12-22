@@ -4,6 +4,21 @@
 
 ---
 
+## UCRT64 Chromium 160 integration
+
+The `mingw/160` branch uses a shared Chromium 160.0.8195.45 source archive,
+V8 16.0.141.27 and the Chromium base DLLs. Build and install
+[v8-c160](mingw-w64-v8-c160/PKGBUILD) and then
+[chromium-base-c160](mingw-w64-chromium-base-c160/PKGBUILD) before building
+[Chromium](mingw-w64-chromium/PKGBUILD),
+[Electron](mingw-w64-electron/PKGBUILD) or
+[Qt WebEngine](mingw-w64-qt6-webengine/PKGBUILD).
+
+These are source candidates for a test prefix. They use the normal package
+names. See the [build instructions](tests/chromium-160/README.md) and
+[Windows results](tests/chromium-160/validation.md). For released recipes
+and Qt WebEngine for CLANG64, use `master`.
+
 ## Getting Started
 
 1. **Clone the Repository**

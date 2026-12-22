@@ -1,30 +1,41 @@
-# Contributor: Raed Rizqie <raed.rizqie@gmail.com>
+# Qt development snapshot on the shared UCRT64 Chromium 160 SDK.
+# Source candidate. Keep isolated until the complete runtime suite passes.
+# Maintainer: Kreijstal <rainb@tfwno.gf>
 
 _realname=qt6-webengine
 pkgbase=mingw-w64-${_realname}
-pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
-pkgver=6.11.2
-pkgrel=5
-pkgdesc='Qt6 WebEngine module (mingw-w64)'
-arch=(any)
-mingw_arch=('ucrt64' 'clang64')
-url='https://www.qt.io'
-msys2_repository_url="https://code.qt.io/cgit/qt/qtwebengine.git"
-msys2_references=(
-  'archlinux: qt6-webengine'
-  "cpe: cpe:/a:qt:qt"
-)
-# Keep the producer and consumer on the same Chromium jumbo layout.
-# Larger units amortize GCC's Chromium header parsing; preserve local overrides.
-if [[ ${MINGW_PACKAGE_PREFIX} == *clang* ]]; then
-  : "${QTWEBENGINE_JUMBO:=20}"
-else
-  : "${QTWEBENGINE_JUMBO:=50}"
-fi
-license=('spdx:BSD-3-Clause AND GFDL-1.3-no-invariants-only AND GPL-2.0-only AND GPL-3.0-only AND LGPL-3.0-only' 'custom')
-depends=("${MINGW_PACKAGE_PREFIX}-ffmpeg"
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=6.146.0.dev20261217
+pkgrel=1
+_slot=c160
+_chromiumver=160.0.8195.45
+_qtcommit=282bb323d15c8bc6e9518421e365bfbede10b45b
+_qtchromium=754ecd3c2f40827877b32c56d1dab2432059397b
+_qt=qtwebengine-${_qtcommit}
+_src="chromium-${_chromiumver}"
+_archive="${_src}-lite.tar.xz"
+pkgdesc="Qt WebEngine built from source on the shared Chromium 160 base and V8 (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64')
+url="https://www.qt.io"
+msys2_repository_url="https://github.com/qt/qtwebengine"
+license=('spdx:BSD-3-Clause AND LGPL-3.0-only AND GPL-3.0-only' 'custom')
+depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
+         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
+         "${MINGW_PACKAGE_PREFIX}-aom"
+         "${MINGW_PACKAGE_PREFIX}-brotli"
+         "${MINGW_PACKAGE_PREFIX}-crc32c"
+         "${MINGW_PACKAGE_PREFIX}-dav1d"
+         "${MINGW_PACKAGE_PREFIX}-double-conversion"
+         "${MINGW_PACKAGE_PREFIX}-expat"
+         "${MINGW_PACKAGE_PREFIX}-ffmpeg"
+         "${MINGW_PACKAGE_PREFIX}-flac"
+         "${MINGW_PACKAGE_PREFIX}-flatbuffers"
          "${MINGW_PACKAGE_PREFIX}-freetype"
+         "${MINGW_PACKAGE_PREFIX}-gcc-libs"
          "${MINGW_PACKAGE_PREFIX}-harfbuzz"
+         "${MINGW_PACKAGE_PREFIX}-highway"
          "${MINGW_PACKAGE_PREFIX}-icu"
          "${MINGW_PACKAGE_PREFIX}-jsoncpp"
          "${MINGW_PACKAGE_PREFIX}-lcms2"
@@ -32,519 +43,297 @@ depends=("${MINGW_PACKAGE_PREFIX}-ffmpeg"
          "${MINGW_PACKAGE_PREFIX}-libpng"
          "${MINGW_PACKAGE_PREFIX}-libtiff"
          "${MINGW_PACKAGE_PREFIX}-libvpx"
+         "${MINGW_PACKAGE_PREFIX}-libwebm"
          "${MINGW_PACKAGE_PREFIX}-libwebp"
          "${MINGW_PACKAGE_PREFIX}-libxml2"
          "${MINGW_PACKAGE_PREFIX}-libxslt"
+         "${MINGW_PACKAGE_PREFIX}-libyuv>=1974"
+         "${MINGW_PACKAGE_PREFIX}-libzip"
          "${MINGW_PACKAGE_PREFIX}-minizip"
-         "${MINGW_PACKAGE_PREFIX}-nss"
          "${MINGW_PACKAGE_PREFIX}-openh264"
          "${MINGW_PACKAGE_PREFIX}-openjpeg2"
          "${MINGW_PACKAGE_PREFIX}-opus"
+         "${MINGW_PACKAGE_PREFIX}-qt6-base"
+         "${MINGW_PACKAGE_PREFIX}-qt6-declarative"
+         "${MINGW_PACKAGE_PREFIX}-qt6-positioning"
+         "${MINGW_PACKAGE_PREFIX}-qt6-webchannel"
          "${MINGW_PACKAGE_PREFIX}-re2"
          "${MINGW_PACKAGE_PREFIX}-snappy"
-         "${MINGW_PACKAGE_PREFIX}-v8-c140>=14.0.365.10"
-         "${MINGW_PACKAGE_PREFIX}-zlib")
-# -thirdparty only carries the prebuilt Chromium archives, objects and
-# generated sources linked into QtWebEngineCore; nothing loads it at runtime.
-makedepends=("${MINGW_PACKAGE_PREFIX}-${_realname}-thirdparty=${pkgver}"
-             "${MINGW_PACKAGE_PREFIX}-${_realname}-thirdparty>=${pkgver}-5"
-             "${MINGW_PACKAGE_PREFIX}-cc"
+         "${MINGW_PACKAGE_PREFIX}-spirv-tools"
+         "${MINGW_PACKAGE_PREFIX}-swiftshader>=2026.10.14-2"
+         "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
+         "${MINGW_PACKAGE_PREFIX}-woff2"
+         "${MINGW_PACKAGE_PREFIX}-zlib"
+         "${MINGW_PACKAGE_PREFIX}-zstd")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-10"
              "${MINGW_PACKAGE_PREFIX}-cmake"
              "${MINGW_PACKAGE_PREFIX}-directx-headers"
-             "${MINGW_PACKAGE_PREFIX}-flatbuffers"
-             "${MINGW_PACKAGE_PREFIX}-gperf"
+             "${MINGW_PACKAGE_PREFIX}-qt6-tools"
+             "${MINGW_PACKAGE_PREFIX}-qt6-httpserver"
+             "${MINGW_PACKAGE_PREFIX}-python-html5lib"
+             "${MINGW_PACKAGE_PREFIX}-python-protobuf"
+             "${MINGW_PACKAGE_PREFIX}-esbuild"
+             "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
+             "${MINGW_PACKAGE_PREFIX}-go"
+             "${MINGW_PACKAGE_PREFIX}-nasm"
              "${MINGW_PACKAGE_PREFIX}-ninja"
              "${MINGW_PACKAGE_PREFIX}-nodejs"
              "${MINGW_PACKAGE_PREFIX}-pkgconf"
              "${MINGW_PACKAGE_PREFIX}-python"
-             "${MINGW_PACKAGE_PREFIX}-python-html5lib"
-             "${MINGW_PACKAGE_PREFIX}-python-protobuf"
-             "${MINGW_PACKAGE_PREFIX}-qt6-base"
-             "${MINGW_PACKAGE_PREFIX}-qt6-declarative"
-             "${MINGW_PACKAGE_PREFIX}-qt6-httpserver"
-             "${MINGW_PACKAGE_PREFIX}-qt6-positioning"
-             "${MINGW_PACKAGE_PREFIX}-qt6-tools"
-             "${MINGW_PACKAGE_PREFIX}-qt6-webchannel"
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             "${MINGW_PACKAGE_PREFIX}-rust-bindgen"
+             "${MINGW_PACKAGE_PREFIX}-spirv-headers"
+             "${MINGW_PACKAGE_PREFIX}-typescript-go>=7.0.2"
+             "${MINGW_PACKAGE_PREFIX}-vulkan-memory-allocator"
              "bison"
              "flex"
-             "rsync")
-_pkgfn="${_realname/6-/}-everywhere-src-${pkgver}"
-# The private msys2-ur build omits Chromium's multi-gigabyte symbol_level=2
-# output so the primary package fits GitHub's six-hour Windows runner limit.
-_build_type=Release
-source=("https://download.qt.io/official_releases/qt/${pkgver%.*}/${pkgver}/submodules/${_pkgfn}.tar.xz"
-        0001-cmake-configure-fixes.patch
-        0002-chromium-add-mingw-toolchain.patch
-        0003-chromium-base.patch
-        0004-chromium-chrome.patch
-        0005-chromium-components.patch
-        0006-chromium-content.patch
-        0007-chromium-device.patch
-        0008-chromium-gpu.patch
-        0009-chromium-media.patch
-        0010-chromium-net.patch
-        0011-chromium-sandbox.patch
-        0012-chromium-services.patch
-        0013-chromium-tools.patch
-        0014-chromium-ui.patch
-        0015-chromium-v8.patch
-        0016-chromium-others.patch
-        0101-chromium-third-party-angle.patch
-        0102-chromium-third-party-blink.patch
-        0103-chromium-third-party-breakpad.patch
-        0104-chromium-third-party-crashpad.patch
-        0105-chromium-third-party-ffmpeg.patch
-        0106-chromium-third-party-pdfium.patch
-        0107-chromium-third-party-perfetto.patch
-        0108-chromium-third-party-skia.patch
-        0109-chromium-third-party-vulkan.patch
-        0110-chromium-third-party-webrtc.patch
-        0111-chromium-third-party-others.patch
-        0201-gn-mingw-fixes.patch
-        0112-cmake-thirdparty-linking.patch
-        0113-chromium-mingw-followup.patch
-        0114-chromium-private-protoc-tools.patch
-        0115-chromium-private-brotli-tool.patch
-        0116-chromium-system-flatc-tool.patch
-        0117-chromium-system-protobuf-libs.patch
-        0118-chromium-system-jsoncpp-lib.patch
-        0119-chromium-histogram-script-path.patch
-        0120-chromium-crashpad-mingw-arm64-object.patch
-        0121-chromium-nasm-native-paths.patch
-        0122-chromium-delegated-ink-mingw.patch
-        0123-chromium-dawn-tint-msvc-flags.patch
-        0124-chromium-abseil-policy-functions-mingw.patch
-        0125-chromium-d3d12-video-device-mingw.patch
-        0126-chromium-mingw-link-followup.patch
-        0127-chromium-audio-session-observer-mingw.patch
-        0128-chromium-shell-no-atl-mingw.patch
-        0129-chromium-blink-image-encoder-shlwapi-mingw.patch
-        0130-chromium-no-protected-memory-mingw.patch
-        0131-core-no-sandbox-mingw.patch
-        QtSanitizeWebEngineNinja.py
+             "gperf"
+             "git")
+options=('!strip')
+# Windows-only DEPS that the (Linux-made) tarball leaves out.
+_mmr_commit=8b1d8893d126547309f1bab8d8232418aa7c7109
+_webauthn_commit=ef82c157125a0490e05f6ea82a7adb1b8e1bad08
+source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
+        "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
+        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
+        "${_qt}.tar.gz::https://codeload.github.com/qt/qtwebengine/tar.gz/${_qtcommit}"
         QtWebEngineNinjaGraph.py
-        QtRepairWebEngineNinja.py
-        test_qt_repair_webengine_ninja.py
-        test_qt_sanitize_webengine_ninja.py
-        test_qt_webengine_thirdparty_object_manifest.cmake
-        0140-cmake-extra-gn-args.patch
-        0141-chromium-jumbo-collisions.patch)
-sha256sums=('6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163'
-            '5649b60ed8b8f5d066e4870c8c3ccf13024204b5613e4a949ff97b309d679276'
-            '16221ed5a9414f5c965cd8a5efa6d9ccd2aec88b3d5ef5f8e811546ae7a39927'
-            'c9e9ff822ba4c7e76624b655e78a3018989fef9b667b2cc246fe34e1f594976b'
-            '3308eb7d4245ada89f7a996d8345301028d8a399ef1e4a4524aac0d9f7081b2a'
-            'ba11e35584159acce6dd8c78a4c81c77d30b71185e8a30bf1cef4bd22b1d42ca'
-            'a8e3842a4331ed419beb5a8f2e2ab291579c0ef30fc73acc69e5a08aa19ef4f7'
-            '37d24381a5ae4ab252d1488f1197588214dbb921fe3fbf023cf18aacae9018ff'
-            '07a16968a106e9ddcdee7631049240c545632c985dc7f95a66e14c6cf242e6e1'
-            '0e495d6080ad873a4d483f95a64f97932694290cab06a2ab44a9fcf79508d370'
-            '15c5f7432086052c12ad3fa72bcb04d31825e54147efaa330f7869bbcdca7d12'
-            '3db927f47a56976e438fb37086406f1a4e2225f347384936ab06aafa57c11356'
-            '478c1c99a02f075ead86ab93b02e34220b1e4b7a48965aab7ecc21b5b62a6199'
-            'bdea737aab8ae9a5de35a09b625bd5cd7916e48634407f14a81c44f8f311c4ea'
-            'f9317cb7e0563e84d2d949ad2145e5919a2198cae478a6e23f64522fe74dd6cb'
-            '2b076a478341aa3341e03c21587e8f3ec6ccebb33753bb8002fb8cba74b08ca1'
-            '4c374d67ee2bea7ab695282a8dd124fe87b0e6436da155e07278cc291c2bbb96'
-            '0f5e7b7550b7c01df1e19691cc97631e4823902391eb052a7bd26ac11c69496b'
-            '1bacf19c987285dd103603ed701f574ea7f1aead9e842e75891801dddad181c9'
-            'a022dbb4aae6a23ca8303c1eb9f1468c57825d5958aa1cd44e29e3353f4f9965'
-            'c3b79ed05920456d5a8cb54e7221809dcad3b0c67527b2f9c4506327b44b7af4'
-            '388cfdffa78f6227f3fb0155b52549bc961156c8e88cce4c8a54c2165595c419'
-            'ddcf8ff6b3ae6f2ddc1fe2c2398f2c31e45d80a76a36784282fb4319b951fd57'
-            '4d6167c67dcefa8156309987f74c21afe1dd92b2b463b9e2a5cd620f2811cd13'
-            '746cda436f132b6bd0950333690ea720326763a59ba1c579a205deb73887d691'
-            '511c6b3e059ae086e18c43885793119be5e5d14d6037464c8bcd22f46d63c281'
-            '263759790b3c3d7a6fcd2332b38226d7b244dff8ab8410fd471a3f5f7b096db3'
-            'f826ee5636ed1cd24c39989236e942959bb3b3e45e7f007eaef54e5f50b88a25'
-            '2b346ec92699b20458f3df5733f8792ef75ea824d24782ded211c0ac0258a249'
-            '6f435f96c7ef141f264bd4f19c792e9510a0467aba345a7e4bdbfcfabe37bc10'
-            'f63a316686ab895a892feee12379fbbc26497bc6b3f141d86f69c6bf06173780'
-            '2930aa8ec6709b9b42e1a1eb0c49d42968ef17c149dc58766540e446e1bb603e'
-            '6bea17fb13ae8f94ee6daf48e8ac4324b6e52a4898c550f22a08e663047cdb08'
-            '27c5e5633cbd44bdc67f959da9626a3f747336acdacbcef525e4e7c9d874de6e'
-            '85d4e32c37184cf81ce7bd709d7e5664371c00500c7399f5aa52cfaa414c72bb'
-            'ec1a322985326ac80d19b36c34ba95a4794d7623ae6c6780f937e56f130e4405'
-            '1424fd1dbf826d0e3c993ad177acb3a23965bf26cd6877dc0c07e1ec6e4cb478'
-            'a75c7fe64a861a71ea8c21aa41c6fa89c4e393cebc2af8cc3716f357a6ff794c'
-            'a22ba841a451f6bf31c0018228987d439eda4028de36571a66cda74c0e9fe3c3'
-            '098583d991c892281c285cc1f2437595b8f0746bd92f0ecd34e91d3da3e708d9'
-            'fdd461633de4116b20b51d3271f0467e97ffe9fa2550e4e385b653e483e24729'
-            '58b53bb8e67a42b25c4dc906e3bd7a03384cc9622b65b804c07ead8e6460462a'
-            'fcdb3e8692154d408f53625fbaabfa23051be4f1c38eca5c921e3bdeb57d3588'
-            'b5fb929bf6ab66c29982a3d6794d12bcad7a5e3988547fa90e37fc9635856263'
-            '0699467fb862f1059d718ff1b27794c152e72f5efcccf12d99540eba2640e2d6'
-            'b5b3a3572185af397251021823ae73be0f4749fc4aadf0bbce92a9cb1dc09407'
-            'de6f044ca6c015ed365a0908c951caa7328da90ccc7fc1494dd990921157ec8c'
-            '11c26bdfeeae82f75d3718ff4bcb4c7078021de8b2ffc0a77c77ca066439db48'
-            '83bdcd0f06b5dc0d71a4bc6941fe0c862b49fa8ec903d29217b93562e4c516a0'
-            '9e197d2baf6aefdc099c284f91016e0a94f564248058a1a0660b8c62eb0e1da2'
+        "https://github.com/qt/qtwebengine-chromium/commit/aa0123710d6460d43dbd4f6ce317a60e1143edf6.patch"
+        "https://github.com/qt/qtwebengine-chromium/commit/c1ad8f3157adeda60af6d89ec3a61e080e943fc1.patch"
+        0001-adapt-core-apis.patch
+        0002-chromium-url.patch
+        0003-chromium-qtcore.patch
+        0004-qt-cmake.patch
+        0005-cookie-filter.patch
+        core-graph.sh
+        core-graph.cmake
+        url-patches.sh
+        configure.sh
+        render.cmake
+        response_files.py
+        check_api.py
+        check_generated.py
+        check_profile.sh
+        profile.cpp)
+noextract=("${_archive}")
+sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
+            'SKIP'
+            'SKIP'
+            '9d9be5c00705cf3fbadd6d1db6103277bf146f68980e5a27e3eb1755fc6f2afc'
             '38f976011201c1c6434c2d247bf8f254d6ecc06c8f7579cf6edb35c2337a3d87'
-            '5fe5e418e220e5cc3e2dbaa5e1b8b281eee5d2707fd6d97184e66fd1c719a5c9'
-            '1a55fc25c2132d0c08041774ac912ddc391cc707154093f3a2d46488e8908896'
-            'ad38921629b292fc55485a4402d3bf2517120ac35838ea1390e48ecb05ec9a11'
-            'eeceda7fcdd83f789a196f01965f13dc81790f38e89dde3b06f76dcd69d7eafd'
-            '92e5427a1104355c68c76517352e92e8a179d64783b266300007931788a3ff2c'
-            '7291c5421e14f07f1269487785b051086b1ac77de33a5b25a954caa4245a8a86')
-
-
-apply_patch_with_msg() {
-  for _patch in "$@"
-  do
-    msg2 "Applying ${_patch}"
-    patch -Np1 -i "${srcdir}/${_patch}"
+            '821ced19a7c4eae1948bc9ff96908bd4f77fdad404bbb4ae3690e11d11e48cab'
+            '755a02bb32306c2e54a70e03cbd0d5787949e40eacd29b9f219dc82d3a32562a'
+            '6a8c3ebaa01c02b8d57dc6593ca7c062324a6b85aa168d02b0b248db63ca65ae'
+            '1e3c2377bc1055675de627e87d91ba452f5e837bdccd1ed5308241a7c8047c7b'
+            'b491ef65edc6af6d3ba3982e4140476d7f54e4770093be07655b615bd4e668ca'
+            'e0341b988a68295cb113f6efc37686d72810fd3831032a453c11b82dbb48967e'
+            'f3a76e91396d878dc92dc76681d4208d9dce346e79d3bad2bdb271735b2cb422'
+            'd70e76c4baba5d51b258cd049550a43eb0e537df8bd2837a324e00190ec9f87c'
+            '78a1e8d1ea90d1d996b5c755b82690b487654a998c21cf174d0243a2822634c6'
+            '8a9f7c2ecff48db7d2ad65c026b180b7380bd37612ee09536f85b7cf9f789e2f'
+            '6da8a7e437a5ca06944842351d0b6d31a31150d75bd017b1880f4cfc2cd922b7'
+            '27fc4a7f22fa996c5d289c0d9caca66c0eb1f077ec3475ac7ff267b45927360c'
+            '86e8c8d68f35a408c8b6db6b81673f29dfee01e6cf01b0d2e980d24c1a9e699a'
+            '13411ef8322e4938f8ae9c81c355bb44b10e3d9c14111a35ffedcee465a49f64'
+            '40f7ff573e476fe7afdf9c61efccc0d8c3bd930a2b01bfb2d70243eb37849b81'
+            '5bdeacfffed121248d3fed93cfcb55739d7b0615bcfa7474b70a94633ebff066'
+            'eecd1b77bb812ec2e88558acde5e62a3f0e8b0fa81e1748990ae2f34cb3d9e2b')
+# Only Qt's browser, resource and Mojo additions come from its Chromium tree.
+# Keep the download names unique and pin every input, including both PNGs.
+_qtfiles=(
+  chrome/browser/profiles/profile.h
+  chrome/browser/profiles/profile.cc
+  extensions/common/api/_webengine_api_features.json
+  qtwebengine/browser/BUILD.gn
+  qtwebengine/browser/default_100_percent/qt.png
+  qtwebengine/browser/default_100_percent/qtwebengine.png
+  qtwebengine/browser/devtools_discovery_page.html
+  qtwebengine/browser/extensions/api/BUILD.gn
+  qtwebengine/browser/extensions/api/resources_private/resources_private_api.cc
+  qtwebengine/browser/extensions/api/resources_private/resources_private_api.h
+  qtwebengine/browser/extensions/api/tabs/tabs_api.cc
+  qtwebengine/browser/extensions/api/tabs/tabs_api.h
+  qtwebengine/browser/extensions/api/webrtc_desktop_capture_private/webrtc_desktop_capture_private_api.cc
+  qtwebengine/browser/extensions/api/webrtc_desktop_capture_private/webrtc_desktop_capture_private_api.h
+  qtwebengine/browser/extensions/resources/BUILD.gn
+  qtwebengine/browser/extensions/resources/extensions_list.html
+  qtwebengine/browser/extensions/resources/extensions_list.ts
+  qtwebengine/browser/extensions/resources/extensions_ui_browser_proxy.ts
+  qtwebengine/browser/extensions/resources/extensions_ui_qt.css
+  qtwebengine/browser/extensions/resources/extensions_ui_qt.html
+  qtwebengine/browser/extensions/resources/toolbar.html
+  qtwebengine/browser/extensions/resources/toolbar.ts
+  qtwebengine/browser/extensions/webui/BUILD.gn
+  qtwebengine/browser/extensions/webui/extensions_ui_qt.mojom
+  qtwebengine/browser/pdf/BUILD.gn
+  qtwebengine/browser/pdf/pdf_extension_util.cc
+  qtwebengine/browser/pdf/pdf_extension_util.h
+  qtwebengine/browser/qt_webengine_resources.grd
+  qtwebengine/browser/qtwebchannel.mojom
+  qtwebengine/browser/qtwebenginepage.mojom
+  qtwebengine/browser/version_ui/qt_version.css
+  qtwebengine/browser/version_ui/qt_version.html
+  qtwebengine/common/BUILD.gn
+  qtwebengine/common/extensions/api/BUILD.gn
+  qtwebengine/common/extensions/api/pdf_viewer_private.idl
+  qtwebengine/common/extensions/api/resources_private.idl
+  qtwebengine/common/extensions/api/schema.gni
+  qtwebengine/common/extensions/api/tabs.json
+  qtwebengine/common/extensions/api/webrtc_desktop_capture_private.idl
+  qtwebengine/common/media/webrtc_logging.mojom
+  qtwebengine/common/plugin.mojom
+  qtwebengine/common/renderer_configuration.mojom
+  qtwebengine/toolchain/gcc/BUILD.gn
+  qtwebengine/toolchain/msvc/BUILD.gn
+  qtwebengine/toolchain/toolchain.gni
+  qtwebengine/userscript/BUILD.gn
+  qtwebengine/userscript/user_script_data.h
+  qtwebengine/userscript/user_script_data_mojom_traits.cc
+  qtwebengine/userscript/user_script_data_mojom_traits.h
+  qtwebengine/userscript/userscript.mojom
+)
+for _file in "${_qtfiles[@]}"; do
+  source+=("qt152-${_file//\//_}::https://raw.githubusercontent.com/qt/qtwebengine-chromium/${_qtchromium}/chromium/${_file}")
+done
+sha256sums+=(
+  'b9316ccc86e6ee575e49be32f4b9cfc240cb83dc4d03ff8ea0b1fc52117f25b6'
+  'a92c9e0e930266af9c1cdbab266f673cfbe0c3c1f5b44d67aedc8dda2991975e'
+  '4f3d1ccd83b85fd97f81529ee8ffeded26ed179ee23bbec82e54df5a78c4af9c'
+  '66b73ccfd5e9cdd5ba473bb65b2ea4b150b482860ebbdfec8fa933ce8bb37c94'
+  '18d8d6a404895741387e7196a5989bb5c1bce5e4bb4d158ab69dffc21ae1866e'
+  '6945813f65f59d8abe255cb1c8899d604e3d029d791ee0d4599e72bc9cffcbf3'
+  '4c09a9d3de9be0d6cf977de88737773b0d021ec64d8b3d33dfc81e927e6314b9'
+  '67d2e7c6be6e36100838116477b27b8f587906f507d8eac40ac33d1b219e5eaa'
+  '80f5f7b54c65f2f8fef1e3cb4abdcc871bf8414a300bcf6657f6016c3d05b495'
+  'f6ea4cec489971e075036efd7e76923bbda316dac1eeb34b5a1ae684cb5b54d9'
+  '5bfb0500fa088a2debc4b8d2d3e27afb88a8bd28d2ed5cdaac8acb5475c6b11b'
+  'e9187fc84c1a0bd1b365e37e764f7e332df4f5cb2c9b72f4f67bd8dc62c12046'
+  'e9c593140c71975d42ba3351b7af5a0eebdcc222e629d32a161d8ae91cb32d2c'
+  'b9f066bb7646dea579b8d8380d8c7556278176e04f3b81c492ece597a0299446'
+  '3e2028a192922017182512c456828e68a2ecf2851fbfd20137f47cffa32547c9'
+  '59cb177b9701c8480e576846071aa4e09ec03f57ddef0f303a7f2ef81c9f863e'
+  '04a234a5aad5d0def15abd501d807fb350f3b9299f8bc8b3e0608a84bf3d461b'
+  '49ff2bf06ec62b98d853cbeaf89caae16c39d7734a50d9e1d34695467a309801'
+  'e0f4edd135f0936a89774e6c12aa47acb0c1f7115dce1e66211d9ab59e926089'
+  '930460f8ed862349d90fd9b7c30115ea79afc5876997742da3472d864c8f7eeb'
+  '5b29766a33a6e482ca85b894f9f3197b5663ac9d85d356ef895060fe30790a7f'
+  '4b41a8eb3deac4a429dfb56ea16e292751b8a313840a1829e7c8ceaf5d796477'
+  'da5f93784c342e3293dea4b1f11a146fafe11645e9f1814d5c9d8af14b986f6e'
+  'e302c4528f03327d1111934607aa074aa8d2486f9eeb2bd0a2bcaed4d4127c36'
+  '5e3f961478d22c51e5f2ee0279f7325a916fab4c68e76fba413a3384a454efe5'
+  '357d0b83340ece8329d044cfefd2931f1409081930b63e037c34ab55eeb3b0ab'
+  'd2dde40d6aec5163780e344b3076ce7405c3bf23488996b44a1a8606093485a2'
+  '2092c618080667f5322aa2b08146db8d59c82ca0427f247e0eb8aaaea2dbdf53'
+  'f0f80456b0bac283704d77cf0bd64f58fe1a28a2450df3e0b8d910f0ff5b23b6'
+  '98151b836f27253e8fbffa70817777d3ed50941ae139f17b5f73b7df34d0c487'
+  '777e6f79704e225db7e9ef01ea649a074ebd9cf83dffd51f4763ea9789b5ede0'
+  'b88692637d44fafa586f9467d769b97d8b63a0fec2aa0b3a456a9de3ee7da37c'
+  '7fd1161950bfc90bd8a19b758484d7287ccf56ecbbff24ac1e3d0937297e6c00'
+  '990d11e7b22d6efe6a96865dd3a232e83d2741baf6f64f5f7aa17ab13d528ad0'
+  '2845c4b88824846eb8e9833298444a3f928015a352b350b7186edacf45fa1c1f'
+  'ddc36324f0ea21ba41c6a40ad5e42475c6a45ed36006e24a01c9b6185b826c16'
+  '712c49d3b78f7256eac33ead66fa4953cb763efb14e051eb2984ca3f027ca9a2'
+  '44a46312b9b1c0788a438511b416840b926ae51f8404cad639febbd5acf3e1df'
+  'faa6a3ce839db99b307c93d4c9773fddd15e998222405e00cee5da6d90e25a23'
+  '390d0e35b021bc9b4c8ccef77f0ef33beacf3aa481ca63b34dc7e1345d10a9c8'
+  'ba48e5f3b7a67d56812638c4688e18bd46a3615e81adcbab6c3ff83a20ebeeaf'
+  '96cdaf8c46fe6a785fc73e8605b21d09bde471924644eef428a79c74a606e07e'
+  '9f1df9ec61061912148693c189d12b990cf2e54ff15415b43b631e6750f32096'
+  'ee2cca2409c76064e01c6dec6915fad70d8f6099368c43401c052ebc4a0d6ac9'
+  'ffda5724874c424d015d204909b80d1c8c73a1df6edf1abce93ed63088b9d866'
+  '5e0509020cef72a59bc4c1526e6bb1db0af9d63c9145cc1da975147fb8da2848'
+  '897612a7c6e53d7aea8f50c099d6ef83ebb43293125f4b14daa1adbd42e04ebf'
+  '7439f953c950716073e18a37f4d4586cdb5d1a93e4eddc4dcf12caf0ddb3587a'
+  'b9c2f140ca9adfc4de04cd2486c344470555b9ee586b3b54f5f61d8a5fc9309a'
+  '37f7dbfad7aa9db23c258462456340ea9ab8b5b1011bc0b66c0c0735e4553593'
+)
+_integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
+_qt_additions() {
+  local _file _target
+  for _file in "${_qtfiles[@]}"; do
+    _target=${_file#extensions/common/api/}
+    install -Dm644 "qt152-${_file//\//_}" "qt-additions/${_target}"
   done
+  install -Dm644 {aa0123710d6460d43dbd4f6ce317a60e1143edf6,c1ad8f3157adeda60af6d89ec3a61e080e943fc1}.patch -t qt-additions/
 }
 
 prepare() {
-  python "${srcdir}/test_qt_repair_webengine_ninja.py"
-  python "${srcdir}/test_qt_sanitize_webengine_ninja.py"
-
-  cd ${_pkgfn}
-
-  apply_patch_with_msg \
-    0001-cmake-configure-fixes.patch \
-    0002-chromium-add-mingw-toolchain.patch \
-    0003-chromium-base.patch \
-    0004-chromium-chrome.patch \
-    0005-chromium-components.patch \
-    0006-chromium-content.patch \
-    0007-chromium-device.patch \
-    0008-chromium-gpu.patch \
-    0009-chromium-media.patch \
-    0010-chromium-net.patch \
-    0011-chromium-sandbox.patch \
-    0012-chromium-services.patch \
-    0013-chromium-tools.patch \
-    0014-chromium-ui.patch \
-    0015-chromium-v8.patch \
-    0016-chromium-others.patch \
-    0101-chromium-third-party-angle.patch \
-    0102-chromium-third-party-blink.patch \
-    0103-chromium-third-party-breakpad.patch \
-    0104-chromium-third-party-crashpad.patch \
-    0105-chromium-third-party-ffmpeg.patch \
-    0106-chromium-third-party-pdfium.patch \
-    0107-chromium-third-party-perfetto.patch \
-    0108-chromium-third-party-skia.patch \
-    0109-chromium-third-party-vulkan.patch \
-    0110-chromium-third-party-webrtc.patch \
-    0111-chromium-third-party-others.patch \
-    0201-gn-mingw-fixes.patch \
-    0112-cmake-thirdparty-linking.patch \
-    0113-chromium-mingw-followup.patch
-
-  cmake \
-    -DHELPER="${PWD}/cmake/QtWebEngineThirdPartyObjectManifest.cmake" \
-    -DWORKDIR="${srcdir}/qt-object-manifest-test-${MSYSTEM}" \
-    -P "${srcdir}/test_qt_webengine_thirdparty_object_manifest.cmake"
-
-  msg2 "Applying 0119-chromium-histogram-script-path.patch"
-  patch -Np1 -i "${srcdir}/0119-chromium-histogram-script-path.patch"
-
-  msg2 "Applying 0120-chromium-crashpad-mingw-arm64-object.patch"
-  patch -Np1 -i "${srcdir}/0120-chromium-crashpad-mingw-arm64-object.patch"
-
-  msg2 "Applying 0121-chromium-nasm-native-paths.patch"
-  patch -Np1 -i "${srcdir}/0121-chromium-nasm-native-paths.patch"
-
-  msg2 "Applying 0122-chromium-delegated-ink-mingw.patch"
-  patch -Np1 -i "${srcdir}/0122-chromium-delegated-ink-mingw.patch"
-
-  msg2 "Applying 0123-chromium-dawn-tint-msvc-flags.patch"
-  patch -Np1 -i "${srcdir}/0123-chromium-dawn-tint-msvc-flags.patch"
-
-  msg2 "Applying 0124-chromium-abseil-policy-functions-mingw.patch"
-  patch -Np1 -i "${srcdir}/0124-chromium-abseil-policy-functions-mingw.patch"
-
-  msg2 "Applying 0125-chromium-d3d12-video-device-mingw.patch"
-  patch -Np1 -i "${srcdir}/0125-chromium-d3d12-video-device-mingw.patch"
-
-  msg2 "Applying 0126-chromium-mingw-link-followup.patch"
-  patch -Np1 -i "${srcdir}/0126-chromium-mingw-link-followup.patch"
-
-  msg2 "Applying 0127-chromium-audio-session-observer-mingw.patch"
-  patch -Np1 -i "${srcdir}/0127-chromium-audio-session-observer-mingw.patch"
-
-  msg2 "Applying 0128-chromium-shell-no-atl-mingw.patch"
-  patch -Np1 -i "${srcdir}/0128-chromium-shell-no-atl-mingw.patch"
-
-  # These three land before the third_party tree is swapped in below, because
-  # -thirdparty applies them too: its copy already carries the third_party side
-  # of each, so re-applying afterwards fails as "previously applied".  Patching
-  # first keeps 0117's components/ hunk, which lies outside the swapped tree.
-  msg2 "Applying 0116-chromium-system-flatc-tool.patch"
-  patch -Np1 -i "${srcdir}/0116-chromium-system-flatc-tool.patch"
-
-  msg2 "Applying 0117-chromium-system-protobuf-libs.patch"
-  patch -Np1 -i "${srcdir}/0117-chromium-system-protobuf-libs.patch"
-
-  msg2 "Applying 0118-chromium-system-jsoncpp-lib.patch"
-  patch -Np1 -i "${srcdir}/0118-chromium-system-jsoncpp-lib.patch"
-
-  # Patch Blink before swapping in -thirdparty's already-patched tree.
-  msg2 "Applying 0141-chromium-jumbo-collisions.patch"
-  patch -Np1 -i "${srcdir}/0141-chromium-jumbo-collisions.patch"
-
-  rm -rf src/3rdparty/chromium/third_party
-  rsync -a \
-    "${MINGW_PREFIX}/share/qt6-webengine-private/chromium/third_party" \
-    src/3rdparty/chromium/
-
-  # Chromium roots whose currently required object and archive outputs are all
-  # supplied by -thirdparty. Emptying their translation units avoids redundant
-  # compiles; partially supplied roots such as cc and unsupplied roots such as
-  # gin must remain intact for their first-party archives.
-  # They cannot simply be deleted: archive order-only stamps make Ninja load the
-  # source edges even when the exact packaged outputs replace their products.
-  # Headers are kept -- consumer-side code still includes them.
-  local _supplied_subtree
-  for _supplied_subtree in url ipc crypto sql; do
-    find "src/3rdparty/chromium/${_supplied_subtree}" \
-      \( -name '*.cc' -o -name '*.cpp' -o -name '*.mm' \) \
-      -exec truncate -s 0 {} +
-  done
-
-  msg2 "Applying 0114-chromium-private-protoc-tools.patch"
-  patch -Np1 -i "${srcdir}/0114-chromium-private-protoc-tools.patch"
-
-  msg2 "Applying 0115-chromium-private-brotli-tool.patch"
-  patch -Np1 -i "${srcdir}/0115-chromium-private-brotli-tool.patch"
-
-  # Patches third_party/blink, so it must follow the swap above.
-  msg2 "Applying 0129-chromium-blink-image-encoder-shlwapi-mingw.patch"
-  patch -Np1 -i "${srcdir}/0129-chromium-blink-image-encoder-shlwapi-mingw.patch"
-
-  msg2 "Applying 0130-chromium-no-protected-memory-mingw.patch"
-  patch -Np1 -i "${srcdir}/0130-chromium-no-protected-memory-mingw.patch"
-
-  msg2 "Applying 0131-core-no-sandbox-mingw.patch"
-  patch -Np1 -i "${srcdir}/0131-core-no-sandbox-mingw.patch"
-
-  msg2 "Applying 0140-cmake-extra-gn-args.patch"
-  patch -Np1 -i "${srcdir}/0140-cmake-extra-gn-args.patch"
-
-  # Chromium uses the shared V8 of its generation instead of compiling its own.
-  python "${MINGW_PREFIX}/share/v8-c140/integration/apply.py" --hide-bundled src/3rdparty/chromium
+  source "${_integration}/prepare.sh"
+  local _tree="${srcdir}/${_qt}/src/3rdparty/chromium"
+  # Only remove the extraction owned by this package build.
+  rm -rf "${_tree}" "${srcdir}/qt-additions"
+  _qt_additions
+  chromium_extract "${srcdir}/${_archive}" "${_tree}"
+  chromium_patch "${_tree}"
+  GIT_CEILING_DIRECTORIES="${srcdir}" bash core-graph.sh "${_qt}" qt-additions "${_tree}"
+  patch --binary --batch -s -F0 -Np1 -d "${_qt}" -i "${srcdir}/0004-qt-cmake.patch"
+  chromium_unbundle "${_tree}" "${_integration}/crubit" \
+    "$(cygpath -m "${MINGW_PREFIX}/share/v8-${_slot}/integration")"
+  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" "${_tree}/third_party/node/win/node.exe"
+  chromium_browser_tools "${_tree}"
 }
 
 build() {
-  [[ ${QTWEBENGINE_JUMBO} =~ ^[0-9]+$ ]] || {
-    error "QTWEBENGINE_JUMBO must be a nonnegative integer"; return 1;
-  }
-  export NINJAFLAGS="${NINJAFLAGS:--j$(nproc)}"
-  export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
-  local -a _jumbo_cmake
-  if [[ ${QTWEBENGINE_JUMBO} == 0 ]]; then
-    _jumbo_cmake=(-DFEATURE_webengine_jumbo_build=OFF)
-  else
-    _jumbo_cmake=("-DFEATURE_webengine_jumbo_build=${QTWEBENGINE_JUMBO}")
-  fi
-  # Never splice archives/objects built with a different jumbo partition.
-  /usr/bin/python3 - "${MINGW_PREFIX}/share/qt6-webengine-private/build-profile.json" "${QTWEBENGINE_JUMBO}" "${pkgver}" <<'PYPROFILE'
-import json,sys
-from pathlib import Path
-path=Path(sys.argv[1])
-if not path.is_file():
-    raise SystemExit("Rebuild qt6-webengine-thirdparty >=6.11.2-5: missing jumbo build profile")
-profile=json.loads(path.read_text())
-if profile != {"qt_version":sys.argv[3],"build_type":"Release","jumbo_merge_limit":int(sys.argv[2])}:
-    raise SystemExit("Rebuild qt6-webengine-thirdparty with the same QTWEBENGINE_JUMBO and Release profile")
-PYPROFILE
-
-  local _build_tmp="${srcdir}/build-tmp-${MSYSTEM}"
-  rm -rf "${_build_tmp}"
-  install -d "${_build_tmp}"
-  export TMPDIR="${_build_tmp}"
-  export TMP="${_build_tmp}"
-  export TEMP="${_build_tmp}"
-  export NODEJS_EXECUTABLE="${MINGW_PREFIX}/bin/node.exe"
-  local _v8_manifest="$(cygpath -m "${MINGW_PREFIX}")/share/v8-c140/build-manifest.json"
-  local _debug_prefix="/usr/src/debug/${_realname}-${pkgver}"
-  local _srcdir_win="$(cygpath -m "${srcdir}")"
-  local _prefix_map_flags="-ffile-prefix-map=${srcdir}=${_debug_prefix} -ffile-prefix-map=${_srcdir_win}=${_debug_prefix}"
-  export CFLAGS+=" ${_prefix_map_flags}"
-  export CXXFLAGS+=" ${_prefix_map_flags}"
-  export CPPFLAGS+=" ${_prefix_map_flags}"
-
-  MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
-  cmake -Wno-dev \
-    -GNinja \
-    "${_jumbo_cmake[@]}" \
-    -DCMAKE_BUILD_TYPE=${_build_type} \
-    -DCMAKE_INSTALL_PREFIX=${MINGW_PREFIX} \
-    -DPython3_EXECUTABLE=${MINGW_PREFIX}/bin/python \
-    -DQT_FEATURE_qtpdf_build=OFF \
-    -DQT_FEATURE_webengine_webrtc=OFF \
-    -DQT_FEATURE_webenginedriver=OFF \
-    -DQT_FEATURE_webengine_system_ffmpeg=ON \
-    -DQT_FEATURE_webengine_system_freetype=ON \
-    -DQT_FEATURE_webengine_system_harfbuzz=ON \
-    -DQT_FEATURE_webengine_system_icu=ON \
-    -DQT_FEATURE_webengine_system_lcms2=ON \
-    -DQT_FEATURE_webengine_system_libjpeg=ON \
-    -DQT_FEATURE_webengine_system_libopenjpeg2=ON \
-    -DQT_FEATURE_webengine_system_libpng=ON \
-    -DQT_FEATURE_webengine_system_libtiff=ON \
-    -DQT_FEATURE_webengine_system_libvpx=ON \
-    -DQT_FEATURE_webengine_system_libwebp=ON \
-    -DQT_FEATURE_webengine_system_libxml=ON \
-    -DQT_FEATURE_webengine_system_minizip=ON \
-    -DQT_FEATURE_webengine_system_openh264=ON \
-    -DQT_FEATURE_webengine_system_opus=ON \
-    -DQT_FEATURE_webengine_system_re2=ON \
-    -DQT_FEATURE_webengine_system_snappy=ON \
-    -DQT_FEATURE_webengine_system_zlib=ON \
-    -DQTWEBENGINE_THIRDPARTY_ARCHIVE_LIST_FILE="${MINGW_PREFIX}/lib/qt6-webengine-private/qtwebengine-thirdparty-archives.rsp" \
-    -DQTWEBENGINE_THIRDPARTY_OBJECT_LIST_FILE="${MINGW_PREFIX}/lib/qt6-webengine-private/qtwebengine-thirdparty-objects.rsp" \
-    -DQTWEBENGINE_THIRDPARTY_OBJECT_LIBRARY="${MINGW_PREFIX}/lib/qt6-webengine-private/libQt6WebEngineThirdPartyObjects.a" \
-    -DQTWEBENGINE_THIRDPARTY_SANDBOX_LIBRARY="${MINGW_PREFIX}/lib/qt6-webengine-private/libQtWebEngineCoreSandbox.a" \
-    -DQTWEBENGINE_PRIVATE_CHROMIUM_INCLUDE_DIR="$(cygpath -m "${MINGW_PREFIX}/share/qt6-webengine-private/chromium")" \
-    -DQTWEBENGINE_PRIVATE_TOOL_DIR="$(cygpath -m "${MINGW_PREFIX}/lib/qt6-webengine-private/bin")" \
-    "-DQT_WEBENGINE_EXTRA_GN_ARGS=use_system_v8=true;system_v8_runtime=\"ucrt64\";system_v8_manifest=\"${_v8_manifest}\"" \
-    -DQT_SHOW_EXTRA_IDE_SOURCES=OFF \
-    -S ${_pkgfn} \
-    -B build-${MSYSTEM}
-
-  install -d "build-${MSYSTEM}/src/core/${_build_type}/AMD64/gen"
-  # WebUI actions consume generated JSON, JavaScript, TypeScript and protocol
-  # data as well as headers. Copy the complete generated set packaged upstream.
-  rsync -a \
-    --include='*/' \
-    --include='*.h' \
-    --include='*.grd' \
-    --include='*.grdp' \
-    --include='*.html' \
-    --include='*.css' \
-    --include='*.json' \
-    --include='*.js' \
-    --include='*.ts' \
-    --include='*.pdl' \
-    --include='third_party/devtools-frontend/***' \
-    --exclude='*' \
-    "${MINGW_PREFIX}/share/qt6-webengine-private/chromium/gen/" \
-    "build-${MSYSTEM}/src/core/${_build_type}/AMD64/gen/"
-  # The sanitizer turns every fully-copied generated edge into a phony leaf.
-  # Keeping this manifest data-driven avoids rebuilding a generator just because
-  # its output happens to be TypeScript, protocol data, or a future WebUI type.
-  local _prebuilt_gen_manifest="${srcdir}/qtwebengine-prebuilt-gen-${MSYSTEM}.rsp"
-  (
-    cd "build-${MSYSTEM}/src/core/${_build_type}/AMD64"
-    find gen -type f -print | sort
-  ) > "${_prebuilt_gen_manifest}"
-
-  cmake --build build-${MSYSTEM} \
-    --target src/core/run_core_NinjaReady \
-    --parallel "${NUMBER_OF_PROCESSORS:-2}"
-  # Native Windows python: hand it a mixed path, a bare /ucrt64/... resolves
-  # against the current drive and silently finds nothing.
-  python "${srcdir}/QtSanitizeWebEngineNinja.py" \
-    "build-${MSYSTEM}/src/core/${_build_type}/AMD64" \
-    "$(cygpath -m "${MINGW_PREFIX}/lib/qt6-webengine-private")" \
-    "${_prebuilt_gen_manifest}"
-
-  local _ninja_dir="build-${MSYSTEM}/src/core/${_build_type}/AMD64"
-  # Runs on the sanitized graph, so the edges dropped above are not considered.
-  python "${srcdir}/QtRepairWebEngineNinja.py" "${_ninja_dir}"
-
-  local _private_obj_dir="${MINGW_PREFIX}/lib/qt6-webengine-private/obj"
-  local _private_archive
-  local _relative_archive
-  local _archive_destination
-  while IFS= read -r _private_archive; do
-    _private_archive="${_private_archive%$'\r'}"
-    _private_archive="${_private_archive#\"}"
-    _private_archive="${_private_archive%\"}"
-    [[ -f "${_private_archive}" ]] || continue
-    _relative_archive="${_private_archive#${_private_obj_dir}/}"
-    [[ "${_relative_archive}" != "${_private_archive}" ]] || continue
-    _archive_destination="${_ninja_dir}/obj/${_relative_archive}"
-    install -d "${_archive_destination%/*}"
-    ln -f "${_private_archive}" "${_archive_destination}" 2>/dev/null \
-      || cp -f "${_private_archive}" "${_archive_destination}"
-  done < "${MINGW_PREFIX}/lib/qt6-webengine-private/qtwebengine-thirdparty-archives.rsp"
-
-  cmake --build build-${MSYSTEM}
+  export NINJAFLAGS="${NINJAFLAGS:--j2}"
+  export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$(cygpath -m "${MINGW_PREFIX}/bin/node.exe")"
+  bash configure.sh "${_qt}" "${srcdir}"
+  local -a _flags
+  read -ra _flags <<< "${NINJAFLAGS}"
+  ninja -C qt-build "${_flags[@]}"
 }
 
-package_qt6-webengine() {
-  depends+=("${MINGW_PACKAGE_PREFIX}-qt6-base"
-            "${MINGW_PACKAGE_PREFIX}-qt6-declarative"
-            "${MINGW_PACKAGE_PREFIX}-qt6-httpserver"
-            "${MINGW_PACKAGE_PREFIX}-qt6-positioning"
-            "${MINGW_PACKAGE_PREFIX}-qt6-webchannel")
-  groups=("${MINGW_PACKAGE_PREFIX}-qt6")
-
-  DESTDIR="${pkgdir}" cmake --install build-${MSYSTEM}
-
-  # Qt looks for QtWebEngineProcess in BinariesPath after LibraryExecutablesPath.
-  # Keep it beside the runtime DLLs so apps started outside an MSYS2 shell can
-  # spawn it.
-  local _helper
-  for _helper in QtWebEngineProcess.exe QtWebEngineProcess.debug; do
-    if [[ -f "${pkgdir}${MINGW_PREFIX}/share/qt6/bin/${_helper}" ]]; then
-      mv "${pkgdir}${MINGW_PREFIX}/share/qt6/bin/${_helper}" "${pkgdir}${MINGW_PREFIX}/bin/"
-    fi
+_test_dictionary() (
+  set -e
+  local _tmp _name
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  install -m755 "$1" "${_tmp}/qwebengine_convert_dict.exe"
+  cd "${_tmp}"
+  objdump -p qwebengine_convert_dict.exe > imports.txt
+  for _name in base base_i18n; do
+    grep -Fiq "DLL Name: ${_name}-c160.dll" imports.txt || return 1
   done
+  # Exercise UTF-8 conversion and Hunspell's affix table. The tool reads
+  # back every word and affix before writing the binary dictionary.
+  printf 'SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n' > sample.aff
+  printf '2\napple/S\ncafé\n' > sample.dic
+  timeout 30 ./qwebengine_convert_dict.exe sample.dic sample.bdic
+  [[ $(head -c4 sample.bdic) == BDic ]]
+)
 
-  install -d "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
-  install -Dm644 ${_pkgfn}/LICENSES/* -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
-
-  rm -rf "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
-  rm -f "${pkgdir}${MINGW_PREFIX}/lib/cmake/Qt6BuildInternals/StandaloneTests/QtWebEngineTestsConfig.cmake"
-
-  local _replace_build_ref
-  _replace_build_ref() {
-    local _ref="$1"
-    local _replacement="/usr/src/debug/${_realname}-${pkgver}"
-    while ((${#_replacement} < ${#_ref})); do
-      _replacement+="_"
-    done
-    if ((${#_replacement} == ${#_ref})); then
-      # Path conversion would lengthen the replacement and shift binaries.
-      MSYS2_ARG_CONV_EXCL='*' python - "${_ref}" "${_replacement}" "${pkgdir}" <<'PY'
-import os
-import sys
-
-needle = sys.argv[1].encode()
-replacement = sys.argv[2].encode()
-root = sys.argv[3]
-
-for dirpath, _, filenames in os.walk(root):
-    for filename in filenames:
-        path = os.path.join(dirpath, filename)
-        with open(path, "rb") as file:
-            data = file.read()
-        if needle in data:
-            with open(path, "wb") as file:
-                file.write(data.replace(needle, replacement))
-PY
-    fi
-  }
-  _replace_build_ref "${srcdir}"
-  _replace_build_ref "$(cygpath -m "${srcdir}")"
-
-  local PREFIX_WIN=$(cygpath -m "${MINGW_PREFIX}")
-  local PKGDIR_PREFIX_WIN=$(cygpath -m "${pkgdir}"${MINGW_PREFIX})
-  local FAKE_PREFIX_FOR_REPLACE="@@QT_REAL_PREFIX/dir@@"
-
-  find "${pkgdir}${MINGW_PREFIX}/lib" -type f \( -name '*.pri' -o -name '*.prl' \) \
-      -exec sed -i -e "s|${PREFIX_WIN}|${FAKE_PREFIX_FOR_REPLACE}|g" {} \;
-
-  find "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig" -type f -name '*.pc' \
-      -exec sed -i -e "s|${PREFIX_WIN}|${MINGW_PREFIX}|g" {} \;
-
-  find "${pkgdir}${MINGW_PREFIX}/lib/pkgconfig" -type f -name '*.pc' \
-      -exec sed -i -e "s|${PKGDIR_PREFIX_WIN}|${MINGW_PREFIX}|g" {} \;
+check() {
+  local _core=qt-build/bin/Qt6WebEngineCore.dll _name
+  test -s "${_core}"
+  objdump -p "${_core}" > qt-build/imports.txt
+  for _name in base ipc mojo_core_embedder libv8; do
+    grep -Fiq "DLL Name: ${_name}-c160.dll" qt-build/imports.txt || return 1
+  done
+  test -s qt-build/bin/Qt6WebEngineQuick.dll
+  test -s qt-build/bin/Qt6WebEngineWidgets.dll
+  test -n "$(find qt-build -name QtWebEngineProcess.exe -print -quit)"
+  _test_dictionary qt-build/share/qt6/bin/qwebengine_convert_dict.exe
+  bash "${srcdir}/check_profile.sh" --link qt-build
 }
 
-# template start; name=mingw-w64-splitpkg-wrappers; version=1.0;
-# vim: set ft=bash :
-
-# generate wrappers
-for _name in "${pkgname[@]}"; do
-  _short="package_${_name#${MINGW_PACKAGE_PREFIX}-}"
-  _func="$(declare -f "${_short}")"
-  eval "${_func/#${_short}/package_${_name}}"
-done
-# template end;
+package() {
+  source "${_integration}/prepare.sh"
+  chromium_sandbox_hook "${_realname}"
+  local _dest="${pkgdir}${MINGW_PREFIX}"
+  # Keep the drive and MSYS2 installation directory out of the archive.
+  MSYS2_ARG_CONV_EXCL='*' DESTDIR="${pkgdir}" cmake --install qt-build --prefix "${MINGW_PREFIX}"
+  if [[ -f "${_dest}/share/qt6/bin/QtWebEngineProcess.exe" ]]; then
+    mv "${_dest}/share/qt6/bin/QtWebEngineProcess.exe" "${_dest}/bin/"
+  fi
+  test -s "${_dest}/bin/QtWebEngineProcess.exe"
+  test -s "${_dest}/share/qt6/bin/qwebengine_convert_dict.exe"
+  install -Dm644 "${_qt}"/LICENSES/* "${_qt}/LICENSE.Chromium" \
+    -t "${_dest}/share/licenses/${_realname}"
+  if find "${_dest}" \( -iname '*.debug' -o -iname 'Qt6Pdf*.dll' \
+      -o -iname 'icudtl.dat' -o -iname 'libv8*.dll' \
+      -o -iname '*-c160.dll' -o -iname 'vk_swiftshader*' -o -iname 'vulkan-1.dll' \) \
+      -print | grep .; then
+    echo "Unexpected bundled dependencies or debug files" >&2
+    return 1
+  fi
+}

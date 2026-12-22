@@ -3,8 +3,9 @@
 The source of record for Chromium, Electron and Qt WebEngine is
 [Chromium 160.0.8195.45 lite](https://commondatastorage.googleapis.com/chromium-browser-official/chromium-160.0.8195.45-lite.tar.xz).
 [Electron 46.0.0-beta.6](https://github.com/electron/electron/blob/v46.0.0-beta.6/DEPS)
-pins this revision. The application recipes here are candidates. Keep the
-released application recipes in place until the tests below pass.
+pins this revision. This branch builds all three UCRT64 candidates from
+source. The released recipes remain on `master`. The previous recipes
+under `tests/previous-recipes` support the older jumbo regression tests.
 See the [Windows build results and open work](validation.md).
 
 ## Matching source forks
@@ -100,21 +101,21 @@ export MINGW_ARCH=ucrt64 NINJAFLAGS="-j2 -k 2"
 python -B tests/v8-chromium/run_sdk.py --slot c160 --prefix "$MINGW_PREFIX" --out "$PWD/v8-consumers"
 (cd mingw-w64-chromium-base-c160 && makepkg-mingw -s)
 # After installing chromium-base-c160
-(cd tests/chromium-160/chromium && makepkg-mingw -s)
-(cd tests/chromium-160/electron && makepkg-mingw -s)
-(cd tests/qt6-webengine/chromium-160 && makepkg-mingw -s)
+(cd mingw-w64-chromium && makepkg-mingw -s)
+(cd mingw-w64-electron && makepkg-mingw -s)
+(cd mingw-w64-qt6-webengine && makepkg-mingw -s)
 ```
 
 To test integration before a full application build, prepare each recipe
 with `makepkg-mingw -so`. Run the following in a UCRT64 shell at the root
-of this repository. The [Qt checks](../qt6-webengine/chromium-160/README.md)
+of this repository. The [Qt checks](../../mingw-w64-qt6-webengine/README.md)
 also compile the Qt API and verify the CMake link inputs.
 
 ```sh
 source "$MINGW_PREFIX/share/chromium-base-c160/integration/prepare.sh"
-chrome="$PWD/tests/chromium-160/chromium/src"
-electron="$PWD/tests/chromium-160/electron/src"
-qt="$PWD/tests/qt6-webengine/chromium-160/src"
+chrome="$PWD/mingw-w64-chromium/src"
+electron="$PWD/mingw-w64-electron/src"
+qt="$PWD/mingw-w64-qt6-webengine/src"
 chromium_configure "$chrome/chromium-160.0.8195.45" "$chrome/out" chromium ""
 chromium_configure "$electron/chromium-160.0.8195.45" "$electron/out" electron "$electron/args.gn"
 bash "$qt/configure.sh" "$qt/qtwebengine-282bb323d15c8bc6e9518421e365bfbede10b45b" "$qt"
@@ -131,12 +132,12 @@ native module ABI, compiles Node's js2c and generates the builtin sources.
 export NODEJS_EXECUTABLE="$(cygpath -m "$MINGW_PREFIX/bin/node.exe")"
 export ELECTRON_V8_EMBEDDER_STRING="-electron.27ffcd7390799f67"
 export RUSTC_BOOTSTRAP=1
-python -B tests/chromium-160/check_electron.py tests/chromium-160/electron/src/out --js2c
+python -B tests/chromium-160/check_electron.py mingw-w64-electron/src/out --js2c
 python -B tests/chromium-160/check_graph.py \
     --prefix "$MINGW_PREFIX" \
     --v8-config "$MINGW_PREFIX/share/v8-c160/v8-sdk-config.json" \
-    --chromium tests/chromium-160/chromium/src/out \
-    --electron tests/chromium-160/electron/src/out --qt "$QT_OUT"
+    --chromium mingw-w64-chromium/src/out \
+    --electron mingw-w64-electron/src/out --qt "$QT_OUT"
 python -B tests/chromium-160/compare_sources.py \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
     --report "$chrome/out/source-differences.json"
@@ -195,9 +196,9 @@ Electron's locked Rolldown dependencies. It runs only during the build.
 
 ```sh
 # makepkg and replay.sh stage addon.c. For a manually prepared tree use
-test -f "$electron/addon.c" || cp tests/chromium-160/electron/addon.c "$electron/"
+test -f "$electron/addon.c" || cp mingw-w64-electron/addon.c "$electron/"
 ninja -C "$electron/out" -j2 electron_node_probe
-(source tests/chromium-160/electron/PKGBUILD
+(source mingw-w64-electron/PKGBUILD
  srcdir="$electron"
  _test_embedding)
 ```
@@ -269,7 +270,7 @@ python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slo
     --user-data-dir="$(cygpath -am "$profile")" --enable-logging=stderr \
     "$(cygpath -am tests/v8-chromium/electron.cjs)"
 )
-bash tests/qt6-webengine/chromium-160/check_profile.sh --installed "$qt/qt-build"
+bash mingw-w64-qt6-webengine/check_profile.sh --installed "$qt/qt-build"
 ```
 
 The audit requires separate processes with `base`, `ipc`,

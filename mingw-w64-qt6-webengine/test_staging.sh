@@ -7,7 +7,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 export MINGW_PREFIX=/ucrt64 MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
 source "$recipe"
-_integration=$(realpath "$(dirname "$recipe")/../../../mingw-w64-chromium-base-c160")
+_integration=$(realpath "$(dirname "$recipe")/../mingw-w64-chromium-base-c160")
 pkgdir="$PWD/packaged files"
 mkdir -p "$_qt/LICENSES"
 printf 'license\n' > "$_qt/LICENSES/LICENSE.txt"

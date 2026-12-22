@@ -10,7 +10,7 @@ Run the recipe argument check with:
 
 ```sh
 python3 tests/electron-jumbo/test_recipe.py
-bash -n mingw-w64-electron/PKGBUILD
+bash -n tests/previous-recipes/mingw-w64-electron/PKGBUILD
 ```
 
 The argument check executes the actual recipe build function with captured GN, SDK gate and Ninja calls. It checks the default job count, a job/load override, generated jumbo and ANGLE settings, local source checksums and the Node executable environment. For native WebGL validation, follow the [shared SwiftShader checks](../v8-chromium/README.md#shared-software-webgl-in-electron-and-chromium).

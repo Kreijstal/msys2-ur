@@ -4,12 +4,12 @@
 set -eo pipefail
 test "${MSYSTEM:-}" = UCRT64
 here=$(dirname "$(realpath "$0")")
-repo=$(realpath "$here/../../..")
+repo=$(realpath "$here/..")
 qt=$(realpath "${1:?Pass a disposable Qt WebEngine checkout}")
 additions=$(realpath "${2:?Pass Qt Chromium additions}")
 srcdir=$(realpath "${3:?Pass the Chromium recipe source directory}")
 work=$(realpath -m "${4:?Pass a new directory for the Qt build}")
-source "$repo/tests/chromium-160/chromium/PKGBUILD"
+source "$repo/mingw-w64-chromium/PKGBUILD"
 source "$_integration/prepare.sh"
 archive="$srcdir/$_archive"
 printf '%s  %s\n' "${sha256sums[0]}" "$archive" | sha256sum -c -

@@ -15,7 +15,7 @@ class Profiles(unittest.TestCase):
     if profile=='wrong-type':d['build_type']='RelWithDebInfo'
     if profile=='wrong-version':d['qt_version']='6.140.0'
     p.write_text(json.dumps(d))
-   recipe=REPO/('mingw-w64-qt6-webengine-thirdparty' if producer else 'mingw-w64-qt6-webengine')/'PKGBUILD'
+   recipe=REPO/('mingw-w64-qt6-webengine-thirdparty' if producer else 'tests/previous-recipes/mingw-w64-qt6-webengine')/'PKGBUILD'
    env=dict(os.environ,MINGW_PREFIX=str(prefix),MINGW_PACKAGE_PREFIX='mingw-w64-'+('clang' if clang else 'ucrt')+'-x86_64',srcdir=str(src),CAPTURE=str(root/'capture.json'))
    for key in ['QTWEBENGINE_JUMBO','NINJAFLAGS','CMAKE_BUILD_PARALLEL_LEVEL']:env.pop(key,None)
    if jumbo is not None:env['QTWEBENGINE_JUMBO']=jumbo
