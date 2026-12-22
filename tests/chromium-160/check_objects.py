@@ -24,6 +24,9 @@ PRODUCTS = {
         ),
     },
     "qt": {
+        "components/favicon/core/core": ("favicon_handler",),
+        "components/favicon/core/history_implementation": ("favicon_service_impl",),
+        "ui/base/clipboard/clipboard": ("clipboard_win",),
         "cc/cc": ("render_frame_metadata", "layer_tree_host_impl"),
         "cc/mojom/shared_mojom_traits": ("render_frame_metadata_mojom_traits",),
         "extensions/common/common": ("url_pattern",),
@@ -118,6 +121,11 @@ PRODUCTS = {
             "system_network_context_manager",
             "web_engine_settings",
             "proxying_url_loader_factory_qt",
+            "profile_adapter",
+            "favicon_driver_qt",
+            "autofill_client_qt",
+            "autofill_popup_controller",
+            "web_contents_adapter",
         ),
     },
 }

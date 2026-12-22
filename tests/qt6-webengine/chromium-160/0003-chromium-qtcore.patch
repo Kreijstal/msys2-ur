@@ -1061,3 +1061,263 @@ index a88c25fb286e649ba64269d5c5fb3b369c698b7e..4719c1a22cb67d4d6a85e42d6896ecea
      return true;
    }
  
+diff --git a/components/favicon/core/favicon_handler.cc b/components/favicon/core/favicon_handler.cc
+index 181add09d417b33031edafbab25e0a1f2eaf6d7c..1a32ae4d37bf1053da437c257bf7e1d49c8bbe32 100644
+--- a/components/favicon/core/favicon_handler.cc
++++ b/components/favicon/core/favicon_handler.cc
+@@ -209,6 +209,13 @@ void FaviconHandler::FetchFavicon(const GURL& page_url, bool is_same_document) {
+   page_urls_.insert(page_url);
+   last_page_url_ = page_url;
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (delegate_->IsOffTheRecord()) {
++    OnFaviconDataForInitialURLFromFaviconService({});
++    return;
++  }
++#endif
++
+   // Request the favicon from the history service. In parallel to this the
+   // renderer is going to notify us (well WebContents) when the favicon url is
+   // available. We use `last_page_url_` specifically (regardless of other
+@@ -500,6 +507,9 @@ void FaviconHandler::OnGotInitialHistoryDataAndIconURLCandidates() {
+     // The page lists no candidates that match our target `icon_types_`, so
+     // check if any existing mappings should be deleted.
+     MaybeDeleteFaviconMappings();
++#if BUILDFLAG(IS_QTWEBENGINE)
++    delegate_->OnHandlerCompleted(this);
++#endif
+     return;
+   }
+ 
+@@ -514,6 +524,9 @@ void FaviconHandler::OnGotInitialHistoryDataAndIconURLCandidates() {
+     // TODO: Store all of the icon URLs associated with a page in history so
+     // that we can check whether the page's icon URLs match the page's icon URLs
+     // at the time that the favicon data was stored to the history database.
++#if BUILDFLAG(IS_QTWEBENGINE)
++    delegate_->OnHandlerCompleted(this);
++#endif
+     return;
+   }
+ 
+@@ -590,6 +603,9 @@ void FaviconHandler::OnDidDownloadFavicon(
+     // Clear download related state.
+     current_candidate_index_ = final_candidates_->size();
+     best_favicon_ = DownloadedFavicon();
++#if BUILDFLAG(IS_QTWEBENGINE)
++    delegate_->OnHandlerCompleted(this);
++#endif
+   }
+ }
+ 
+@@ -685,9 +701,13 @@ void FaviconHandler::GetFaviconAndUpdateMappingsUnlessIncognito(
+   // favicon for another page that shares the same favicon. Ask for the
+   // favicon given the favicon URL.
+   if (delegate_->IsOffTheRecord()) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    std::move(callback).Run(std::vector<favicon_base::FaviconRawBitmapResult>());
++#else
+     service_->GetFavicon(icon_url, icon_type, preferred_icon_size(),
+                          std::move(callback),
+                          &cancelable_task_tracker_for_candidates_);
++#endif
+   } else {
+     // Ask the history service for the icon. This does two things:
+     // 1. Attempts to fetch the favicon data from the database.
+@@ -724,6 +744,11 @@ void FaviconHandler::OnFaviconData(
+     ScheduleImageDownload(current_candidate()->icon_url,
+                           current_candidate()->icon_type);
+   }
++#if BUILDFLAG(IS_QTWEBENGINE)
++  else {
++    delegate_->OnHandlerCompleted(this);
++  }
++#endif
+ }
+ 
+ void FaviconHandler::ScheduleImageDownload(const GURL& image_url,
+diff --git a/components/favicon/core/favicon_handler.h b/components/favicon/core/favicon_handler.h
+index da7f5206a9a7fc6afdefd45e239422015c791faa..923d2fe6a80207b7099ff5f77a5144729f38e412 100644
+--- a/components/favicon/core/favicon_handler.h
++++ b/components/favicon/core/favicon_handler.h
+@@ -123,6 +123,10 @@ class FaviconHandler {
+     virtual void OnFaviconDeleted(
+         const GURL& page_url,
+         FaviconDriverObserver::NotificationIconType notification_icon_type) = 0;
++
++#if BUILDFLAG(IS_QTWEBENGINE)
++    virtual void OnHandlerCompleted(FaviconHandler *handler) {}
++#endif
+   };
+ 
+   // `service` may be null (which means favicons are not saved). If `service`
+@@ -171,6 +175,10 @@ class FaviconHandler {
+       FaviconDriverObserver::NotificationIconType handler_type,
+       bool candidates_from_web_manifest);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  FaviconDriverObserver::NotificationIconType Type() const { return handler_type_; }
++#endif
++
+  private:
+   // Used to track a candidate for the favicon.
+   struct FaviconCandidate {
+diff --git a/components/favicon/core/favicon_service.h b/components/favicon/core/favicon_service.h
+index e77519e024ed5ec4bc135fcd48058438077ea726..17a2cca9f963252b47762b55214c41a8991a3d79 100644
+--- a/components/favicon/core/favicon_service.h
++++ b/components/favicon/core/favicon_service.h
+@@ -15,6 +15,10 @@
+ 
+ class GURL;
+ 
++namespace history {
++class HistoryService;
++}
++
+ namespace favicon {
+ 
+ class FaviconService : public CoreFaviconService {
+@@ -165,6 +169,10 @@ class FaviconService : public CoreFaviconService {
+                                    favicon_base::IconType icon_type,
+                                    const gfx::Image& image,
+                                    base::OnceCallback<void(bool)> callback) = 0;
++#if BUILDFLAG(IS_QTWEBENGINE)
++  virtual history::HistoryService* HistoryService() const = 0;
++  virtual void SetHistoryService(history::HistoryService* history_service) = 0;
++#endif
+ };
+ 
+ }  // namespace favicon
+diff --git a/components/favicon/core/favicon_service_impl.cc b/components/favicon/core/favicon_service_impl.cc
+index c7ac3d53fcde291921de405ccdf8d0ce276e2c38..bcafb9b854d2e1f3e1c89a56f031b298f9329447 100644
+--- a/components/favicon/core/favicon_service_impl.cc
++++ b/components/favicon/core/favicon_service_impl.cc
+@@ -49,8 +49,10 @@ FaviconServiceImpl::FaviconServiceImpl(
+     history::HistoryService* history_service)
+     : favicon_client_(std::move(favicon_client)),
+       history_service_(history_service) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   // TODO(crbug.com/40658964): convert to DCHECK once crash is resolved.
+   CHECK(history_service_);
++#endif
+ }
+ 
+ FaviconServiceImpl::~FaviconServiceImpl() = default;
+diff --git a/components/favicon/core/favicon_service_impl.h b/components/favicon/core/favicon_service_impl.h
+index f2448f00e1dbba456a12b10451283c37cd2e6f56..f2fd6729e7612fc41ae88e37c17ace9dcef0a4d1 100644
+--- a/components/favicon/core/favicon_service_impl.h
++++ b/components/favicon/core/favicon_service_impl.h
+@@ -130,6 +130,15 @@ class FaviconServiceImpl : public FaviconService {
+   void UnableToDownloadFavicon(const GURL& icon_url) override;
+   bool WasUnableToDownloadFavicon(const GURL& icon_url) const override;
+   void ClearUnableToDownloadFavicons() override;
++#if BUILDFLAG(IS_QTWEBENGINE)
++  history::HistoryService* HistoryService() const override {
++    return history_service_;
++  }
++
++  void SetHistoryService(history::HistoryService* history_service) override {
++    history_service_ = history_service;
++  }
++#endif
+ 
+  private:
+   using MissingFaviconURLHash = size_t;
+diff --git a/net/url_request/static_http_user_agent_settings.h b/net/url_request/static_http_user_agent_settings.h
+index 0ab8187b0db8ae6db46d81738f653a2bc4c566f6..de3d55e85c22317f7f9375eb94d0d5d41b0dbd3b 100644
+--- a/net/url_request/static_http_user_agent_settings.h
++++ b/net/url_request/static_http_user_agent_settings.h
+@@ -30,13 +30,17 @@ class NET_EXPORT StaticHttpUserAgentSettings : public HttpUserAgentSettings {
+     accept_language_ = new_accept_language;
+   }
+ 
++  void set_user_agent(const std::string& new_user_agent) {
++    user_agent_ = new_user_agent;
++  }
++
+   // HttpUserAgentSettings implementation
+   std::string GetAcceptLanguage() const override;
+   std::string GetUserAgent() const override;
+ 
+  private:
+   std::string accept_language_;
+-  const std::string user_agent_;
++  std::string user_agent_;
+ };
+ 
+ }  // namespace net
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index c92d1858aa7a52e217103840e2fbb61bb6f48930..835536980006c375a4d9b6e3f273fb063f144d7b 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -2492,6 +2492,11 @@ NetworkContext::GetIsolatedTransactionFactory(
+   return session ? session->factory_handle : nullptr;
+ }
+ 
++void NetworkContext::SetUserAgent(const std::string& new_user_agent) {
++  DCHECK(user_agent_settings_);
++  user_agent_settings_->set_user_agent(new_user_agent);
++}
++
+ void NetworkContext::SetAcceptLanguage(const std::string& new_accept_language) {
+   // This may only be called on NetworkContexts created with the constructor
+   // that calls MakeURLRequestContext().
+diff --git a/services/network/network_context.h b/services/network/network_context.h
+index ad423e0806311cbcb3eb3cca4512a632e9d3841d..11adf4bb713246e1d870331eb72acf6aede9f8d7 100644
+--- a/services/network/network_context.h
++++ b/services/network/network_context.h
+@@ -393,6 +393,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+       const base::UnguessableToken& throttling_profile_id,
+       const GURL& url);
+   void SetAcceptLanguage(const std::string& new_accept_language) override;
++  void SetUserAgent(const std::string& new_user_agent) override;
+   void SetEnableReferrers(bool enable_referrers) override;
+ #if BUILDFLAG(IS_CT_SUPPORTED)
+   void SetCTPolicy(mojom::CTPolicyPtr ct_policy) override;
+diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
+index 8aa25c1b5b4c0f48e26348687ebd1ae43f2bdd86..7b7204a6060ced8fc84500a276de7eecef9e6cfb 100644
+--- a/services/network/public/mojom/network_context.mojom
++++ b/services/network/public/mojom/network_context.mojom
+@@ -1544,6 +1544,9 @@ interface NetworkContext {
+   // Updates the Accept-Language header to be used for requests.
+   SetAcceptLanguage(string new_accept_language);
+ 
++  // The Qt profile can change its user agent after creating a partition.
++  SetUserAgent(string new_user_agent);
++
+   // If false, the referrer of requests is never populated.
+   SetEnableReferrers(bool enable_referrers);
+ 
+diff --git a/third_party/blink/public/mojom/frame/media_player_action.mojom b/third_party/blink/public/mojom/frame/media_player_action.mojom
+index 6e65fa1e9adb5b05c0d68f36ff8b9bc32197bec2..d540e9274e8017803d3b0ed950130c464aeb9893 100644
+--- a/third_party/blink/public/mojom/frame/media_player_action.mojom
++++ b/third_party/blink/public/mojom/frame/media_player_action.mojom
+@@ -11,6 +11,8 @@ enum MediaPlayerActionType {
+   kSaveVideoFrameAs,
+   kCopyVideoFrame,
+   kPictureInPicture,
++  kPlay,
++  kMute,
+   kDefaultActionType = kPictureInPicture
+ };
+ 
+diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
+index 4238b369e26cbcd9284fc8f9a24efdfd9e87bf74..6cb75e8743029d9cca9cf3a1927b2b63e0779989 100644
+--- a/third_party/blink/renderer/core/frame/local_frame.cc
++++ b/third_party/blink/renderer/core/frame/local_frame.cc
+@@ -3965,6 +3965,16 @@ void LocalFrame::MediaPlayerActionAtViewportPoint(
+ 
+   auto* media_element = To<HTMLMediaElement>(node);
+   switch (type) {
++    case mojom::blink::MediaPlayerActionType::kPlay:
++      if (enable) {
++        media_element->Play();
++      } else {
++        media_element->pause();
++      }
++      break;
++    case mojom::blink::MediaPlayerActionType::kMute:
++      media_element->setMuted(enable);
++      break;
+     case mojom::blink::MediaPlayerActionType::kLoop:
+       media_element->SetLoop(enable);
+       break;

@@ -67,6 +67,21 @@ API_INTERFACES = (
 )
 
 
+def check_clipboard(inputs):
+    # Both the upstream Qt implementation and ClipboardWin define
+    # ui::Clipboard::Create(). Use Chromium's Win32 implementation.
+    by_name = {Path(path.replace("\\", "/")).name for path in inputs.splitlines()}
+    if "clipboard_win.cc" not in by_name:
+        raise ValueError("Missing Chromium Win32 clipboard")
+    conflicts = by_name & {
+        "clipboard_qt.cpp",
+        "clipboard_util_win.cpp",
+        "moc_clipboard_change_observer.cpp",
+    }
+    if conflicts:
+        raise ValueError(f"Duplicate Qt clipboard sources {sorted(conflicts)}")
+
+
 def generated(inputs):
     targets = {line.strip().replace("\\", "/") for line in inputs.splitlines()}
     missing = REQUIRED - targets
@@ -114,6 +129,7 @@ def main():
     inputs = subprocess.check_output(
         [*ninja, "-t", "inputs", "QtWebEngineCore"], text=True
     )
+    check_clipboard(inputs)
     targets = sorted(set(generated(inputs)).union(VULKAN_HEADERS))
     flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
     # Stay under Windows' command line length when names grow.

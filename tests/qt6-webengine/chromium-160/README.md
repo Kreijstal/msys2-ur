@@ -134,6 +134,11 @@ Qt's Vulkan compositor needs Chromium's Vulkan format conversion code
 even when ANGLE already has a Vulkan backend. The test checks both
 `gpu/vulkan/buildflags.h` and `ui/gl/buildflags.h` for Vulkan support and
 verifies that the build enables Win32 Vulkan handles.
+
+On Windows, Chromium's native clipboard owns `Clipboard::Create`. The
+graph check requires `clipboard_win.cc` and rejects Qt's second clipboard
+implementation before it can introduce a duplicate symbol at link time.
+
 The extension checks require Qt's API and permission tables and Chrome's
 renderer bindings resource pack. Qt includes the pack for the WebRTC
 desktop capture binding. Qt manages local unpacked extensions. An attempt

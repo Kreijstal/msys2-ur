@@ -56,10 +56,16 @@ index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b
                   scheme.d->name.data());
          return;
 diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
-index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a6021a9081e4 100644
+index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..98a799d83241989649121e3638e95e9d8422d5dd 100644
 --- a/src/core/browser_main_parts_qt.cpp
 +++ b/src/core/browser_main_parts_qt.cpp
-@@ -8,15 +8,11 @@
+@@ -3,20 +3,17 @@
+ // Qt-Security score:significant reason:default
+ 
+ #include "browser_main_parts_qt.h"
++#include "ui/native_theme/native_theme.h"
+ 
+ #include "api/qwebenginemessagepumpscheduler_p.h"
  
  #include "base/message_loop/message_pump.h"
  #include "base/message_loop/message_pump_for_ui.h"
@@ -76,7 +82,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  #include "components/device_event_log/device_event_log.h"
  #include "components/performance_manager/embedder/graph_features.h"
  #include "components/performance_manager/embedder/performance_manager_lifetime.h"
-@@ -32,7 +28,6 @@
+@@ -32,7 +29,6 @@
  #include "select_file_dialog_factory_qt.h"
  #include "services/service_manager/public/cpp/connector.h"
  #include "services/service_manager/public/cpp/service.h"
@@ -84,7 +90,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  #include "ui/display/screen.h"
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -44,7 +39,7 @@
+@@ -44,7 +40,7 @@
  #include "extensions/extension_system_factory_qt.h"
  #include "common/extensions/extensions_client_qt.h"
  
@@ -93,7 +99,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  #include "chrome/browser/media/webrtc/webrtc_event_log_manager.h"
  #endif
  #endif // BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -59,8 +54,12 @@
+@@ -59,8 +55,12 @@
  #include "web_usb_detector_qt.h"
  
  #include <QDeadlineTimer>
@@ -107,7 +113,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  
  #if BUILDFLAG(IS_MAC)
  #include "base/message_loop/message_pump_apple.h"
-@@ -75,33 +74,11 @@
+@@ -75,33 +75,11 @@
  #include "desktop_screen_qt.h"
  #endif
  
@@ -143,7 +149,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  class MessagePumpForUIQt : public base::MessagePump
  {
  public:
-@@ -109,63 +86,81 @@ public:
+@@ -109,63 +87,81 @@ public:
          : m_scheduler([this]() { handleScheduledWork(); })
      {}
  
@@ -262,7 +268,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
      QWebEngineMessagePumpScheduler m_scheduler;
  };
  
-@@ -227,14 +222,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
+@@ -227,14 +223,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
  {
      if (!device_event_log::IsInitialized())
          device_event_log::Initialize(0 /* default max entries */);
@@ -277,7 +283,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
  }
  
  int BrowserMainPartsQt::PreMainMessageLoopRun()
-@@ -255,7 +242,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
+@@ -255,7 +243,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
      extensions::PluginInfoHostQt::EnsureFactoryBuilt();
  #endif // BUILDFLAG(ENABLE_PLUGINS)
  
@@ -286,7 +292,16 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a602
      m_webrtcEventLogManager =
              webrtc_event_logging::WebRtcEventLogManager::CreateSingletonInstance();
  #endif
-@@ -310,17 +297,13 @@ int BrowserMainPartsQt::PreCreateThreads()
+@@ -302,6 +290,8 @@ int BrowserMainPartsQt::PreCreateThreads()
+     // FIXME: This is now done differently in Chrome, find out where and if we need to change.
+ #if defined(Q_OS_WIN)
+     display::Screen::SetScreenInstance(new DesktopScreenWinQt());
++    // Initialize the Windows theme while startup still permits blocking I/O.
++    ui::NativeTheme::GetInstanceForNativeUi();
+ #elif defined(Q_OS_DARWIN)
+     display::Screen::SetScreenInstance(display::CreateNativeScreen());
+ #else
+@@ -310,17 +300,13 @@ int BrowserMainPartsQt::PreCreateThreads()
      return content::RESULT_CODE_NORMAL_EXIT;
  }
  
@@ -2470,10 +2485,22 @@ index 1167dd533b75920cce964d03d86bc4edb02f2561..1d84854b74b17e5f77c42cd576fdfd2e
  
      // Create local copies so we can reset the state and take a new pdf print job.
 diff --git a/src/core/profile_adapter.cpp b/src/core/profile_adapter.cpp
-index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25759cf43e 100644
+index c03f96764643e5d65eec1f8b52a4a1653a56d09e..fb67c56445625551ed60e6ef962322f41341d877 100644
 --- a/src/core/profile_adapter.cpp
 +++ b/src/core/profile_adapter.cpp
-@@ -207,7 +207,7 @@ ProfileQt *ProfileAdapter::profile()
+@@ -4,6 +4,11 @@
+ 
+ #include "profile_adapter.h"
+ 
++#ifdef Q_OS_WIN
++// Define GUID before Chromium declares REFGUID and Qt declares QUuid.
++#  include <guiddef.h>
++#endif
++
+ #include "base/files/file_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/task/cancelable_task_tracker.h"
+@@ -207,7 +212,7 @@ ProfileQt *ProfileAdapter::profile()
  bool ProfileAdapter::ensureDataPathExists()
  {
      Q_ASSERT(!m_offTheRecord);
@@ -2482,7 +2509,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
      const base::FilePath &path = toFilePath(dataPath());
      if (path.empty())
          return false;
-@@ -397,8 +397,7 @@ void ProfileAdapter::setHttpUserAgent(const QString &userAgent)
+@@ -397,8 +402,7 @@ void ProfileAdapter::setHttpUserAgent(const QString &userAgent)
      m_httpUserAgent = httpUserAgent;
      const std::string stdUserAgent = httpUserAgent.toStdString();
  
@@ -2492,7 +2519,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
          if (web_contents->GetBrowserContext() == m_profile.data()) {
              auto userAgentOverride = blink::UserAgentOverride::UserAgentOnly(stdUserAgent);
              userAgentOverride.ua_metadata_override = m_profile->m_userAgentMetadata;
-@@ -537,7 +536,7 @@ static SchemeType schemeType(const QByteArray &canonicalScheme)
+@@ -537,7 +541,7 @@ static SchemeType schemeType(const QByteArray &canonicalScheme)
          QByteArrayLiteral("gopher"),
      };
  
@@ -2501,7 +2528,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
      bool customScheme = QWebEngineUrlScheme::schemeByName(canonicalScheme) != QWebEngineUrlScheme();
      bool blacklisted = blacklist.contains(canonicalScheme);
      bool whitelisted = whitelist.contains(canonicalScheme);
-@@ -699,8 +698,7 @@ void ProfileAdapter::setHttpAcceptLanguage(const QString &httpAcceptLanguage)
+@@ -699,8 +703,7 @@ void ProfileAdapter::setHttpAcceptLanguage(const QString &httpAcceptLanguage)
  
      std::string http_accept_language = httpAcceptLanguageWithoutQualities().toStdString();
  
@@ -2511,7 +2538,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
          if (web_contents->GetBrowserContext() == m_profile.data()) {
              blink::RendererPreferences *rendererPrefs = web_contents->GetMutableRendererPrefs();
              rendererPrefs->accept_languages = http_accept_language;
-@@ -796,8 +794,7 @@ void ProfileAdapter::setClientHint(ClientHint clientHint, const QVariant &value)
+@@ -796,8 +799,7 @@ void ProfileAdapter::setClientHint(ClientHint clientHint, const QVariant &value)
          break;
      }
  
@@ -2521,7 +2548,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
          if (web_contents->GetBrowserContext() == m_profile.data()) {
              web_contents->GetMutableRendererPrefs()->user_agent_override.ua_metadata_override = userAgentMetadata;
              web_contents->SyncRendererPrefs();
-@@ -818,8 +815,7 @@ void ProfileAdapter::setClientHintsEnabled(bool enabled)
+@@ -818,8 +820,7 @@ void ProfileAdapter::setClientHintsEnabled(bool enabled)
  void ProfileAdapter::resetClientHints()
  {
      m_profile->initUserAgentMetadata();
@@ -2531,7 +2558,7 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
          if (web_contents->GetBrowserContext() == m_profile.data()) {
              web_contents->GetMutableRendererPrefs()->user_agent_override.ua_metadata_override = m_profile->m_userAgentMetadata;
              web_contents->SyncRendererPrefs();
-@@ -925,7 +921,7 @@ QString ProfileAdapter::determineDownloadPath(const QString &downloadDirectory,
+@@ -925,7 +926,7 @@ QString ProfileAdapter::determineDownloadPath(const QString &downloadDirectory,
  
      base::FilePath uniqueFilePath;
      {
@@ -2540,6 +2567,19 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25
          uniqueFilePath = base::GetUniquePath(tmpFilePath);
      }
      if (uniqueFilePath.empty()) {
+@@ -985,9 +986,9 @@ void ProfileAdapter::requestIconForPageURL(const QUrl &pageUrl,
+ 
+     favicon_base::IconTypeSet types = { favicon_base::IconType::kFavicon };
+     if (touchIconsEnabled) {
+-        types.insert(favicon_base::IconType::kTouchIcon);
+-        types.insert(favicon_base::IconType::kTouchPrecomposedIcon);
+-        types.insert(favicon_base::IconType::kWebManifestIcon);
++        types.Put(favicon_base::IconType::kTouchIcon);
++        types.Put(favicon_base::IconType::kTouchPrecomposedIcon);
++        types.Put(favicon_base::IconType::kWebManifestIcon);
+     }
+     service->GetRawFaviconForPageURL(
+             toGurl(pageUrl), types, desiredSizeInPixel, true /* fallback_to_host */,
 diff --git a/src/core/profile_qt.cpp b/src/core/profile_qt.cpp
 index 485e61ce45f6dc7d379459026326ac7a6faa797d..db88082ef5d22af06d65b410149254e5514e0cf4 100644
 --- a/src/core/profile_qt.cpp
@@ -4109,10 +4149,18 @@ index 5658a039aac1d74d832ef2fffe305a35c89e635e..7fdef89f5ce620cb3d1679ddab162b26
      void Init(bool extensions_enabled);
  
 diff --git a/src/core/favicon_driver_qt.cpp b/src/core/favicon_driver_qt.cpp
-index d96dfafc96ac7a51c4b0d133741aa1ea754e4091..9101e2fd5c0942b369860dfafb29ce93c9c537a9 100644
+index d96dfafc96ac7a51c4b0d133741aa1ea754e4091..e093261fe3a3fb692f25291368b991a8ae9ae7be 100644
 --- a/src/core/favicon_driver_qt.cpp
 +++ b/src/core/favicon_driver_qt.cpp
-@@ -57,7 +57,7 @@ void FaviconDriverQt::CreateForWebContents(content::WebContents *webContents,
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/page.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "third_party/blink/public/common/manifest/manifest.h"
+ #include "third_party/blink/public/mojom/manifest/manifest.mojom.h"
+ 
+ namespace QtWebEngineCore {
+@@ -57,7 +58,7 @@ void FaviconDriverQt::CreateForWebContents(content::WebContents *webContents,
  // static
  FaviconDriverQt *FaviconDriverQt::GetForBrowserContext(content::BrowserContext *context)
  {
@@ -4121,6 +4169,43 @@ index d96dfafc96ac7a51c4b0d133741aa1ea754e4091..9101e2fd5c0942b369860dfafb29ce93
          if (webContents->GetBrowserContext() == context) {
              return FromWebContents(webContents);
          }
+@@ -172,7 +173,7 @@ FaviconDriverQt::NavigationManifestData::~NavigationManifestData() = default;
+ void FaviconDriverQt::OnDidDownloadManifest(ManifestDownloadCallback callback,
+                                             blink::mojom::ManifestRequestResult result,
+                                             const GURL &manifest_url,
+-                                            blink::mojom::ManifestPtr manifest)
++                                            std::optional<blink::Manifest> manifest)
+ {
+     Q_UNUSED(result);
+     Q_UNUSED(manifest_url);
+@@ -186,7 +187,7 @@ void FaviconDriverQt::OnDidDownloadManifest(ManifestDownloadCallback callback,
+ 
+     std::vector<favicon::FaviconURL> candidates;
+     if (manifest) {
+-        for (const auto &icon : manifest->icons) {
++        for (const auto &icon : manifest->icons()) {
+             candidates.emplace_back(icon.src, favicon_base::IconType::kWebManifestIcon, icon.sizes);
+         }
+     }
+@@ -269,7 +270,8 @@ void FaviconDriverQt::OnHandlerCompleted(favicon::FaviconHandler *handler)
+ }
+ 
+ void FaviconDriverQt::DidUpdateFaviconURL(
+-        content::RenderFrameHost *rfh, const std::vector<blink::mojom::FaviconURLPtr> &candidates)
++        content::RenderFrameHost *rfh, const std::vector<blink::mojom::FaviconURLPtr> &candidates,
++        blink::mojom::FaviconUpdateReason)
+ {
+     // Ignore the update if there is no last committed navigation entry. This can
+     // occur when loading an initially blank page.
+@@ -399,7 +401,7 @@ void FaviconDriverQt::OnUpdateCandidates(const GURL &page_url,
+         // icons override inline touch icons).
+         handler->OnUpdateCandidates(
+                 page_url, candidates,
+-                (handler->icon_types().count(favicon_base::IconType::kWebManifestIcon) != 0)
++                handler->icon_types().Has(favicon_base::IconType::kWebManifestIcon)
+                         ? manifest_url
+                         : GURL::EmptyGURL());
+     }
 diff --git a/src/core/extensions/extensions_browser_client_qt.h b/src/core/extensions/extensions_browser_client_qt.h
 index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..a607e817f34b411f059539758ce3203a1a05bb81 100644
 --- a/src/core/extensions/extensions_browser_client_qt.h
@@ -4292,7 +4377,7 @@ index ece156b7431b6dfb650105a0d2b4d3b1813d9974..23e9346a434cf29dcb0b97973c57081b
  
  class ProfileAdapter;
 diff --git a/src/core/web_contents_adapter.cpp b/src/core/web_contents_adapter.cpp
-index 2aa805cf7d145cebbce9438aa03358fd757c82e9..a37257a9f6701aa24304bdb566390351a35a050b 100644
+index 2aa805cf7d145cebbce9438aa03358fd757c82e9..187832a13811718f75eb3e7722c6bd228eb5edce 100644
 --- a/src/core/web_contents_adapter.cpp
 +++ b/src/core/web_contents_adapter.cpp
 @@ -31,10 +31,11 @@
@@ -4319,7 +4404,46 @@ index 2aa805cf7d145cebbce9438aa03358fd757c82e9..a37257a9f6701aa24304bdb566390351
  #include <QtCore/QMimeData>
  #include <QtCore/QTemporaryDir>
  #include <QtGui/QDrag>
-@@ -1830,42 +1831,25 @@ Qt::DropAction WebContentsAdapter::updateDragPosition(QDragMoveEvent *e, const Q
+@@ -518,12 +519,6 @@ void WebContentsAdapter::initialize(content::SiteInstance *site)
+     });
+     ui::NativeTheme::GetInstanceForWeb()->set_preferred_color_scheme(toWeb(QGuiApplication::styleHints()->colorScheme()));
+ 
+-    {
+-        // Initialize the UI native theme in a scope where we allow blocking. Fixes crashes on Windows
+-        base::ScopedAllowBlocking allowBlock;
+-        ui::NativeTheme::GetInstanceForNativeUi();
+-    }
+-
+     m_adapterClient->initializationFinished();
+ }
+ 
+@@ -1353,7 +1348,12 @@ void WebContentsAdapter::changedFullScreen()
+ {
+     CHECK_INITIALIZED();
+     base::RecordAction(base::UserMetricsAction("ToggleFullscreen"));
+-    m_webContents->NotifyFullscreenChanged(false);
++    // WebContentsImpl handles fullscreen observers. A Qt window can
++    // change state without a resize, so flush its visual properties too.
++    if (auto *view = m_webContents->GetRenderWidgetHostView()) {
++        if (auto *host = view->GetRenderWidgetHost())
++            host->SynchronizeVisualProperties();
++    }
+ }
+ 
+ void WebContentsAdapter::wasShown()
+@@ -1725,7 +1725,10 @@ bool WebContentsAdapter::handleDropDataFileContents(const content::DropData &dro
+         qWarning("Cannot write temporary file %s.", qUtf8Printable(filePath));
+         return false;
+     }
+-    file.write(QByteArray::fromStdString(dropData.file_contents));
++    const auto &bytes = dropData.file_contents;
++    if (file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size())
++        != static_cast<qint64>(bytes.size()))
++        return false;
+ 
+     const QUrl &targetUrl = QUrl::fromLocalFile(filePath);
+     mimeData->setUrls(QList<QUrl>{targetUrl});
+@@ -1830,42 +1833,25 @@ Qt::DropAction WebContentsAdapter::updateDragPosition(QDragMoveEvent *e, const Q
      content::RenderViewHost *rvh = m_webContents->GetRenderViewHost();
      m_lastDragClientPos = e->position();
      m_lastDragScreenPos = screenPos;
@@ -4373,7 +4497,16 @@ index 2aa805cf7d145cebbce9438aa03358fd757c82e9..a37257a9f6701aa24304bdb566390351
      m_currentDropAction = action;
      m_documentIsHandlingDrag = documentIsHandlingDrag;
  }
-@@ -2173,7 +2157,8 @@ WebContentsAdapter::LifecycleState WebContentsAdapter::determineRecommendedState
+@@ -1923,7 +1909,7 @@ void WebContentsAdapter::resetSelection()
+     if (auto rwhv = static_cast<RenderWidgetHostViewQt *>(m_webContents->GetRenderWidgetHostView())) {
+         if (auto mgr = rwhv->GetTextInputManager())
+             if (auto selection = const_cast<content::TextInputManager::TextSelection *>(mgr->GetTextSelection(rwhv)))
+-                selection->SetSelection(std::u16string(), 0, gfx::Range(), false);
++                selection->SetSelection(std::u16string(), 0, gfx::Range());
+     }
+ }
+ 
+@@ -2173,7 +2159,8 @@ WebContentsAdapter::LifecycleState WebContentsAdapter::determineRecommendedState
          return LifecycleState::Frozen;
  
      // Form input is not saved.
@@ -4383,7 +4516,7 @@ index 2aa805cf7d145cebbce9438aa03358fd757c82e9..a37257a9f6701aa24304bdb566390351
          return LifecycleState::Frozen;
  
      // Do not discard PDFs as they might contain entry that is not saved and they
-@@ -2299,16 +2284,16 @@ void WebContentsAdapter::undiscard()
+@@ -2299,16 +2286,16 @@ void WebContentsAdapter::undiscard()
      m_adapterClient->selectionChanged();
  }
  
@@ -5728,3 +5861,415 @@ index e3c6affc4d9115d8d8f5b9b0a3ae566bf535929f..bcb60c8b703eb251fe737b86dbaff0ae
      prefs->plugins_enabled = testAttribute(QWebEngineSettings::PluginsEnabled);
      prefs->fullscreen_supported = testAttribute(QWebEngineSettings::FullScreenSupportEnabled);
      prefs->accelerated_2d_canvas_enabled =
+diff --git a/src/core/favicon_driver_qt.h b/src/core/favicon_driver_qt.h
+index 1ed0b09fa00ffa61dd8d9fe55a7974376f9d4760..95b3e166d59060d1438d7f3cf0e58941f1862a45 100644
+--- a/src/core/favicon_driver_qt.h
++++ b/src/core/favicon_driver_qt.h
+@@ -26,6 +26,7 @@
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+ #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
++#include "third_party/blink/public/common/manifest/manifest.h"
+ #include "third_party/blink/public/mojom/manifest/manifest.mojom.h"
+ 
+ namespace content {
+@@ -101,7 +102,7 @@ private:
+     void OnDidDownloadManifest(ManifestDownloadCallback callback,
+                                blink::mojom::ManifestRequestResult result,
+                                const GURL &manifest_url,
+-                               blink::mojom::ManifestPtr manifest);
++                               std::optional<blink::Manifest> manifest);
+ 
+     // FaviconHandler::Delegate implementation.
+     int DownloadImage(const GURL &url, int max_image_size, ImageDownloadCallback callback) override;
+@@ -118,7 +119,8 @@ private:
+ 
+     // content::WebContentsObserver implementation.
+     void DidUpdateFaviconURL(content::RenderFrameHost *rfh,
+-                             const std::vector<blink::mojom::FaviconURLPtr> &candidates) override;
++                             const std::vector<blink::mojom::FaviconURLPtr> &candidates,
++                             blink::mojom::FaviconUpdateReason reason) override;
+     void DidUpdateWebManifestURL(content::RenderFrameHost *rfh, const GURL &manifest_url) override;
+     void DidStartNavigation(content::NavigationHandle *navigation_handle) override;
+     void DidFinishNavigation(content::NavigationHandle *navigation_handle) override;
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 08da6779b453a748b65bd857ee9d99afceff8eb5..df056ef5def1c18f8164c3cc090bd670299cf230 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -92,8 +92,6 @@ foreach(arch ${archs})
+                 chromium_overrides.cpp
+                 client_cert_select_controller.cpp client_cert_select_controller.h
+                 client_hints.cpp client_hints.h
+-                clipboard_change_observer.h
+-                clipboard_qt.cpp clipboard_qt.h
+                 color_chooser_controller.cpp color_chooser_controller.h color_chooser_controller_p.h
+                 color_chooser_qt.cpp color_chooser_qt.h
+                 compositor/compositor.cpp compositor/compositor.h
+@@ -309,9 +307,16 @@ foreach(arch ${archs})
+                 printing/pdf_document_helper_client_qt.cpp printing/pdf_document_helper_client_qt.h
+         )
+ 
++        # Chromium 160 supplies Clipboard::Create and Win32 format conversion
++        # through ui/base/clipboard/clipboard_win.cc.
++        extend_gn_target(${buildGn} CONDITION NOT WIN32
++            SOURCES
++                clipboard_change_observer.h
++                clipboard_qt.cpp clipboard_qt.h
++        )
++
+         extend_gn_target(${buildGn} CONDITION WIN32
+             SOURCES
+-                clipboard_util_win.cpp
+                 compositor/native_skia_output_device_direct3d11.cpp compositor/native_skia_output_device_direct3d11.h
+         )
+ 
+diff --git a/src/core/autofill_popup_controller_p.h b/src/core/autofill_popup_controller_p.h
+index 946a1dbf3a346c3f022ffd07dccb04639c62ab75..5257cec37a2a92326644544aae1932cf64ce5eaf 100644
+--- a/src/core/autofill_popup_controller_p.h
++++ b/src/core/autofill_popup_controller_p.h
+@@ -20,6 +20,8 @@
+ 
+ #include "base/memory/weak_ptr.h"
+ #include "components/autofill/core/browser/suggestions/suggestion.h"
++#include "components/autofill/core/browser/suggestions/suggestion_hiding_reason.h"
++#include "components/autofill/core/common/unique_ids.h"
+ 
+ namespace autofill {
+ class AutofillSuggestionDelegate;
+@@ -34,6 +36,9 @@ public:
+ 
+     base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate = nullptr;
+     std::vector<autofill::Suggestion> suggestions;
++    autofill::FormGlobalId formId;
++    autofill::FieldGlobalId fieldId;
++    autofill::SuggestionHidingReason hideReason = autofill::SuggestionHidingReason::kUserAborted;
+ };
+ 
+ } // namespace QtWebEngineCore
+diff --git a/src/core/autofill_popup_controller.cpp b/src/core/autofill_popup_controller.cpp
+index 4a3e92dc96b199222399a060b876d71021754084..f343cece0c67f3c85b0556ac9a2b8f06cf40af3c 100644
+--- a/src/core/autofill_popup_controller.cpp
++++ b/src/core/autofill_popup_controller.cpp
+@@ -27,9 +27,9 @@ void AutofillPopupController::setCurrentIndex(const QModelIndex &index)
+ 
+     m_currentIndex = index;
+ 
+-    if (m_currentIndex.isValid()) {
++    if (d->delegate && m_currentIndex.isValid() && size_t(m_currentIndex.row()) < d->suggestions.size()) {
+         const autofill::Suggestion &suggestion = d->suggestions[m_currentIndex.row()];
+-        d->delegate->DidSelectSuggestion(suggestion);
++        d->delegate->DidSelectSuggestion(suggestion, d->formId, d->fieldId);
+     }
+ 
+     Q_EMIT currentIndexChanged(index);
+@@ -77,22 +77,27 @@ void AutofillPopupController::selectLastSuggestion()
+ 
+ void AutofillPopupController::acceptSuggestion()
+ {
+-    if (!m_currentIndex.isValid())
++    if (!d->delegate || !m_currentIndex.isValid())
+         return;
+ 
+-    const int index = m_currentIndex.row();
+-    const autofill::Suggestion &suggestion = d->suggestions[index];
+-    d->delegate->DidAcceptSuggestion(suggestion, SuggestionPosition{ .row = index });
++    const size_t index = size_t(m_currentIndex.row());
++    if (index >= d->suggestions.size())
++        return;
++    d->hideReason = autofill::SuggestionHidingReason::kAcceptSuggestion;
++    d->delegate->DidAcceptSuggestion(d->suggestions[index], SuggestionPosition{ .multi_index = { index } },
++                                     d->formId, d->fieldId);
+ }
+ 
+ void AutofillPopupController::notifyPopupShown()
+ {
+-    d->delegate->OnSuggestionsShown({});
++    if (d->delegate)
++        d->delegate->OnSuggestionsShown(d->suggestions, {});
+ }
+ 
+ void AutofillPopupController::notifyPopupHidden()
+ {
+-    d->delegate->OnSuggestionsHidden();
++    if (d->delegate)
++        d->delegate->OnSuggestionsHidden(d->hideReason);
+ }
+ 
+ void AutofillPopupController::selectSuggestion(int index)
+diff --git a/src/core/autofill_client_qt.h b/src/core/autofill_client_qt.h
+index 8cb26f5c0af157bdc91e7244acf5a04606ee3862..a717965c1def0627dd4a7538a06b6d9b53c2cc4d 100644
+--- a/src/core/autofill_client_qt.h
++++ b/src/core/autofill_client_qt.h
+@@ -48,9 +48,11 @@ public:
+     ShowAutofillSuggestions(const PopupOpenArgs &open_args,
+                             base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate) override;
+     void UpdateAutofillDataListValues(
++            const autofill::LocalFrameToken &frame,
+             base::span<const autofill::SelectOption> datalist) override;
+     base::span<const autofill::Suggestion> GetAutofillSuggestions() const override;
+-    void HideAutofillSuggestions(autofill::SuggestionHidingReason reason) override;
++    void HideSuggestions(autofill::SuggestionHidingReason reason,
++                         std::optional<autofill::FillingProduct> product) override;
+ 
+     bool IsAutofillEnabled() const override;
+     bool IsAutofillProfileEnabled() const override;
+@@ -62,13 +64,50 @@ public:
+     std::unique_ptr<autofill::AutofillManager> CreateManager(base::PassKey<autofill::ContentAutofillDriver>, autofill::ContentAutofillDriver&) override;
+     base::WeakPtr<autofill::AutofillClient> GetWeakPtr() override;
+ 
+-    const std::string& GetAppLocale() const override;
++    const base::i18n::LanguageTag &GetAppLocale() const override;
++    const GURL &GetLastCommittedPrimaryMainFrameURL() const override;
++    url::Origin GetLastCommittedPrimaryMainFrameOrigin() const override;
++    bool IsContextSecure() const override;
++    security_state::SecurityLevel GetSecurityLevelForUmaHistograms() override;
++
++    autofill::VotesUploader &GetVotesUploader() override;
++    autofill::AutofillCrowdsourcingManager &GetCrowdsourcingManager() override;
++    autofill::PersonalDataManager &GetPersonalDataManager() override;
++    autofill::SingleFieldFillRouter &GetSingleFieldFillRouter() override;
++    autofill::autofill_metrics::FormInteractionsUkmLogger &GetFormInteractionsUkmLogger() override;
++
++    // Qt exposes datalist suggestions. It has no Chrome account, wallet,
++    // permission to save addresses, platform credential UI or telemetry.
++    bool UsesPlatformAutofill() const override { return false; }
++    bool IsWalletPublicPassStorageEnabled() const override { return false; }
++    autofill::ValuablesDataManager *GetValuablesDataManager() override { return nullptr; }
++    autofill::EntityDataManager *GetEntityDataManager() override { return nullptr; }
++    autofill::FormDataImporter *GetFormDataImporter() override { return nullptr; }
++    autofill::AddressNormalizer *GetAddressNormalizer() override { return nullptr; }
++    syncer::SyncService *GetSyncService() override { return nullptr; }
++    signin::IdentityManager *GetIdentityManager() override { return nullptr; }
++    const signin::IdentityManager *GetIdentityManager() const override { return nullptr; }
++    metrics::ProfileMetricsService *GetProfileMetricsService() override { return nullptr; }
++    strike_database::StrikeDatabase *GetStrikeDatabase() override { return nullptr; }
++    ukm::UkmRecorder *GetUkmRecorder() override { return nullptr; }
++    const translate::LanguageState *GetLanguageState() override { return nullptr; }
++    translate::TranslateDriver *GetTranslateDriver() override { return nullptr; }
++    credential_management::ContentCredentialManager *GetContentCredentialManager() override
++    { return nullptr; }
++    void ShowAutofillSettings(autofill::SuggestionType) override {}
++    void ConfirmSaveAddressProfile(const autofill::AutofillProfile &,
++                                   const autofill::AutofillProfile *, SaveAddressBubbleType,
++                                   AddressProfileSavePromptCallback callback) override;
++    std::unique_ptr<device_reauth::DeviceAuthenticator> GetDeviceAuthenticator(std::string) const override;
++    std::unique_ptr<device_reauth::DeviceAuthAvailabilityChecker> GetDeviceAuthAvailabilityChecker() const override;
+ 
+ private:
+     explicit AutofillClientQt(content::WebContents *webContents);
+ 
+     WebContentsAdapterClient *adapterClient();
+ 
++    struct Services;
++    std::unique_ptr<Services> m_services;
+     QScopedPointer<AutofillPopupController> m_popupController;
+     base::WeakPtrFactory<AutofillClientQt> weak_ptr_factory_{this};
+ };
+diff --git a/src/core/autofill_client_qt.cpp b/src/core/autofill_client_qt.cpp
+index b11fbb9c448217bfb2b42f7c905e39386222f2cc..9a5564cd74f4e5fd6315fe5111df61028875b720 100644
+--- a/src/core/autofill_client_qt.cpp
++++ b/src/core/autofill_client_qt.cpp
+@@ -11,7 +11,23 @@
+ #include "web_contents_adapter_client.h"
+ #include "web_contents_view_qt.h"
+ 
+-#include "base/notimplemented.h"
++#include "web_engine_library_info.h"
++#include "base/i18n/icubridge/default_icu_locale.h"
++#include "base/i18n/tag_converters.h"
++#include "components/autofill/core/browser/crowdsourcing/autofill_crowdsourcing_manager.h"
++#include "components/autofill/core/browser/crowdsourcing/votes_uploader.h"
++#include "components/autofill/core/browser/data_manager/personal_data_manager.h"
++#include "components/autofill/core/browser/filling/filling_product.h"
++#include "components/autofill/core/browser/metrics/form_interactions_ukm_logger.h"
++#include "components/autofill/core/browser/single_field_fillers/autocomplete/autocomplete_history_manager.h"
++#include "components/autofill/core/browser/single_field_fillers/single_field_fill_router.h"
++#include "components/autofill/core/browser/webdata/autofill_webdata_service.h"
++#include "components/device_reauth/device_auth_availability_checker.h"
++#include "components/device_reauth/device_authenticator.h"
++#include "components/version_info/channel.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/render_frame_host.h"
++#include "net/cert/cert_status_flags.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/autofill/content/browser/content_autofill_driver.h"
+ #include "components/autofill/core/browser/foundations/browser_autofill_manager.h"
+@@ -21,6 +37,23 @@
+ 
+ namespace QtWebEngineCore {
+ 
++// All state is scoped to the WebContents. Both data managers run without
++// a WebDataService so the embedder never persists form data or card details.
++struct AutofillClientQt::Services {
++    explicit Services(AutofillClientQt *client)
++        : votes(client), logger(client)
++    {}
++
++    const base::i18n::LanguageTag locale = base::i18n::GetLanguageTagFromString(
++            WebEngineLibraryInfo::getApplicationLocale()).value_or(base::i18n::GetDefaultIcuLocale());
++    autofill::AutocompleteHistoryManager autocomplete{nullptr, nullptr};
++    autofill::SingleFieldFillRouter router{&autocomplete, nullptr, nullptr};
++    autofill::VotesUploader votes;
++    autofill::autofill_metrics::FormInteractionsUkmLogger logger;
++    std::unique_ptr<autofill::AutofillCrowdsourcingManager> crowdsourcing;
++    std::unique_ptr<autofill::PersonalDataManager> personalData;
++};
++
+ void AutofillClientQt::CreateForWebContents(content::WebContents *contents)
+ {
+     DCHECK(contents);
+@@ -30,13 +63,68 @@ void AutofillClientQt::CreateForWebContents(content::WebContents *contents)
+ 
+ AutofillClientQt::AutofillClientQt(content::WebContents *webContents)
+     : autofill::ContentAutofillClient(webContents)
++    , m_services(std::make_unique<Services>(this))
+     , m_popupController(new AutofillPopupController(new AutofillPopupControllerPrivate))
+ {
+ }
+ 
+-AutofillClientQt::~AutofillClientQt() { }
++AutofillClientQt::~AutofillClientQt()
++{
++    if (m_services->personalData)
++        m_services->personalData->Shutdown();
++}
+ 
+ autofill::AutocompleteHistoryManager *AutofillClientQt::GetAutocompleteHistoryManager()
++{
++    return &m_services->autocomplete;
++}
++
++autofill::VotesUploader &AutofillClientQt::GetVotesUploader()
++{
++    return m_services->votes;
++}
++
++autofill::autofill_metrics::FormInteractionsUkmLogger &AutofillClientQt::GetFormInteractionsUkmLogger()
++{
++    return m_services->logger;
++}
++
++autofill::SingleFieldFillRouter &AutofillClientQt::GetSingleFieldFillRouter()
++{
++    return m_services->router;
++}
++
++autofill::AutofillCrowdsourcingManager &AutofillClientQt::GetCrowdsourcingManager()
++{
++    if (!m_services->crowdsourcing)
++        m_services->crowdsourcing = std::make_unique<autofill::AutofillCrowdsourcingManager>(
++                this, version_info::Channel::DEFAULT);
++    return *m_services->crowdsourcing;
++}
++
++autofill::PersonalDataManager &AutofillClientQt::GetPersonalDataManager()
++{
++    if (!m_services->personalData)
++        m_services->personalData = std::make_unique<autofill::PersonalDataManager>(
++                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
++                GetAppLocale(), std::string(), nullptr);
++    return *m_services->personalData;
++}
++
++void AutofillClientQt::ConfirmSaveAddressProfile(const autofill::AutofillProfile &,
++                                                const autofill::AutofillProfile *,
++                                                SaveAddressBubbleType,
++                                                AddressProfileSavePromptCallback callback)
++{
++    std::move(callback).Run(AddressPromptUserDecision::kDeclined, std::nullopt);
++}
++
++std::unique_ptr<device_reauth::DeviceAuthenticator> AutofillClientQt::GetDeviceAuthenticator(std::string) const
++{
++    return nullptr;
++}
++
++std::unique_ptr<device_reauth::DeviceAuthAvailabilityChecker> AutofillClientQt::GetDeviceAuthAvailabilityChecker() const
+ {
+     return nullptr;
+ }
+@@ -62,6 +150,9 @@ autofill::AutofillClient::SuggestionUiSessionId AutofillClientQt::ShowAutofillSu
+         base::WeakPtr<autofill::AutofillSuggestionDelegate> delegate)
+ {
+     m_popupController->d->delegate = delegate;
++    m_popupController->d->formId = open_args.form_id;
++    m_popupController->d->fieldId = open_args.field_id;
++    m_popupController->d->hideReason = autofill::SuggestionHidingReason::kUserAborted;
+     m_popupController->d->suggestions = open_args.suggestions;
+     m_popupController->updateModel();
+ 
+@@ -75,23 +166,27 @@ autofill::AutofillClient::SuggestionUiSessionId AutofillClientQt::ShowAutofillSu
+ }
+ 
+ void AutofillClientQt::UpdateAutofillDataListValues(
+-        base::span<const autofill::SelectOption> datalist)
++        const autofill::LocalFrameToken &frame, base::span<const autofill::SelectOption> datalist)
+ {
+-    if (datalist.empty())
+-        HideAutofillSuggestions(autofill::SuggestionHidingReason::kNoSuggestions);
++    if (datalist.empty() && frame == m_popupController->d->fieldId.frame_token)
++        HideSuggestions(autofill::SuggestionHidingReason::kNoSuggestions, autofill::FillingProduct::kDataList);
+ }
+ 
+ 
+ base::span<const autofill::Suggestion> AutofillClientQt::GetAutofillSuggestions() const
+ {
+-    // Called by password_manager component only.
+-    NOTIMPLEMENTED();
+-    return {};
++    return m_popupController->d->suggestions;
+ }
+ 
+-void AutofillClientQt::HideAutofillSuggestions(autofill::SuggestionHidingReason)
++void AutofillClientQt::HideSuggestions(autofill::SuggestionHidingReason reason,
++                                       std::optional<autofill::FillingProduct> product)
+ {
+-    adapterClient()->hideAutofillPopup();
++    if (product && *product != autofill::FillingProduct::kDataList
++                && *product != autofill::FillingProduct::kAutocomplete)
++        return;
++    m_popupController->d->hideReason = reason;
++    if (auto *client = adapterClient())
++        client->hideAutofillPopup();
+ }
+ 
+ bool AutofillClientQt::IsAutofillEnabled() const
+@@ -115,10 +210,35 @@ bool AutofillClientQt::IsPasswordManagerEnabled() const
+     return false;
+ }
+ 
+-const std::string& AutofillClientQt::GetAppLocale() const
++const base::i18n::LanguageTag &AutofillClientQt::GetAppLocale() const
++{
++    return m_services->locale;
++}
++
++const GURL &AutofillClientQt::GetLastCommittedPrimaryMainFrameURL() const
++{
++    return web_contents()->GetPrimaryMainFrame()->GetLastCommittedURL();
++}
++
++url::Origin AutofillClientQt::GetLastCommittedPrimaryMainFrameOrigin() const
++{
++    return web_contents()->GetPrimaryMainFrame()->GetLastCommittedOrigin();
++}
++
++bool AutofillClientQt::IsContextSecure() const
++{
++    auto *entry = web_contents()->GetController().GetLastCommittedEntry();
++    if (!entry || entry->GetPageType() != content::PAGE_TYPE_NORMAL
++        || !entry->GetURL().SchemeIsCryptographic())
++        return false;
++    const auto &ssl = entry->GetSSL();
++    return ssl.certificate && !net::IsCertStatusError(ssl.cert_status)
++            && !(ssl.content_status & content::SSLStatus::RAN_INSECURE_CONTENT);
++}
++
++security_state::SecurityLevel AutofillClientQt::GetSecurityLevelForUmaHistograms()
+ {
+-    static const std::string empty;
+-    return empty;
++    return IsContextSecure() ? security_state::SECURE : security_state::NONE;
+ }
+ 
+ bool AutofillClientQt::IsOffTheRecord() const

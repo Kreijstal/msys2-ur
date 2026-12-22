@@ -185,6 +185,21 @@ OUT_DIR="$QT_LINUX_TREE/out/qt" JOBS=5 bash tests/qt6-webengine/chromium-160/coo
 python3 -B tests/qt6-webengine/chromium-160/cookie-probe/run.py "$QT_LINUX_TREE/out/qt/qt_cookie_probe"
 ```
 
+### Qt frontend coverage
+
+The MinGW cross-compiler accepted all 164 C++ translation units in the
+updated `obj/qtcore/QtWebEngineCore.ninja` target with `-fsyntax-only`,
+the Windows include files and the GN flags for each source. This includes
+the profile adapter, favicon and autofill code, media controls and the
+WebContents adapter. The Windows graph selects Chromium's clipboard and
+enables Vulkan for the compositor. The clean source replay matched all
+132 Qt and 61 Chromium files compared with the checked trees.
+
+```sh
+python3 -B tests/qt6-webengine/chromium-160/test_response.py
+bash tests/qt6-webengine/chromium-160/replay.sh "$cache" "$work"
+```
+
 ### Open release work
 
 Full UCRT64 builds started on 22 December. The following commands run
