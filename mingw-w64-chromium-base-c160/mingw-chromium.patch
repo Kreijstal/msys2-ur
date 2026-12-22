@@ -3127,10 +3127,10 @@ index a659210b196aaf7080e9eb898b9588ed64b6f11c..be24b50ccaa4f3dfed1e45c34903b66d
        #
 diff --git a/build/config/jumbo.gni b/build/config/jumbo.gni
 new file mode 100644
-index 0000000000000000000000000000000000000000..4812d3dad7a9cb4bbbcbd2471d88861cc231928e
+index 0000000000000000000000000000000000000000..047491140919d507c8d65055aeb1e26097d41426
 --- /dev/null
 +++ b/build/config/jumbo.gni
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,313 @@
 +# Copyright 2017 The Chromium Authors. All rights reserved.
 +# Use of this source code is governed by a BSD-style license that can be
 +# found in the LICENSE file.
@@ -3307,8 +3307,16 @@ index 0000000000000000000000000000000000000000..4812d3dad7a9cb4bbbcbd2471d88861c
 +    action(merge_action_name) {
 +      script = "//build/config/merge_for_jumbo.py"
 +      response_file_contents = [ "--inputs" ]
-+      response_file_contents +=
-+          rebase_path(sources_in_jumbo_files, root_build_dir)
++      # The base SDK compares the same generated merge files in all
++      # consumers. Group and include source paths relative to Chromium's
++      # root so nested Qt build directories cannot change chunk boundaries.
++      if (get_label_info(":$target_name", "label_no_toolchain") ==
++          "//base:base__jumbo_merge") {
++        response_file_contents += rebase_path(sources_in_jumbo_files, "//")
++      } else {
++        response_file_contents +=
++            rebase_path(sources_in_jumbo_files, root_build_dir)
++      }
 +      response_file_contents += [ "--outputs" ]
 +      outputs = jumbo_files
 +      response_file_contents += rebase_path(outputs, root_build_dir)
@@ -36339,10 +36347,37 @@ index 9b1fb42edc2bb02857270771aa880c56b4305148..172efc103393a84cd888254667acd8d6
 +  }
 +}
 diff --git a/third_party/protobuf/BUILD.gn b/third_party/protobuf/BUILD.gn
-index 6b101b86ca1b52ae3a7198007767b7083ed68cbb..002aafaea7828e5beef3997d8ae7e8ffc57649d6 100644
+index 6b101b86ca1b52ae3a7198007767b7083ed68cbb..70d91eb464aee09309b94706491e886a22969a54 100644
 --- a/third_party/protobuf/BUILD.gn
 +++ b/third_party/protobuf/BUILD.gn
-@@ -74,6 +74,36 @@ config("using_proto") {
+@@ -31,6 +31,17 @@ group("absl") {
+   visibility = [ ":*" ]
+ }
+ 
++# SDK consumers use the same component, including the full and lite APIs.
++# Keep non-default toolchains independent of the target SDK.
++_shared_protobuf = is_component_build
++if (defined(chromium_base_sdk_gni) && chromium_base_sdk_gni != "" &&
++    current_toolchain == default_toolchain) {
++  _protobuf_label = "//third_party/protobuf:protobuf_full_and_lite_library"
++  assert(filter_include([ _protobuf_label ], chromium_base_sdk_targets) != [])
++  _shared_protobuf =
++      filter_include([ _protobuf_label ], chromium_base_sdk_keep) == []
++}
++
+ config("protobuf_config") {
+   include_dirs = [
+     "src",
+@@ -44,7 +55,7 @@ config("protobuf_config") {
+   if (!is_win) {
+     defines += [ "HAVE_PTHREAD" ]
+   }
+-  if (is_component_build) {
++  if (_shared_protobuf) {
+     defines += [ "PROTOBUF_USE_DLLS" ]
+   }
+ }
+@@ -74,6 +85,36 @@ config("using_proto") {
    defines = [ "PROTOBUF_MESSAGE_GLOBALS_TEMPORARY_OPTOUT" ]
  }
  
@@ -36379,7 +36414,32 @@ index 6b101b86ca1b52ae3a7198007767b7083ed68cbb..002aafaea7828e5beef3997d8ae7e8ff
  # Configs to remove from the main protobuf libraries (lite and full)
  #
  # Remove coverage and Sanitizers other than ASan for a performance boost when
-@@ -241,6 +271,7 @@ group("protobuf_full") {
+@@ -110,7 +151,7 @@ source_set("protobuf_headers_source_set") {
+   public_configs = [ ":protobuf_config" ]
+ }
+ 
+-if (is_component_build) {
++if (_shared_protobuf) {
+   component("protobuf_full_and_lite_library") {
+     visibility = [
+       ":protobuf_full",
+@@ -154,7 +195,7 @@ if (is_component_build) {
+ }
+ 
+ group("protobuf_lite") {
+-  if (is_component_build) {
++  if (_shared_protobuf) {
+     public_deps = [ ":protobuf_full_and_lite_library" ]
+   } else {
+     public_deps = [ ":protobuf_lite_library" ]
+@@ -235,12 +276,13 @@ group("protobuf_full") {
+     ]
+   }
+ 
+-  if (is_component_build) {
++  if (_shared_protobuf) {
+     public_deps = [ ":protobuf_full_and_lite_library" ]
+   } else {
      public_deps = [ ":protobuf_full_library" ]
    }
  }
@@ -36387,6 +36447,57 @@ index 6b101b86ca1b52ae3a7198007767b7083ed68cbb..002aafaea7828e5beef3997d8ae7e8ff
  
  # Only compile the compiler for the host architecture.
  if (current_toolchain == host_toolchain) {
+@@ -395,23 +437,33 @@ if (current_toolchain == host_toolchain) {
+     ]
+   }
+ 
+-  executable("protoc") {
+-    sources = [ "src/google/protobuf/compiler/main.cc" ]
+-
+-    configs -= [ "//build/config/compiler:chromium_code" ]
+-    configs += [ "//build/config/compiler:no_chromium_code" ]
+-    configs += [ ":protobuf_config_internal" ]
+-
+-    deps = [
+-      ":protoc_cpp",
+-      ":protoc_java",
+-      ":protoc_java_full",
+-      ":protoc_java_lite",
+-      ":protoc_lib",
+-      ":protoc_python",
+-    ]
+-    if (enable_js_protobuf) {
+-      deps += [ "//third_party/protobuf-javascript:protoc-gen-js" ]
++  # The UCRT64 SDK already built protoc against its copy of Protobuf.
++  if (defined(chromium_base_sdk_gni) && chromium_base_sdk_gni != "" &&
++      host_toolchain == default_toolchain) {
++    copy("protoc") {
++      _bin = get_path_info(chromium_base_sdk_gni, "dir") + "/bin"
++      sources = [ "$_bin/protoc.exe" ]
++      outputs = [ "$root_out_dir/protoc.exe" ]
++    }
++  } else {
++    executable("protoc") {
++      sources = [ "src/google/protobuf/compiler/main.cc" ]
++
++      configs -= [ "//build/config/compiler:chromium_code" ]
++      configs += [ "//build/config/compiler:no_chromium_code" ]
++      configs += [ ":protobuf_config_internal" ]
++
++      deps = [
++        ":protoc_cpp",
++        ":protoc_java",
++        ":protoc_java_full",
++        ":protoc_java_lite",
++        ":protoc_lib",
++        ":protoc_python",
++      ]
++      if (enable_js_protobuf) {
++        deps += [ "//third_party/protobuf-javascript:protoc-gen-js" ]
++      }
+     }
+   }
+ }
 diff --git a/third_party/protobuf/proto_library.gni b/third_party/protobuf/proto_library.gni
 index 4c0101eb3e16c265c1a089781c008fcbb5f282e8..316c512efbb58b5c28dae60b7380addcf20a8566 100644
 --- a/third_party/protobuf/proto_library.gni

@@ -111,6 +111,30 @@ index c65a668a21b125fe783439a2e4b8719fc4eb3326..bcb9147086ba020912fdcf8c808d8357
  } else {
    perfetto_isystem_cflag = "-isystem"
  }
+diff --git a/gn/perfetto_host_executable.gni b/gn/perfetto_host_executable.gni
+index abcb761d62a9677bf5f2b53b7795dcf05b3d4b20..5f4d9cf2c36aa310ebb3c992f82086c52cbf1ad7 100644
+--- a/gn/perfetto_host_executable.gni
++++ b/gn/perfetto_host_executable.gni
+@@ -21,7 +21,18 @@ import("perfetto.gni")
+ # This template takes care takes care of building the target only on the host
+ # toolchain and copy it over in the root build directory.
+ template("perfetto_host_executable") {
+-  if (current_toolchain == host_toolchain) {
++  if (defined(chromium_base_sdk_gni) && chromium_base_sdk_gni != "" &&
++      current_toolchain == host_toolchain &&
++      host_toolchain == default_toolchain &&
++      (target_name == "cppgen_plugin" || target_name == "protozero_plugin" ||
++       target_name == "protozero_descriptor_diff")) {
++    not_needed(invoker, "*")
++    copy(target_name) {
++      _bin = get_path_info(chromium_base_sdk_gni, "dir") + "/bin"
++      sources = [ "$_bin/$target_name.exe" ]
++      outputs = [ "$root_out_dir/$target_name.exe" ]
++    }
++  } else if (current_toolchain == host_toolchain) {
+     executable(target_name) {
+       if (defined(invoker.configs)) {
+         configs += invoker.configs
 diff --git a/gn/standalone/BUILD.gn b/gn/standalone/BUILD.gn
 index 5ca4ec8c11991d0b6224cd0d78c54887b232ecfc..059b7a6d8825cb05cd216117a1fc559a3cd75d90 100644
 --- a/gn/standalone/BUILD.gn

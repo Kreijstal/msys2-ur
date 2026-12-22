@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 
+TOOLS = ("protoc", "cppgen_plugin", "protozero_plugin", "protozero_descriptor_diff")
+
 SOLINK = re.compile(r'^build (\./)?(?P<dll>[^ :$]+\.dll) [^\n]*?: solink(?P<inputs>[^\n]*)',
                     re.MULTILINE)
 
@@ -75,15 +77,16 @@ def compiled_inputs(out, source):
     deps = subprocess.run(["ninja", "-C", str(out), "-t", "deps"], check=True,
                           capture_output=True, text=True).stdout
     root = source.resolve()
+    generated = (out / "gen").resolve()
     files = {"source": set(), "gen": set()}
-    for line in deps.splitlines():
-        if not line.startswith("    "):
-            continue
-        path = (out / line.strip()).resolve()
+    # Most headers appear in hundreds of object dependencies. Resolve each
+    # spelling only once, including junctions in Windows build directories.
+    for name in {line.strip() for line in deps.splitlines() if line.startswith("    ")}:
+        path = (out / name).resolve()
         if path.is_relative_to(root):
             files["source"].add(path.relative_to(root).as_posix())
-        elif path.is_relative_to((out / "gen").resolve()):
-            files["gen"].add(path.relative_to((out / "gen").resolve()).as_posix())
+        elif path.is_relative_to(generated):
+            files["gen"].add(path.relative_to(generated).as_posix())
     return files
 
 
@@ -120,11 +123,13 @@ def main():
     bindir = args.dest / "bin"
     libdir = args.dest / "lib" / f"chromium-{args.slot}"
     share = args.dest / "share" / f"chromium-base-{args.slot}"
-    for directory in (bindir, libdir, share):
+    for directory in (bindir, libdir, share / "bin"):
         directory.mkdir(parents=True, exist_ok=True)
     for lib in sdk_libs.values():
         shutil.copy2(args.out / lib["dll"], bindir)
         shutil.copy2(args.out / lib["implib"], libdir)
+    for tool in TOOLS:
+        shutil.copy2(args.out / f"{tool}.exe", share / "bin")
 
     inputs = compiled_inputs(args.out, args.source)
     # check() builds the SDK smoke test in the same output directory.
@@ -138,6 +143,7 @@ def main():
         "vendor_sha256": args.vendor_sha256,
         "args": (args.out / "args.gn").read_text(encoding="utf-8"),
         "libraries": sdk_libs,
+        "tools": {name: f"bin/{name}.exe" for name in TOOLS},
         "sources": {p: digest(args.source / p) for p in sorted(inputs["source"])},
         "generated": {p: digest(args.out / "gen" / p) for p in sorted(inputs["gen"])},
     }
