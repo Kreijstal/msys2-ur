@@ -177,6 +177,20 @@ ninja -C "$chrome/out" -j2 chrome_elf.dll chrome_wer.dll chrome_pwa_launcher.exe
 bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out"
 ```
 
+To compile the browser's WebUI cache lookup before the Blink tools link,
+run the following in a prepared UCRT64 build. The check compares the
+declared code cache outputs with the JavaScript inputs, runs Chromium's
+GRIT formatter in a temporary directory, and uses the GN compile rule for
+the renderer object. Only the test object goes into `private-check`.
+Add `--headers-only` on a Linux host with a generated MinGW graph to
+verify the resource declarations there. The application still generates
+its own V8 bytecode, resource maps and packs during the regular build.
+
+```sh
+ninja -C "$chrome/out" gen/tools/gritsettings/default_resource_ids
+python -B tests/chromium-160/check_webui.py "$chrome/chromium-160.0.8195.45" "$chrome/out"
+```
+
 The character data check links Blink's generator from each product's
 object with the installed base and ICU libraries. It compares all three
 outputs both without a local ICU data file and with the empty placeholder
