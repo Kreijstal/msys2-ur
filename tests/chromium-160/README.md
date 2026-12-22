@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [951ebe04](https://github.com/Kreijstal/chromium/commit/951ebe04cfab96317353550b43004dd9005cfe58) | 1,444 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [e2c31055](https://github.com/Kreijstal/chromium/commit/e2c31055175219a6d2222b390c161954f5cef93a) | 1,444 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 951ebe04cfab96317353550b43004dd9005cfe58
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 e2c31055175219a6d2222b390c161954f5cef93a
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 

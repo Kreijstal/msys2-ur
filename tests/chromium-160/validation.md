@@ -62,20 +62,21 @@ tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
 base files with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
-fix in revision 3 and the DirectComposition declaration in revision 4.
-Every rebuild passed the four smoke tests. All four archives
+fix in revision 3, the DirectComposition declaration in revision 4
+and the D3D11On12 fix in revision 5.
+Every rebuild passed the four smoke tests. All five archives
 contained 6,014 payload files. The SDK manifest and all import libraries
 matched byte for byte. All 40 DLLs and four executables matched after
 excluding the PE timestamp and checksum fields. The only other changes
-were `integration/mingw-chromium.patch` in revisions 2 and 4 and
+were `integration/mingw-chromium.patch` in revisions 2, 4 and 5 and
 `integration/mingw-angle.patch` in revision 3. The ongoing native builds
-use the first installed SDK with all three fixes applied to each tree.
+use the first installed SDK with all four fixes applied to each tree.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 and 4
+# Revisions 3 through 5
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -88,6 +89,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-2` | `deaa9de4bdbe2580217ee24d9f0f1d3fdb0642445aed4ff1fcc207b9103969bd` |
 | `chromium-base-c160 160.0.8195.45-3` | `e13b9192ce791a6812133e061d23f8e5b733f7d697a5f42c14801a3c55b92921` |
 | `chromium-base-c160 160.0.8195.45-4` | `5453dd25b6cbf71ac329e0ac52ef5b3223dcc87db966967bf14892500e460720` |
+| `chromium-base-c160 160.0.8195.45-5` | `755565b287173d173cb6e6210ddb0e1c09e191d4b83cc215d0637716eb34a9fd` |
 
 ### Application inputs
 
@@ -172,6 +174,20 @@ product's own flags. The capability check still runs at runtime.
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out direct_composition_support
 python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out direct_composition_support
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" direct_composition_support
+```
+
+### D3D11On12 device lookup
+
+The full Electron target failed in `D3DImageBacking`. MinGW's
+`ID3D11On12Device1::GetD3D12Device` expects an `ID3D12Device**` output,
+while `IID_PPV_ARGS` converts the output to `void**`. Passing the interface
+ID and the WRL smart pointer separately preserves the required type.
+The three isolated object builds passed with the revised common patch.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out d3d_image_backing
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" d3d_image_backing
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out d3d_image_backing
 ```
 
 ### Electron startup and graphics

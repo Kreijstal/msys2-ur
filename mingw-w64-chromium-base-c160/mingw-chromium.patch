@@ -20447,7 +20447,7 @@ index 483085b476d4829bb899236fc3fa1dadbaa8d5af..6aff71c5199d5683eaee486e02227d40
        "dxgi_shared_handle_manager.cc",
        "dxgi_shared_handle_manager.h",
 diff --git a/gpu/command_buffer/service/shared_image/d3d_image_backing.cc b/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
-index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b7fc1749f 100644
+index 1436baf774942cc3a1c82ac09ab673dd17af5933..3ff938056dd7eb2e928d489c229a9eabd0ce786f 100644
 --- a/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
 +++ b/gpu/command_buffer/service/shared_image/d3d_image_backing.cc
 @@ -236,6 +236,7 @@ bool CanUseUpdateSubresource(const std::vector<SkPixmap>& pixmaps) {
@@ -20498,7 +20498,19 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
    if (d3d11_texture_) {
      d3d11_texture_->GetDevice(&texture_d3d11_device_);
      d3d11_texture_->GetDesc(&d3d11_texture_desc_);
-@@ -818,9 +825,12 @@ D3DImageBacking::D3DImageBacking(
+@@ -777,8 +784,10 @@ D3DImageBacking::D3DImageBacking(
+     if (texture_device_can_use_d3d12_) {
+       Microsoft::WRL::ComPtr<ID3D11On12Device2> d3d11on12_device;
+       CHECK_EQ(texture_d3d11_device_.As(&d3d11on12_device), S_OK);
++      // MinGW declares ID3D12Device** here. WRL's ComPtrRef supports
++      // both the typed output and the Windows SDK's void**.
+       CHECK_EQ(d3d11on12_device->GetD3D12Device(
+-                   IID_PPV_ARGS(&texture_d3d12_device_)),
++                   __uuidof(ID3D12Device), &texture_d3d12_device_),
+                S_OK);
+     }
+   }
+@@ -818,9 +827,12 @@ D3DImageBacking::D3DImageBacking(
        d3d12_buffer_(std::move(d3d12_buffer)),
        texture_target_(0),
        array_slice_(0),
@@ -20514,7 +20526,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
  D3DImageBacking::~D3DImageBacking() {
    if (!have_context()) {
-@@ -875,9 +885,11 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
+@@ -875,9 +887,11 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
    AutoLock auto_lock(this);
    DCHECK_EQ(pixmaps.size(), static_cast<size_t>(format().NumberOfPlanes()));
  
@@ -20526,7 +20538,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
    if (use_update_subresource1_ && CanUseUpdateSubresource(pixmaps)) {
      CHECK(texture_d3d11_device_);
-@@ -891,7 +903,11 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
+@@ -891,7 +905,11 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
          pixmaps[0].addr(), pixmaps[0].rowBytes(), /*SrcDepthPitch=*/0,
          D3D11_COPY_DISCARD);
  
@@ -20538,7 +20550,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
      return true;
    }
  
-@@ -935,15 +951,21 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
+@@ -935,15 +953,21 @@ bool D3DImageBacking::UploadFromMemory(const std::vector<SkPixmap>& pixmaps) {
    device_context->Unmap(staging_texture, 0);
    device_context->CopyResource(d3d11_texture_.Get(), staging_texture);
  
@@ -20560,7 +20572,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
    ID3D11Texture2D* staging_texture = GetOrCreateStagingTexture();
    if (!staging_texture) {
      return false;
-@@ -1040,6 +1062,7 @@ void D3DImageBacking::OnCopyToStagingTextureDone(
+@@ -1040,6 +1064,7 @@ void D3DImageBacking::OnCopyToStagingTextureDone(
    std::move(readback_cb).Run(ReadbackFromStagingTexture(pixmaps));
  }
  
@@ -20568,7 +20580,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  std::unique_ptr<DawnImageRepresentation> D3DImageBacking::ProduceDawn(
      SharedImageManager* manager,
      MemoryTypeTracker* tracker,
-@@ -1235,26 +1258,6 @@ void D3DImageBacking::InitPersistentGraphiteDawnAccess(
+@@ -1235,26 +1260,6 @@ void D3DImageBacking::InitPersistentGraphiteDawnAccess(
    }
  }
  
@@ -20595,7 +20607,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  wgpu::Texture D3DImageBacking::GetOrCreateDawnTexture(
      const wgpu::Device device,
      const wgpu::SharedTextureMemory& shared_texture_memory,
-@@ -1280,13 +1283,36 @@ wgpu::Texture D3DImageBacking::GetOrCreateDawnTexture(
+@@ -1280,13 +1285,36 @@ wgpu::Texture D3DImageBacking::GetOrCreateDawnTexture(
  
    return texture;
  }
@@ -20632,7 +20644,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
  std::unique_ptr<VideoImageRepresentation> D3DImageBacking::ProduceVideo(
      SharedImageManager* manager,
-@@ -1394,6 +1420,7 @@ D3DImageBacking::GetPendingWaitFences(const D3DAccessObject& access_object,
+@@ -1394,6 +1422,7 @@ D3DImageBacking::GetPendingWaitFences(const D3DAccessObject& access_object,
    return wait_fences;
  }
  
@@ -20640,7 +20652,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  int D3DImageBacking::TrackBeginAccessToWGPUTexture(wgpu::Texture texture) {
    return wgpu_texture_ongoing_accesses_[texture.Get()]++;
  }
-@@ -1761,6 +1788,7 @@ wgpu::SharedTextureMemory D3DImageBacking::GetSharedTextureMemory(
+@@ -1761,6 +1790,7 @@ wgpu::SharedTextureMemory D3DImageBacking::GetSharedTextureMemory(
    }
    return dawn_shared_texture_cache_->GetSharedTextureMemory(device);
  }
@@ -20648,7 +20660,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
  bool D3DImageBacking::IsSameAccessObject(
      const D3DAccessObject& access_device) const {
-@@ -1784,6 +1812,7 @@ bool D3DImageBacking::BeginAccessD3D(const D3DAccessObject& access_device,
+@@ -1784,6 +1814,7 @@ bool D3DImageBacking::BeginAccessD3D(const D3DAccessObject& access_device,
    AutoLock auto_lock(this);
    const auto* d3d11_device =
        std::get_if<Microsoft::WRL::ComPtr<ID3D11Device>>(&access_device);
@@ -20656,7 +20668,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
    // If persistent Graphite Dawn access is held for a different device than the
    // one now accessing the backing, disable it so that it flushes pending
    // Graphite work and ends the access. Keeping access open for a different
-@@ -1796,6 +1825,7 @@ bool D3DImageBacking::BeginAccessD3D(const D3DAccessObject& access_device,
+@@ -1796,6 +1827,7 @@ bool D3DImageBacking::BeginAccessD3D(const D3DAccessObject& access_device,
    } else {
      FlushGraphiteCommandsIfNeeded();
    }
@@ -20664,7 +20676,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
    if (!ValidateBeginAccess(write_access)) {
      return false;
-@@ -1923,7 +1953,7 @@ void D3DImageBacking::EndAccessD3D(
+@@ -1923,7 +1955,7 @@ void D3DImageBacking::EndAccessD3D(
        if (SignalFence(access_device, signal_fence.get())) {
          signaled_fence.insert(signal_fence);
        } else {
@@ -20673,7 +20685,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
        }
      }
    }
-@@ -1940,9 +1970,11 @@ void D3DImageBacking::EndAccessD3D(
+@@ -1940,9 +1972,11 @@ void D3DImageBacking::EndAccessD3D(
      EndDCompTextureAccess();
    }
  
@@ -20685,7 +20697,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
    EndAccessCommon(signaled_fence);
  }
-@@ -2035,6 +2067,7 @@ void D3DImageBacking::EndAccessWebNN(
+@@ -2035,6 +2069,7 @@ void D3DImageBacking::EndAccessWebNN(
    EndAccessCommon({signaled_fence});
  }
  
@@ -20693,7 +20705,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  std::unique_ptr<DawnBufferRepresentation> D3DImageBacking::ProduceDawnBuffer(
      SharedImageManager* manager,
      MemoryTypeTracker* tracker,
-@@ -2187,6 +2220,7 @@ void D3DImageBacking::EndAccessDawnBuffer(const wgpu::Device& device,
+@@ -2187,6 +2222,7 @@ void D3DImageBacking::EndAccessDawnBuffer(const wgpu::Device& device,
  
    EndAccessCommon(signaled_fences);
  }
@@ -20701,7 +20713,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
  bool D3DImageBacking::ValidateBeginAccess(bool write_access) const {
    if (usage().Has(SHARED_IMAGE_USAGE_CONCURRENT_READ_WRITE)) {
-@@ -2278,8 +2312,10 @@ bool D3DImageBacking::PresentSwapChain() {
+@@ -2278,8 +2314,10 @@ bool D3DImageBacking::PresentSwapChain() {
      return false;
    }
  
@@ -20712,7 +20724,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
    TRACE_EVENT1("gpu", "D3DImageBacking::PresentSwapChain", "has_alpha",
                 !SkAlphaTypeIsOpaque(alpha_type()));
-@@ -2432,6 +2468,7 @@ std::unique_ptr<OverlayImageRepresentation> D3DImageBacking::ProduceOverlay(
+@@ -2432,6 +2470,7 @@ std::unique_ptr<OverlayImageRepresentation> D3DImageBacking::ProduceOverlay(
  
  std::optional<gl::DCLayerOverlayImage>
  D3DImageBacking::GetDCLayerOverlayImage() {
@@ -20720,7 +20732,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
    if (dcomp_texture_) {
      return std::make_optional<gl::DCLayerOverlayImage>(
          size(), dcomp_texture_, /*dcomp_surface_serial=*/0);
-@@ -2439,6 +2476,7 @@ D3DImageBacking::GetDCLayerOverlayImage() {
+@@ -2439,6 +2478,7 @@ D3DImageBacking::GetDCLayerOverlayImage() {
    if (swap_chain_) {
      return std::make_optional<gl::DCLayerOverlayImage>(size(), swap_chain_);
    }
@@ -20728,7 +20740,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
    return std::make_optional<gl::DCLayerOverlayImage>(size(), d3d11_texture_,
                                                       array_slice_);
  }
-@@ -2468,6 +2506,7 @@ bool D3DImageBacking::HasStagingTextureForTesting() const {
+@@ -2468,6 +2508,7 @@ bool D3DImageBacking::HasStagingTextureForTesting() const {
    return !!staging_texture_;
  }
  
@@ -20736,7 +20748,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  void D3DImageBacking::FlushGraphiteCommandsIfNeeded() {
    if (!persistent_graphite_dawn_access_) {
      return;
-@@ -2500,6 +2539,7 @@ bool D3DImageBacking::SupportsDeferredGraphiteSubmit() const {
+@@ -2500,6 +2541,7 @@ bool D3DImageBacking::SupportsDeferredGraphiteSubmit() const {
    // supported.
    return persistent_graphite_dawn_access_ != nullptr;
  }
@@ -20744,7 +20756,7 @@ index 1436baf774942cc3a1c82ac09ab673dd17af5933..93b1ac389bd8c8e9e91220be264a265b
  
  ID3D12CommandQueue* D3DImageBacking::GetOrCreateCommandQueueFor11On12() {
    if (d3d12_texture_unwrap_command_queue_) {
-@@ -2509,7 +2549,11 @@ ID3D12CommandQueue* D3DImageBacking::GetOrCreateCommandQueueFor11On12() {
+@@ -2509,7 +2551,11 @@ ID3D12CommandQueue* D3DImageBacking::GetOrCreateCommandQueueFor11On12() {
    CHECK(texture_d3d12_device_);
  
    D3D12_COMMAND_QUEUE_DESC command_queue_desc = {};

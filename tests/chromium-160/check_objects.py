@@ -9,6 +9,7 @@ from pathlib import Path
 
 COMMON = {
     "cc/paint/paint": ("paint_op_buffer",),
+    "gpu/command_buffer/service/gles2_sources": ("d3d_image_backing",),
     "ui/gl/gl": ("direct_composition_support",),
 }
 FRONTENDS = {
