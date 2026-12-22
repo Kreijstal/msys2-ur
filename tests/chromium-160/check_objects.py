@@ -21,6 +21,8 @@ PRODUCTS = {
             "electron_main_delegate",
             "electron_api_msix_updater",
             "certificate_viewer_win",
+            "javascript_environment",
+            "electron_api_menu_views",
         ),
     },
     "qt": {

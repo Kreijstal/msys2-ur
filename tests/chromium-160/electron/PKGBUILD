@@ -100,7 +100,7 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'b41e7fba2d7ecb25d3a6155bb6a4308023ac1df783e05ae078d3e24340235f4b'
             'e51860b9af86a461fb45064127cc931eb50580db64104f03c54d2b53180d1173'
             '2d66b44bfe647ca50ab68857017a83b8f11ec7c74b6f723cd70dc4b77e94d598'
-            '2c2f5c2aa4f68c8318dc9f3a4548fb23f8b7ca3da69f74b6aec862e9ad071717'
+            '26f8e3febd61da1ec8476456cc78dadea24f47984c86e5b99df4674204fc2006'
             'b9b3ede818ea473a9e06796232c1abd2f0730ca83b57e3e1afabd9db581e1ab6'
             '57f55fb1cd8e80d84884ab793b89c3f0817d182fcd5bc4b0c18d336a8b1674a9'
             '5ea1b1b2504aff83caab03721441df87cfb2b33746556e64b5325b5f02e30cf0'
@@ -174,8 +174,10 @@ check() (
 _stage_electron() {
   local _out="${srcdir}/out" _dest=$1
   install -Dm755 "${_out}"/{electron.exe,electron_wer.dll} -t "${_dest}"
-  # ANGLE loads the shared Vulkan loader and SwiftShader ICD from this prefix.
-  install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  # With static ANGLE these DLLs contain only Chromium's dummy_stub.o.
+  if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
+    install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
+  fi
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"
   printf '%s' "${_electron}" > "${_dest}/version"

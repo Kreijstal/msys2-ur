@@ -111,6 +111,23 @@ python -B port/tests/chromium-160/check_objects.py qt "$out" content_browser_cli
 python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_qt print_view_manager_base_qt
 ```
 
+### Electron startup and graphics
+
+The shared V8 build embeds its startup data. With external startup data
+disabled, GN skips the snapshot checksum header. Electron checks that
+header only for builds that can load a separate snapshot. The following
+UCRT64 build passed for both the JavaScript environment and the menu
+source that includes the Win32 mouse hook state.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out javascript_environment electron_api_menu_views
+```
+
+In the static ANGLE configuration, Chromium emits dummy EGL and GLES
+DLLs. The staging test initially found both in Electron's package.
+After the recipe change, `python3 -B tests/chromium-160/test_shared.py ApplicationStaging`
+passed for both applications with static and dynamic ANGLE.
+
 ### Electron MSIX and certificate viewer
 
 The two additional Electron objects below compiled with UCRT64. The

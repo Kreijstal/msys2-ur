@@ -240,6 +240,7 @@ class ApplicationStaging(unittest.TestCase):
                 ("chromium", 0, browser | angle),
                 ("chromium", 1, browser),
                 ("electron", 0, electron | angle | {"version"}),
+                ("electron", 1, electron | {"version"}),
             ):
                 with self.subTest(product=product, static=static):
                     dest = root / f"{product}-{static}"
