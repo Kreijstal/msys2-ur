@@ -178,10 +178,18 @@ bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/o
 To test the Node embedder separately in UCRT64, build the test executable
 from the Electron graph. The test links the same `libnode` source set as
 Electron. The host initializes V8 because Electron configures Node to skip
-that step. The bundle tool uses the Windows x64 Node-API binding from
+that step. The recipe compiles a Node-API module from `addon.c` for each
+host. It imports the functions from that executable and checks the loaded
+V8 DLL, an integer round trip and a JavaScript exception. The standalone
+host runs first. The package check repeats the test under
+`ELECTRON_RUN_AS_NODE=1` after linking Electron.
+
+The bundle tool uses the Windows x64 Node-API binding from
 Electron's locked Rolldown dependencies. It runs only during the build.
 
 ```sh
+# makepkg and replay.sh stage addon.c. For a manually prepared tree use
+test -f "$electron/addon.c" || cp tests/chromium-160/electron/addon.c "$electron/"
 ninja -C "$electron/out" -j2 electron_node_probe
 (source tests/chromium-160/electron/PKGBUILD
  srcdir="$electron"

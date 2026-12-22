@@ -91,6 +91,7 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         0003-electron-rolldown.patch
         0004-node-probe.patch
         node-probe.cc
+        addon.c
         patches.py
         args.gn)
 noextract=("${_archive}")
@@ -104,7 +105,8 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'b68ed895b5edc1036ce76d468e307a6c70ad2e2a00c127116f6b42b8afe58834'
             'b9b3ede818ea473a9e06796232c1abd2f0730ca83b57e3e1afabd9db581e1ab6'
             '57f55fb1cd8e80d84884ab793b89c3f0817d182fcd5bc4b0c18d336a8b1674a9'
-            '5ea1b1b2504aff83caab03721441df87cfb2b33746556e64b5325b5f02e30cf0'
+            '863ad1459b8f04747d7821cb9f9b9745b47f4bf3eba8232517e9974e0b54fd3d'
+            '6c744702b7d6ba6929935554e625509ac6966fa3dc3e211121c3503024698b92'
             '110d6e20aac367f10b202fdf91367df6ce8c59c6e0e7553898087c951ace69e5'
             'aa23763dfcb41f72a0d9c7102eaf04d1bf9dbc74c5c20879d73063da0feb1dc2')
 
@@ -149,6 +151,20 @@ build() {
   ninja "${_flags[@]}" -C "${srcdir}/out" electron
 }
 
+_build_addon() (
+  set -e
+  # Resolve Node-API calls against the executable being tested, even on a
+  # developer machine with a separate node.exe and import library.
+  printf 'LIBRARY %s\nEXPORTS\n' "$1" > addon.def
+  printf '  %s\n' napi_get_cb_info napi_get_value_int32 napi_create_int32 \
+    napi_get_version napi_create_function napi_throw_error napi_throw_type_error >> addon.def
+  dlltool -d addon.def -l libhost.dll.a
+  gcc -std=c11 -Wall -Wextra -Werror -DBUILDING_NODE_EXTENSION -DNAPI_VERSION=8 \
+    -I"${srcdir}/${_src}/third_party/electron_node/src" \
+    -shared "${srcdir}/addon.c" libhost.dll.a -o probe.node
+  rm -f addon.def libhost.dll.a
+)
+
 _test_embedding() (
   set -e
   local _tmp
@@ -156,6 +172,7 @@ _test_embedding() (
   trap 'rm -rf -- "${_tmp}"' EXIT
   cp "${srcdir}/out/electron_node_probe.exe" "${_tmp}/"
   cd "${_tmp}"
+  _build_addon electron_node_probe.exe
   C160_BIN="$(cygpath -am "${MINGW_PREFIX}/bin")" timeout 60 ./electron_node_probe.exe
 )
 
@@ -170,6 +187,14 @@ check() (
   [[ $(timeout 60 ./electron.exe -p process.versions.electron) == "${_electron}" ]]
   [[ $(timeout 60 ./electron.exe -p process.versions.chrome) == "${_chromiumver}" ]]
   [[ $(timeout 60 ./electron.exe -p process.versions.node) == "${_nodever}" ]]
+  _build_addon electron.exe
+  timeout 60 ./electron.exe -e '
+    const answer = require("./probe.node");
+    const assert = require("node:assert/strict");
+    assert.equal(process.versions.modules, "154");
+    assert.equal(answer(21), 42);
+    assert.throws(() => answer("21"), TypeError);
+  '
 )
 
 _stage_electron() {

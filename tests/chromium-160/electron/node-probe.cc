@@ -47,6 +47,11 @@ int Run(node::MultiIsolatePlatform* platform,
     }
     const source = Buffer.from('0061736d01000000', 'hex');
     if (!WebAssembly.validate(source)) throw Error('WebAssembly failed');
+    const load = require('module').createRequire(process.execPath);
+    const answer = load('./probe.node');
+    if (answer(21) !== 42) throw Error('Node-API callback failed');
+    require('assert').throws(() => answer('21'), TypeError);
+    console.log('PASS Node-API addon and exception propagation');
     process.exitCode = 1;
     setImmediate(() => {
       if (require('vm').runInNewContext('6 * 7') !== 42)

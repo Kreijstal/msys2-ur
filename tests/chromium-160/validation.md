@@ -213,12 +213,17 @@ the loaded base, allocator and Abseil modules. Electron's real patched
 libnode reported Node 26.15.0, ABI 154 and V8
 `16.0.141.27-electron.27ffcd7390799f67`. It verified the installed V8
 DLLs, WebAssembly validation, a second JS context and the event loop.
+The rebuilt Node host loaded a MinGW Node-API 8 module using imports
+from `electron_node_probe.exe`. The module found `libv8-c160.dll`,
+returned 42 for 21 and raised a TypeError for a string. The staged
+`electron.exe` still needs to pass its own copy of this test.
 
 ```sh
 ninja -C native-chromium/out -j1 -k 2 chrome_elf.dll
 ninja -C native-chromium/out -j1 -k 2 chrome_wer.dll
 ninja -C native-chromium/out -j2 -k 2 chrome_proxy.exe chrome_pwa_launcher.exe
-ninja -C "$PWD/native-electron/out" -j2 -k 3 electron_node_probe
+cp port/tests/chromium-160/electron/addon.c native-electron/
+ninja -C native-electron/out -j1 -k 2 electron_node_probe
 for f in mingw-w64-chromium-base-c160/src/out/smoke.exe native-qt/{url-out/qt_url_probe,mojo-out/qt_mojo_probe}.exe; do
     bash port/tests/qt6-webengine/chromium-160/run-installed.sh "$f"
 done
