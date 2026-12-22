@@ -119,6 +119,7 @@ QT_OUT="$QT_BUILD_DIR/src/core/Release/AMD64"
 CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
+python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
 OUT_DIR="$QT_WORK/url" bash "$q/url-probe/run.sh" --prepared "$QT_SRC" "$CHROMIUM_SRC"
 OUT_DIR="$QT_WORK/mojo" bash "$q/mojo-probe/run.sh" "$CHROMIUM_SRC"
@@ -144,9 +145,15 @@ in a jumbo group, the test verifies the merge inputs and compiles the
 individual file with that group's flags. The ordinary build must still
 check for conflicts within the merged translation units.
 
-The two UCRT64 probes run from temporary directories containing only the
-test executable. They report the loaded modules and compare their file
-identities with the packages installed in the UCRT64 prefix.
+The URL, Mojo and event loop tests run without any DLLs in their temporary
+directories. They report the loaded modules and compare their file identities
+with the packages installed in the UCRT64 prefix.
+
+`check_pump.py` extracts the message pump from the patched Qt source and
+compiles it with Qt's scheduler and the GN target's flags. It posts work from
+the UI and worker threads, runs a nested loop with a delayed quit, drains
+pending work and checks shutdown with a timer still queued. Run this with
+the UCRT64 Python and compiler after CMake generates the Qt headers.
 
 ## Release criteria still open
 

@@ -94,8 +94,9 @@ python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucr
 The individual compile checks produced 2 Chromium, 6 Electron and 48 Qt
 objects. All 56 were x86-64 COFF objects. The checks use GN compiler
 invocations and put their outputs outside the ordinary build. The Qt
-checks ran in batches as the port progressed. These commands select the
-same units in one invocation per product.
+checks ran in batches as the port progressed. The Qt list now includes
+16 more sources covering startup, accessibility, plugin policy, find,
+capture and UI integration. The original 48-object count excludes them.
 
 ```sh
 python -B port/tests/chromium-160/check_objects.py chromium native-chromium/out
@@ -115,7 +116,10 @@ python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_
 The following builds and isolated tests passed. The base smoke test ran
 the thread pool, Mojo pipe, JSON and ICU checks. Qt tested custom URL
 registration, origin handling, serialization and WebChannel messages
-over Mojo. Chromium's early browser host verified the profile and
+over Mojo. A subsequent Windows run built the Qt message pump with the
+installed `base-c160.dll` and `Qt6Core.dll`. Immediate and delayed tasks,
+nested work, posting from a worker thread and shutdown passed.
+Chromium's early browser host verified the profile and
 the loaded base, allocator and Abseil modules. Electron's real patched
 libnode reported Node 26.15.0, ABI 154 and V8
 `16.0.141.27-electron.27ffcd7390799f67`. It verified the installed V8
@@ -130,6 +134,7 @@ for f in mingw-w64-chromium-base-c160/src/out/smoke.exe native-qt/{url-out/qt_ur
     bash port/tests/qt6-webengine/chromium-160/run-installed.sh "$f"
 done
 bash port/tests/chromium-160/check_elf.sh native-chromium/chromium-160.0.8195.45 native-chromium/out
+python -B port/tests/qt6-webengine/chromium-160/check_pump.py native-qt/qt-cmake "$out"
 (source port/tests/chromium-160/electron/PKGBUILD
  srcdir="$PWD/native-electron"
  _test_embedding)
@@ -161,6 +166,16 @@ python3 -B tests/qt6-webengine/chromium-160/cookie-probe/run.py "$QT_LINUX_TREE/
 ```
 
 ### Open release work
+
+Full UCRT64 builds started on 22 December. The following commands run
+the application targets in the prepared trees. They are separate from
+the successful component checks above.
+
+```sh
+ninja -C native-chromium/out -j1 -k 4 chrome
+ninja -C native-electron/out -j3 -k 5 electron
+ninja -C native-qt/real/qt-build -j1 -k 3 WebEngineCore
+```
 
 The full-target dry runs passed. They scheduled 45,030 Chromium,
 32,158 Electron and 33,839 Qt GN actions at the time of each run.

@@ -744,3 +744,86 @@ index 3912eefea361c15ae401f42da1b2c3fec0930ce4..c92d1858aa7a52e217103840e2fbb61b
  
    CreateURLLoaderFactoryForCertNetFetcher(
        std::move(url_loader_factory_for_cert_net_fetcher_receiver));
+diff --git a/ui/accessibility/platform/inspect/ax_api_type.h b/ui/accessibility/platform/inspect/ax_api_type.h
+index 6f73ac15218ff06a7e0bbe1c69dcbae6fb54d569..8912f221d20e3b5f812284d55d2219b342ce7c6b 100644
+--- a/ui/accessibility/platform/inspect/ax_api_type.h
++++ b/ui/accessibility/platform/inspect/ax_api_type.h
+@@ -25,6 +25,7 @@ class COMPONENT_EXPORT(AX_PLATFORM) AXApiType {
+     kLinux,
+     kWinIA2,
+     kWinUIA,
++    kQt,
+   };
+ 
+   // Type represents a platform-specific accessibility API.
+diff --git a/ui/accessibility/platform/inspect/ax_api_type.cc b/ui/accessibility/platform/inspect/ax_api_type.cc
+index 822879d42080044ae2791039eb4c7939ad217b93..c191845d21a9a3c192f0f7b58628ceab251e20a8 100644
+--- a/ui/accessibility/platform/inspect/ax_api_type.cc
++++ b/ui/accessibility/platform/inspect/ax_api_type.cc
+@@ -23,6 +23,7 @@ static constexpr std::string_view kFuchsiaString{"fuchsia"};
+ static constexpr std::string_view kMacString{"mac"};
+ static constexpr std::string_view kLinuxString{"linux"};
+ static constexpr std::string_view kWinIA2String{"ia2"};
++static constexpr std::string_view kQtString{"qt"};
+ static constexpr std::string_view kWinUIAString{"uia"};
+ 
+ }  // Namespace
+@@ -45,6 +46,8 @@ AXApiType::Type::operator std::string_view() const {
+       return kLinuxString;
+     case kWinIA2:
+       return kWinIA2String;
++    case kQt:
++      return kQtString;
+     case kWinUIA:
+       return kWinUIAString;
+   }
+@@ -65,6 +68,7 @@ AXApiType::Type AXApiType::From(const std::string& type_str) {
+            {kMacString, kMac},
+            {kLinuxString, kLinux},
+            {kWinIA2String, kWinIA2},
++           {kQtString, kQt},
+            {kWinUIAString, kWinUIA}});
+   auto it = kTypeToString.find(type_str);
+   if (it == kTypeToString.end()) {
+diff --git a/content/browser/compositor/viz_process_transport_factory.h b/content/browser/compositor/viz_process_transport_factory.h
+index 650482c22853e944da5ddafc484f10e4ff8516df..d94d58b24826041987170dfc35d8564ab3e0830d 100644
+--- a/content/browser/compositor/viz_process_transport_factory.h
++++ b/content/browser/compositor/viz_process_transport_factory.h
+@@ -62,6 +62,7 @@ class VizProcessTransportFactory : public ui::ContextFactory,
+ 
+   // Connects HostFrameSinkManager to FrameSinkManagerImpl in viz process.
+   void ConnectHostFrameSinkManager();
++  void PrepareForShutDown() { shutting_down_ = true; }
+ 
+   // ui::ContextFactory implementation.
+   void CreateLayerTreeFrameSink(
+@@ -152,6 +153,7 @@ class VizProcessTransportFactory : public ui::ContextFactory,
+   scoped_refptr<base::SingleThreadTaskRunner> const resize_task_runner_;
+ 
+   bool is_gpu_compositing_disabled_ = false;
++  bool shutting_down_ = false;
+ 
+   base::WeakPtrFactory<VizProcessTransportFactory> weak_ptr_factory_{this};
+ };
+diff --git a/content/browser/compositor/viz_process_transport_factory.cc b/content/browser/compositor/viz_process_transport_factory.cc
+index 60ccb970ae6b47cb6d0888a9c31000ce7710887d..b86b594b7cdaa12e3beb9e9c2f252bc91cd4febd 100644
+--- a/content/browser/compositor/viz_process_transport_factory.cc
++++ b/content/browser/compositor/viz_process_transport_factory.cc
+@@ -356,6 +356,8 @@ void VizProcessTransportFactory::DisableGpuCompositing(
+ }
+ 
+ void VizProcessTransportFactory::OnGpuProcessLost() {
++  if (shutting_down_)
++    return;
+   // Reconnect HostFrameSinkManager to new GPU process.
+   ConnectHostFrameSinkManager();
+ 
+@@ -370,7 +372,7 @@ void VizProcessTransportFactory::OnEstablishedGpuChannel(
+     base::WeakPtr<ui::Compositor> compositor_weak_ptr,
+     scoped_refptr<gpu::GpuChannelHost> gpu_channel_host) {
+   ui::Compositor* compositor = compositor_weak_ptr.get();
+-  if (!compositor)
++  if (!compositor || shutting_down_)
+     return;
+ 
+   // Windows refuses to launch new processes while ending the user session.

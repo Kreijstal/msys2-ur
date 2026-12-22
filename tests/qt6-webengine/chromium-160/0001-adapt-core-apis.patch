@@ -56,10 +56,19 @@ index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b
                   scheme.d->name.data());
          return;
 diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
-index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149c597d485 100644
+index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..d91e5e7859abfc84bf71c30eea67a6021a9081e4 100644
 --- a/src/core/browser_main_parts_qt.cpp
 +++ b/src/core/browser_main_parts_qt.cpp
-@@ -16,7 +16,6 @@
+@@ -8,15 +8,11 @@
+ 
+ #include "base/message_loop/message_pump.h"
+ #include "base/message_loop/message_pump_for_ui.h"
+-#include "base/notimplemented.h"
++#include "base/run_loop.h"
+ #include "base/process/process.h"
+-#include "base/task/current_thread.h"
+-#include "base/task/sequence_manager/sequence_manager_impl.h"
+-#include "base/task/sequence_manager/thread_controller_with_message_pump_impl.h"
  #include "base/task/task_traits.h"
  #include "base/task/thread_pool.h"
  #include "base/threading/thread_restrictions.h"
@@ -67,7 +76,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
  #include "components/device_event_log/device_event_log.h"
  #include "components/performance_manager/embedder/graph_features.h"
  #include "components/performance_manager/embedder/performance_manager_lifetime.h"
-@@ -32,7 +31,6 @@
+@@ -32,7 +28,6 @@
  #include "select_file_dialog_factory_qt.h"
  #include "services/service_manager/public/cpp/connector.h"
  #include "services/service_manager/public/cpp/service.h"
@@ -75,7 +84,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
  #include "ui/display/screen.h"
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -44,7 +42,7 @@
+@@ -44,7 +39,7 @@
  #include "extensions/extension_system_factory_qt.h"
  #include "common/extensions/extensions_client_qt.h"
  
@@ -84,15 +93,21 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
  #include "chrome/browser/media/webrtc/webrtc_event_log_manager.h"
  #endif
  #endif // BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -60,7 +58,6 @@
+@@ -59,8 +54,12 @@
+ #include "web_usb_detector_qt.h"
  
  #include <QDeadlineTimer>
++#include <QEventLoop>
++#include <QScopedValueRollback>
++#include <algorithm>
++#include <limits>
++#include <utility>
  #include <QtGui/qtgui-config.h>
 -#include <QStandardPaths>
  
  #if BUILDFLAG(IS_MAC)
  #include "base/message_loop/message_pump_apple.h"
-@@ -75,10 +72,6 @@
+@@ -75,33 +74,11 @@
  #include "desktop_screen_qt.h"
  #endif
  
@@ -103,7 +118,151 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
  
  namespace QtWebEngineCore {
  
-@@ -227,14 +220,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
+-namespace {
+-
+-// Return a timeout suitable for the glib loop, -1 to block forever,
+-// 0 to return right away, or a timeout in milliseconds from now.
+-int GetTimeIntervalMilliseconds(const base::TimeTicks &from)
+-{
+-    if (from.is_null())
+-        return -1;
+-
+-    // Be careful here.  TimeDelta has a precision of microseconds, but we want a
+-    // value in milliseconds.  If there are 5.5ms left, should the delay be 5 or
+-    // 6?  It should be 6 to avoid executing delayed work too early.
+-    int delay = static_cast<int>(std::ceil((from - base::TimeTicks::Now()).InMillisecondsF()));
+-
+-    // If this value is negative, then we need to run delayed work soon.
+-    return delay < 0 ? 0 : delay;
+-}
+-
+-}  // anonymous namespace
+-
++// Qt owns the outer event loop. Enter Chromium through its public RunLoop
++// API for each Qt wakeup, so DoWork always runs with a registered RunLoop.
+ class MessagePumpForUIQt : public base::MessagePump
+ {
+ public:
+@@ -109,63 +86,81 @@ public:
+         : m_scheduler([this]() { handleScheduledWork(); })
+     {}
+ 
+-    void Run(Delegate *) override
++    void Run(Delegate *delegate) override
+     {
+-        // This is used only when MessagePumpForUIQt is used outside of the GUI thread.
+-        NOTIMPLEMENTED();
++        // A nested Run() (for example during printing) must not inherit the
++        // time budget or quit state of the Qt callback which entered it.
++        auto *slice = std::exchange(m_nextSlice, nullptr);
++        QScopedValueRollback<bool> running(m_quit, false);
++        QDeadlineTimer deadline(std::chrono::milliseconds(2));
++        QEventLoop wait;
++        QScopedValueRollback<QEventLoop *> active(m_wait, &wait);
++        while (!m_quit) {
++            const auto next = delegate->DoWork();
++            if (m_quit)
++                break;
++            if (next.is_immediate()) {
++                if (slice && deadline.hasExpired()) {
++                    ScheduleWork();
++                    slice->Quit();
++                }
++                continue;
++            }
++
++            ScheduleDelayedWork(next);
++            delegate->DoIdleWork();
++            if (m_quit)
++                break;
++            // DoIdleWork can schedule new work instead of quitting on idle.
++            if (slice) {
++                ScheduleWork();
++                slice->Quit();
++                break;
++            }
++            delegate->BeforeWait();
++            if (!m_quit && wait.exec() != 0)
++                break;
++        }
+     }
+ 
+     void Quit() override
+     {
+-        // This is used only when MessagePumpForUIQt is used outside of the GUI thread.
+-        NOTIMPLEMENTED();
++        m_quit = true;
++        if (m_wait && m_wait->isRunning())
++            m_wait->quit();
+     }
+ 
+     void ScheduleWork() override
+     {
+-        // NOTE: This method may called from any thread at any time.
+-        ensureDelegate();
++        // Called from arbitrary threads. Only post a Qt event here.
+         m_scheduler.scheduleImmediateWork();
+     }
+ 
+-    void ScheduleDelayedWork(const Delegate::NextWorkInfo &next_work_info) override
+-    {
+-        // NOTE: This method may called from any thread at any time.
+-        ScheduleDelayedWork(next_work_info.delayed_run_time);
+-    }
+-
+-    void ScheduleDelayedWork(const base::TimeTicks &delayed_work_time)
++    void ScheduleDelayedWork(const Delegate::NextWorkInfo &next) override
+     {
+-        ensureDelegate();
+-        m_scheduler.scheduleDelayedWork(GetTimeIntervalMilliseconds(delayed_work_time));
++        if (next.is_immediate())
++            return ScheduleWork();
++        if (next.delayed_run_time.is_max())
++            return m_scheduler.scheduleDelayedWork(-1);
++        const auto ms = next.remaining_delay().InMillisecondsRoundedUp();
++        m_scheduler.scheduleDelayedWork(static_cast<int>(std::clamp<qint64>(ms, 0, std::numeric_limits<int>::max())));
+     }
+ 
+ private:
+-    void ensureDelegate()
+-    {
+-        if (!m_delegate) {
+-            auto seqMan = base::CurrentThread::Get()->GetCurrentSequenceManagerImpl();
+-            m_delegate = static_cast<base::sequence_manager::internal::ThreadControllerWithMessagePumpImpl *>(
+-                             seqMan->controller_.get());
+-        }
+-    }
+-
+     void handleScheduledWork()
+     {
+-        QDeadlineTimer timer(std::chrono::milliseconds(2));
+-        base::MessagePump::Delegate::NextWorkInfo more_work_info = m_delegate->DoWork();
+-        while (more_work_info.is_immediate() && !timer.hasExpired())
+-            more_work_info = m_delegate->DoWork();
+-
+-        if (more_work_info.is_immediate())
+-            return m_scheduler.scheduleImmediateWork();
+-
+-        m_delegate->DoIdleWork();
+-
+-        ScheduleDelayedWork(more_work_info.delayed_run_time);
++        if (m_wait && m_wait->isRunning()) {
++            m_wait->quit();
++            return;
++        }
++        base::RunLoop slice;
++        QScopedValueRollback<base::RunLoop *> next(m_nextSlice, &slice);
++        slice.RunUntilIdle();
+     }
+ 
+-    Delegate *m_delegate = nullptr;
++    bool m_quit = false;
++    QEventLoop *m_wait = nullptr;
++    base::RunLoop *m_nextSlice = nullptr;
+     QWebEngineMessagePumpScheduler m_scheduler;
+ };
+ 
+@@ -227,14 +222,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
  {
      if (!device_event_log::IsInitialized())
          device_event_log::Initialize(0 /* default max entries */);
@@ -118,7 +277,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
  }
  
  int BrowserMainPartsQt::PreMainMessageLoopRun()
-@@ -255,7 +240,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
+@@ -255,7 +242,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
      extensions::PluginInfoHostQt::EnsureFactoryBuilt();
  #endif // BUILDFLAG(ENABLE_PLUGINS)
  
@@ -127,7 +286,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149
      m_webrtcEventLogManager =
              webrtc_event_logging::WebRtcEventLogManager::CreateSingletonInstance();
  #endif
-@@ -310,17 +295,13 @@ int BrowserMainPartsQt::PreCreateThreads()
+@@ -310,17 +297,13 @@ int BrowserMainPartsQt::PreCreateThreads()
      return content::RESULT_CODE_NORMAL_EXIT;
  }
  
@@ -1120,10 +1279,42 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
  {
      return ready_.is_signaled();
 diff --git a/src/core/extensions/extensions_browser_client_qt.cpp b/src/core/extensions/extensions_browser_client_qt.cpp
-index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5dfa3df4e62 100644
+index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d7abb559ed51877dff799f3dddcc006bc7a38380 100644
 --- a/src/core/extensions/extensions_browser_client_qt.cpp
 +++ b/src/core/extensions/extensions_browser_client_qt.cpp
-@@ -350,7 +350,7 @@ base::FilePath ExtensionsBrowserClientQt::GetBundleResourcePath(const network::R
+@@ -306,6 +306,12 @@ content::BrowserContext* ExtensionsBrowserClientQt::GetContextRedirectedToOrigin
+     return context;
+ }
+ 
++content::BrowserContext *ExtensionsBrowserClientQt::GetContextRedirectedToOriginalWithoutAshInternals(
++        content::BrowserContext *context)
++{
++    return GetContextRedirectedToOriginal(context);
++}
++
+ content::BrowserContext* ExtensionsBrowserClientQt::GetContextOwnInstance(content::BrowserContext *context)
+ {
+     // like in ShellExtensionsBrowserClient:
+@@ -335,6 +341,18 @@ bool ExtensionsBrowserClientQt::IsExtensionIncognitoEnabled(const std::string &e
+     return false;
+ }
+ 
++bool ExtensionsBrowserClientQt::IsExtensionIncognitoEnabled(const Extension *extension,
++                                                            content::BrowserContext *context) const
++{
++    return extension && IsExtensionIncognitoEnabled(extension->id(), context);
++}
++
++BrowserContextLifetimeTracker *ExtensionsBrowserClientQt::GetBrowserContextLifetimeTracker()
++{
++    // Qt profiles have no off-the-record sibling (see HasOffTheRecordContext).
++    return nullptr;
++}
++
+ bool ExtensionsBrowserClientQt::CanExtensionCrossIncognito(const Extension *extension,
+                                                            content::BrowserContext *context) const
+ {
+@@ -350,7 +368,7 @@ base::FilePath ExtensionsBrowserClientQt::GetBundleResourcePath(const network::R
      // |chrome_resources_path| corresponds to src/chrome/browser/resources in
      // source tree.
      base::FilePath resources_path;
@@ -1132,7 +1323,7 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5df
          return base::FilePath();
  
      // Since component extension resources are included in
-@@ -378,7 +378,8 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+@@ -378,7 +396,8 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
                                                                 const base::FilePath &resource_relative_path,
                                                                 int resource_id,
                                                                 scoped_refptr<net::HttpResponseHeaders> headers,
@@ -1142,7 +1333,7 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5df
  {
      ResourceBundleFileLoader::CreateAndStart(request, std::move(loader), std::move(client), resource_relative_path,
                                               resource_id, headers);
-@@ -388,7 +389,7 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+@@ -388,7 +407,7 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
  bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::ResourceRequest &request,
                                                                 network::mojom::RequestDestination destination,
                                                                 ui::PageTransition page_transition,
@@ -1151,7 +1342,7 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5df
                                                                 bool is_incognito,
                                                                 const Extension *extension,
                                                                 const ExtensionSet &extensions,
-@@ -413,11 +414,6 @@ bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::Re
+@@ -413,11 +432,6 @@ bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::Re
      return false;
  }
  
@@ -1163,7 +1354,7 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5df
  void ExtensionsBrowserClientQt::GetEarlyExtensionPrefsObservers(content::BrowserContext *context,
                                                                  std::vector<EarlyExtensionPrefsObserver *> *observers) const
  {
-@@ -478,7 +474,7 @@ const ComponentExtensionResourceManager *ExtensionsBrowserClientQt::GetComponent
+@@ -478,7 +492,7 @@ const ComponentExtensionResourceManager *ExtensionsBrowserClientQt::GetComponent
  
  void ExtensionsBrowserClientQt::BroadcastEventToRenderers(events::HistogramValue histogram_value,
                                                            const std::string &event_name,
@@ -2079,7 +2270,7 @@ index 485e61ce45f6dc7d379459026326ac7a6faa797d..db88082ef5d22af06d65b410149254e5
              ExtensionPrefValueMapFactory::GetForBrowserContext(this),
              client->AreExtensionsDisabled(*base::CommandLine::ForCurrentProcess(), this),
 diff --git a/src/core/render_widget_host_view_qt.cpp b/src/core/render_widget_host_view_qt.cpp
-index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72deded9f4da03 100644
+index 5c14e1edc372045a26daf94c94b1251e263f22ed..29ed01a898f6ebaa9565fd6428a8d849c5302324 100644
 --- a/src/core/render_widget_host_view_qt.cpp
 +++ b/src/core/render_widget_host_view_qt.cpp
 @@ -14,6 +14,7 @@
@@ -2167,7 +2358,19 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
      if (m_delegate)
          m_delegate->show();
      else
-@@ -429,7 +439,7 @@ void RenderWidgetHostViewQt::UpdateBackgroundColor()
+@@ -408,6 +418,11 @@ void RenderWidgetHostViewQt::Hide()
+         m_deferredShow = false;
+ }
+ 
++bool RenderWidgetHostViewQt::HasSavedCompositorFrame() const
++{
++    return m_delegatedFrameHost && m_delegatedFrameHost->HasSavedFrame();
++}
++
+ bool RenderWidgetHostViewQt::IsShowing()
+ {
+     return m_delegate && m_delegate->isVisible();
+@@ -429,7 +444,7 @@ void RenderWidgetHostViewQt::UpdateBackgroundColor()
  
      m_delegate->setClearColor(toQt(color));
  
@@ -2176,7 +2379,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
      m_uiCompositor->SetBackgroundColor(color);
  
      if (color == SK_ColorTRANSPARENT && host()->owner_delegate())
-@@ -667,7 +677,7 @@ void RenderWidgetHostViewQt::ImeCompositionRangeChanged(const gfx::Range &range,
+@@ -667,7 +682,7 @@ void RenderWidgetHostViewQt::ImeCompositionRangeChanged(const gfx::Range &range,
  
  void RenderWidgetHostViewQt::RenderProcessGone()
  {
@@ -2185,7 +2388,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
  }
  
  bool RenderWidgetHostViewQt::TransformPointToCoordSpaceForView(const gfx::PointF &point,
-@@ -682,7 +692,7 @@ bool RenderWidgetHostViewQt::TransformPointToCoordSpaceForView(const gfx::PointF
+@@ -682,7 +697,7 @@ bool RenderWidgetHostViewQt::TransformPointToCoordSpaceForView(const gfx::PointF
      return target_view->TransformPointToLocalCoordSpace(point, GetFrameSinkId(), transformed_point);
  }
  
@@ -2194,7 +2397,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
  {
      delete this;
  }
-@@ -698,7 +708,7 @@ void RenderWidgetHostViewQt::UpdateTooltip(const std::u16string &tooltip_text)
+@@ -698,7 +713,7 @@ void RenderWidgetHostViewQt::UpdateTooltip(const std::u16string &tooltip_text)
          m_adapterClient->setToolTip(toQt(tooltip_text));
  }
  
@@ -2203,7 +2406,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
  {
      return toGfx(delegateClient()->windowRectInDips());
  }
-@@ -861,12 +871,35 @@ void RenderWidgetHostViewQt::notifyShown()
+@@ -861,12 +876,35 @@ void RenderWidgetHostViewQt::notifyShown()
          return;
      m_visible = true;
  
@@ -2241,7 +2444,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
  }
  
  void RenderWidgetHostViewQt::notifyHidden()
-@@ -874,7 +907,8 @@ void RenderWidgetHostViewQt::notifyHidden()
+@@ -874,7 +912,8 @@ void RenderWidgetHostViewQt::notifyHidden()
      if (!m_visible)
          return;
      m_visible = false;
@@ -2251,7 +2454,7 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72dede
      m_delegatedFrameHost->WasHidden(content::DelegatedFrameHost::HiddenCause::kOther);
      m_delegatedFrameHost->DetachFromCompositor();
  }
-@@ -1108,16 +1142,6 @@ void RenderWidgetHostViewQt::TakeFallbackContentFrom(content::RenderWidgetHostVi
+@@ -1108,16 +1147,6 @@ void RenderWidgetHostViewQt::TakeFallbackContentFrom(content::RenderWidgetHostVi
      m_delegatedFrameHost->TakeFallbackContentFrom(viewQt->m_delegatedFrameHost.get());
  }
  
@@ -2618,9 +2821,18 @@ index f99a6b49fbf2954e8982b193b34f8416fd6f307e..73af88bc892c279cd6e954f429d4224a
      }
      return toQIcon(bitmaps);
 diff --git a/src/core/web_engine_context.cpp b/src/core/web_engine_context.cpp
-index 7c4dcaf4da9f6e3cfcefaa5402d7f0fcaa15e380..77b4415311b5176333a2804091a7b4b5ef03c2fc 100644
+index 7c4dcaf4da9f6e3cfcefaa5402d7f0fcaa15e380..092d90cb19892ef1bee0ae60941aad72665b86de 100644
 --- a/src/core/web_engine_context.cpp
 +++ b/src/core/web_engine_context.cpp
+@@ -15,7 +15,7 @@
+ #include "base/power_monitor/power_monitor_device_source.h"
+ #include "base/run_loop.h"
+ #include "base/strings/string_split.h"
+-#include "base/task/sequence_manager/thread_controller_with_message_pump_impl.h"
++#include "base/message_loop/message_pump.h"
+ #include "base/task/thread_pool/thread_pool_instance.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "base/time/default_clock.h"
 @@ -25,7 +25,7 @@
  #include "content/common/process_priority_tracker.h"
  #include "content/browser/compositor/surface_utils.h"
@@ -2630,7 +2842,64 @@ index 7c4dcaf4da9f6e3cfcefaa5402d7f0fcaa15e380..77b4415311b5176333a2804091a7b4b5
  #include "components/viz/host/host_frame_sink_manager.h"
  #if QT_CONFIG(webengine_printing_and_pdf)
  #include "chrome/browser/printing/print_job_manager.h"
-@@ -909,7 +909,8 @@ WebEngineContext::WebEngineContext()
+@@ -454,13 +454,10 @@ void WebEngineContext::removeProfileAdapter(ProfileAdapter *profileAdapter)
+ 
+ void WebEngineContext::flushMessages()
+ {
+-    if (!m_destroyed) {
+-        base::MessagePump::Delegate *delegate = static_cast<
+-                base::sequence_manager::internal::ThreadControllerWithMessagePumpImpl *>(
+-                WebEngineContext::current()->m_runLoop->delegate_);
+-        while (delegate->DoWork().is_immediate()) { }
+-    }
++    if (!m_destroyed)
++        base::RunLoop().RunUntilIdle();
+ }
++
+ void WebEngineContext::destroy()
+ {
+     if (m_devtoolsServer)
+@@ -510,7 +507,6 @@ void WebEngineContext::destroy()
+     flushMessages();
+ 
+     m_devtoolsServer.reset();
+-    m_runLoop->AfterRun();
+ 
+     // Destroy the main runner, this stops main message loop
+     m_browserRunner.reset();
+@@ -719,9 +715,11 @@ WebEngineContext::WebEngineContext()
+ 
+     enableFeatures.push_back(features::kNetworkServiceInProcess.name);
+     enableFeatures.push_back(features::kTracingServiceInProcess.name);
+-#if defined(Q_OS_MACOS) && BUILDFLAG(USE_SCK)
++#if defined(Q_OS_MACOS) && defined(BUILDFLAG_INTERNAL_USE_SCK)
++#if BUILDFLAG(USE_SCK)
+     // The feature name should match the definition of kScreenCaptureKitMacScreen.
+     enableFeatures.push_back("ScreenCaptureKitMacScreen");
++#endif
+ #endif // defined(Q_OS_MACOS)
+ 
+     // By default the Touch Events API support (presence of 'ontouchstart' in 'window' object)
+@@ -756,10 +754,6 @@ WebEngineContext::WebEngineContext()
+     disableFeatures.push_back(chrome_pdf::features::kPdfOopif.name);
+ #endif
+ 
+-    // TODO: Temporary workaround. Enabling this breaks tests that set focus immediately on an
+-    // input event. Update tests to wait for the first compositor frame sent to cc.
+-    disableFeatures.push_back(blink::features::kDropInputEventsWhilePaintHolding.name);
+-
+     // TODO: Temporary workaround. Enabling this enforces Local Network Access permissions for
+     // local/loopback requests. This broke tests fetching localhost resources from qrc: pages.
+     // Re-enable this once the QWebEnginePermission::PermissionType::LoobackNetwork is
+@@ -891,7 +885,6 @@ WebEngineContext::WebEngineContext()
+     registerMainThreadFactories();
+ 
+     content::ContentMainParams contentMainParams(m_mainDelegate.get());
+-    contentMainParams.setup_signal_handlers = false;
+ #if defined(Q_OS_WIN)
+     contentMainParams.sandbox_info = QtWebEngineSandbox::staticSandboxInterfaceInfo();
+     sandbox::SandboxInterfaceInfo sandbox_info = {nullptr};
+@@ -909,7 +902,8 @@ WebEngineContext::WebEngineContext()
  
      // This block mirrors ContentMainRunnerImpl::RunBrowser():
  
@@ -2640,11 +2909,52 @@ index 7c4dcaf4da9f6e3cfcefaa5402d7f0fcaa15e380..77b4415311b5176333a2804091a7b4b5
      m_mainDelegate->PreBrowserMain();
      base::MessagePump::OverrideMessagePumpForUIFactory(messagePumpFactory);
      content::BrowserTaskExecutor::Create();
+@@ -934,10 +928,6 @@ WebEngineContext::WebEngineContext()
+     content::InitializeBrowserMemoryInstrumentationClient();
+     std::unique_ptr<content::StartupData> startupData = m_mojoIpcSupport->CreateBrowserStartupData();
+ 
+-    // Once the MessageLoop has been created, attach a top-level RunLoop.
+-    m_runLoop.reset(new base::RunLoop);
+-    m_runLoop->BeforeRun();
+-
+     content::MainFunctionParams mainParams(base::CommandLine::ForCurrentProcess());
+     mainParams.startup_data = std::move(startupData);
+     m_browserRunner = content::BrowserMainRunner::Create();
+@@ -977,16 +967,12 @@ printing::PrintJobManager* WebEngineContext::getPrintJobManager()
+ 
+ base::CommandLine *WebEngineContext::initCommandLine(bool *useEmbeddedSwitches)
+ {
+-    if (!base::CommandLine::CreateEmpty())
+-        qFatal("base::CommandLine has been initialized unexpectedly.");
+-
+     QStringList appArgs = QCoreApplication::arguments();
+     if (appArgs.empty()) {
+         qFatal("Argument list is empty, the program name is not passed to QCoreApplication. "
+                "base::CommandLine cannot be properly initialized.");
+     }
+ 
+-    base::CommandLine *commandLine = base::CommandLine::ForCurrentProcess();
+     int index = appArgs.indexOf(QRegularExpression(u"--webEngineArgs"_s,
+                                                    QRegularExpression::CaseInsensitiveOption));
+     if (qEnvironmentVariableIsSet(kChromiumFlagsEnv)) {
+@@ -1034,9 +1020,9 @@ base::CommandLine *WebEngineContext::initCommandLine(bool *useEmbeddedSwitches)
+     for (int i = 0; i < appArgs.size(); ++i)
+         argv[i] = appArgs[i].toStdString();
+ #endif
+-    commandLine->InitFromArgv(argv);
+-
+-    return commandLine;
++    if (!base::CommandLine::Init(argv))
++        qFatal("base::CommandLine has been initialized unexpectedly.");
++    return base::CommandLine::ForCurrentProcess();
+ }
+ 
+ bool WebEngineContext::closingDown()
 diff --git a/src/core/web_engine_context.h b/src/core/web_engine_context.h
-index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..7e1a1e891f7e2582caeb815fab8aab52d3deecfa 100644
+index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..086a8b707f0cecb0d72de9f8ee167d27cade7454 100644
 --- a/src/core/web_engine_context.h
 +++ b/src/core/web_engine_context.h
-@@ -10,7 +10,9 @@
+@@ -10,20 +10,21 @@
  #include "build_config_qt.h"
  #include "base/memory/ref_counted.h"
  #include "base/values.h"
@@ -2655,7 +2965,12 @@ index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..7e1a1e891f7e2582caeb815fab8aab52
  
  #include <QtGui/qtgui-config.h>
  #include <QList>
-@@ -23,7 +25,7 @@ class FieldTrialList;
+ 
+ namespace base {
+-class RunLoop;
+ class CommandLine;
+ class FieldTrialList;
+ }
  
  namespace content {
  class BrowserMainRunner;
@@ -2664,7 +2979,15 @@ index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..7e1a1e891f7e2582caeb815fab8aab52
  class ContentMainRunner;
  class MojoIpcSupport;
  }
-@@ -102,7 +104,8 @@ private:
+@@ -84,7 +85,6 @@ private:
+ 
+     static void registerMainThreadFactories();
+ 
+-    std::unique_ptr<base::RunLoop> m_runLoop;
+     std::unique_ptr<ContentMainDelegateQt> m_mainDelegate;
+     std::unique_ptr<content::ContentMainRunner> m_contentRunner;
+     std::unique_ptr<content::BrowserMainRunner> m_browserRunner;
+@@ -102,7 +102,8 @@ private:
  #if QT_CONFIG(webengine_printing_and_pdf)
      std::unique_ptr<printing::PrintJobManager> m_printJobManager;
  #endif
@@ -2894,10 +3217,10 @@ index 42c177562b96dbf03be5f92babe5e69c8f94287e..e98275c64fee875be567eaba09d23b53
  
  SkColor DelegatedFrameHostClientQt::DelegatedFrameHostGetGutterColor() const
 diff --git a/src/core/render_widget_host_view_qt.h b/src/core/render_widget_host_view_qt.h
-index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b3858878b9531de 100644
+index 8a424b388737c36266d4c756ec5d4985486ce624..de3f549b042b84656949ead025661116a589b04a 100644
 --- a/src/core/render_widget_host_view_qt.h
 +++ b/src/core/render_widget_host_view_qt.h
-@@ -70,9 +70,9 @@ public:
+@@ -70,13 +70,14 @@ public:
      bool IsPointerLocked() override;
      viz::FrameSinkId GetRootFrameSinkId() override;
      bool IsSurfaceAvailableForCopy() override;
@@ -2909,7 +3232,12 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
                           base::OnceCallback<void(const content::CopyFromSurfaceResult&)> callback) override;
      void ShowWithVisibility(content::PageVisibilityState page_visibility) override;
      void Hide() override;
-@@ -94,7 +94,8 @@ public:
+     bool IsShowing() override;
++    bool HasSavedCompositorFrame() const override;
+     gfx::Rect GetViewBounds() override;
+     void UpdateBackgroundColor() override;
+     blink::mojom::PointerLockResult LockPointer(bool) override;
+@@ -94,7 +95,8 @@ public:
      bool TransformPointToCoordSpaceForView(const gfx::PointF &point,
                                             input::RenderWidgetHostViewInput *target_view,
                                             gfx::PointF *transformed_point) override;
@@ -2919,7 +3247,7 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
      void UpdateTooltipUnderCursor(const std::u16string &tooltip_text) override;
      void UpdateTooltip(const std::u16string& tooltip_text) override;
      void WheelEventAck(const blink::WebMouseWheelEvent &event,
-@@ -107,7 +108,7 @@ public:
+@@ -107,7 +109,7 @@ public:
      void OnDidUpdateVisualPropertiesComplete(const cc::RenderFrameMetadata &metadata);
  
      // Overridden from RenderWidgetHostViewBase:
@@ -2928,7 +3256,7 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
      void ProcessAckedTouchEvent(const input::TouchEventWithLatencyInfo &touch,
                                  blink::mojom::InputEventResultState ack_result) override;
      viz::SurfaceId GetCurrentSurfaceId() const override;
-@@ -117,8 +118,6 @@ public:
+@@ -117,8 +119,6 @@ public:
      base::flat_map<std::string, std::string> GetKeyboardLayoutMap() override;
  
      void TakeFallbackContentFrom(content::RenderWidgetHostView *view) override;
@@ -2937,7 +3265,7 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
      void ResetFallbackToFirstNavigationSurface() override;
      void DidStopFlinging() override;
      std::unique_ptr<content::SyntheticGestureTarget> CreateSyntheticGestureTarget() override;
-@@ -140,9 +139,9 @@ public:
+@@ -140,9 +140,9 @@ public:
      void SetWindowFrameInScreen(const gfx::Rect&) override { QT_NOT_YET_IMPLEMENTED }
      uint64_t GetNSViewId() const override { QT_NOT_YET_IMPLEMENTED return 0; }
  #endif // BUILDFLAG(IS_MAC)
@@ -2950,7 +3278,7 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
      void InvalidateLocalSurfaceIdAndAllocationGroup() override {}
      void OnRendererWidgetCreated() override;
      void OnUnconfirmedTapConvertedToTap() override {}
-@@ -221,6 +220,7 @@ private:
+@@ -221,6 +221,7 @@ private:
  #if defined(Q_OS_MACOS)
      std::unique_ptr<PointerLockEventFilter> m_pointerLockEventFilter;
  #endif
@@ -2958,7 +3286,7 @@ index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b385887
      bool m_visible = false;
      bool m_deferredShow = false;
      gfx::PointF m_lastScrollOffset;
-@@ -229,7 +229,7 @@ private:
+@@ -229,7 +230,7 @@ private:
  
      // VIZ
      std::unique_ptr<content::DelegatedFrameHost> m_delegatedFrameHost;
@@ -3471,10 +3799,21 @@ index d96dfafc96ac7a51c4b0d133741aa1ea754e4091..9101e2fd5c0942b369860dfafb29ce93
              return FromWebContents(webContents);
          }
 diff --git a/src/core/extensions/extensions_browser_client_qt.h b/src/core/extensions/extensions_browser_client_qt.h
-index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..e1e2088a9dfda5f3fa67d6d3778ba249b0de4d6f 100644
+index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..a607e817f34b411f059539758ce3203a1a05bb81 100644
 --- a/src/core/extensions/extensions_browser_client_qt.h
 +++ b/src/core/extensions/extensions_browser_client_qt.h
-@@ -46,14 +46,13 @@ public:
+@@ -38,22 +38,24 @@ public:
+     content::BrowserContext *GetOffTheRecordContext(content::BrowserContext *context) override;
+     content::BrowserContext *GetOriginalContext(content::BrowserContext *context) override;
+     content::BrowserContext *GetContextRedirectedToOriginal(content::BrowserContext*) override;
++    content::BrowserContext *GetContextRedirectedToOriginalWithoutAshInternals(content::BrowserContext *) override;
+     content::BrowserContext *GetContextOwnInstance(content::BrowserContext*) override;
+     content::BrowserContext *GetContextForOriginalOnly(content::BrowserContext*) override;
+     bool IsGuestSession(content::BrowserContext *context) const override;
+     bool IsExtensionIncognitoEnabled(const std::string &extension_id, content::BrowserContext *context) const override;
++    bool IsExtensionIncognitoEnabled(const Extension *extension, content::BrowserContext *context) const override;
++    BrowserContextLifetimeTracker *GetBrowserContextLifetimeTracker() override;
+     bool CanExtensionCrossIncognito(const Extension *extension, content::BrowserContext *context) const override;
      bool AllowCrossRendererResourceLoad(const network::ResourceRequest &request,
                                          network::mojom::RequestDestination destination,
                                          ui::PageTransition page_transition,
@@ -3490,7 +3829,7 @@ index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..e1e2088a9dfda5f3fa67d6d3778ba249
      void GetEarlyExtensionPrefsObservers(content::BrowserContext *context,
                                           std::vector<EarlyExtensionPrefsObserver *> *observers) const override;
      ProcessManagerDelegate *GetProcessManagerDelegate() const override;
-@@ -71,7 +70,7 @@ public:
+@@ -71,7 +73,7 @@ public:
      GetComponentExtensionResourceManager() override;
      void BroadcastEventToRenderers(events::HistogramValue histogram_value,
                                     const std::string &event_name,
@@ -3499,7 +3838,7 @@ index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..e1e2088a9dfda5f3fa67d6d3778ba249
                                     bool dispatch_to_off_the_record_profiles) override;
      ExtensionCache *GetExtensionCache() override;
      bool IsBackgroundUpdateAllowed() override;
-@@ -94,7 +93,8 @@ public:
+@@ -94,7 +96,8 @@ public:
                                          const base::FilePath &resource_relative_path,
                                          int resource_id,
                                          scoped_refptr<net::HttpResponseHeaders> headers,
@@ -3576,12 +3915,17 @@ index ece156b7431b6dfb650105a0d2b4d3b1813d9974..23e9346a434cf29dcb0b97973c57081b
  
  class ProfileAdapter;
 diff --git a/src/core/web_contents_adapter.cpp b/src/core/web_contents_adapter.cpp
-index 2aa805cf7d145cebbce9438aa03358fd757c82e9..9d112faa069ba0ed4ba587614138268262f242e7 100644
+index 2aa805cf7d145cebbce9438aa03358fd757c82e9..b2622d6b417f891a99d2b7bb71bb5c6106b1c660 100644
 --- a/src/core/web_contents_adapter.cpp
 +++ b/src/core/web_contents_adapter.cpp
-@@ -34,7 +34,8 @@
- #include "base/task/sequence_manager/sequence_manager_impl.h"
- #include "base/task/sequence_manager/thread_controller_with_message_pump_impl.h"
+@@ -31,10 +31,11 @@
+ #include "base/command_line.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/task/current_thread.h"
+-#include "base/task/sequence_manager/sequence_manager_impl.h"
+-#include "base/task/sequence_manager/thread_controller_with_message_pump_impl.h"
++#include "base/run_loop.h"
++#include "base/timer/timer.h"
  #include "base/values.h"
 -#include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
 +#include "components/performance_manager/public/graph/page_node.h"
@@ -3589,7 +3933,70 @@ index 2aa805cf7d145cebbce9438aa03358fd757c82e9..9d112faa069ba0ed4ba5876141382682
  #include "components/autofill/core/browser/foundations/autofill_manager.h"
  #include "components/autofill/content/browser/content_autofill_driver_factory.h"
  #include "components/embedder_support/user_agent_utils.h"
-@@ -2173,7 +2174,8 @@ WebContentsAdapter::LifecycleState WebContentsAdapter::determineRecommendedState
+@@ -66,7 +67,7 @@
+ #include "qtwebengine/browser/qtwebenginepage.mojom.h"
+ 
+ #include <QtCore/QVariant>
+-#include <QtCore/QElapsedTimer>
++#include <QtCore/QScopedValueRollback>
+ #include <QtCore/QMimeData>
+ #include <QtCore/QTemporaryDir>
+ #include <QtGui/QDrag>
+@@ -1830,42 +1831,25 @@ Qt::DropAction WebContentsAdapter::updateDragPosition(QDragMoveEvent *e, const Q
+     content::RenderViewHost *rvh = m_webContents->GetRenderViewHost();
+     m_lastDragClientPos = e->position();
+     m_lastDragScreenPos = screenPos;
++    // Keep the adapter alive while Chromium waits for the renderer reply.
++    const auto keepAlive = sharedFromThis();
++    base::RunLoop loop(base::RunLoop::Type::kNestableTasksAllowed);
++    QScopedValueRollback<base::RunLoop *> pending(m_dragLoop, &loop);
++    base::OneShotTimer timeout;
++    timeout.Start(FROM_HERE, base::Seconds(3), loop.QuitClosure());
+     rvh->GetWidget()->DragTargetDragOver(toGfx(m_lastDragClientPos), toGfx(m_lastDragScreenPos), toWeb(e->possibleActions()),
+                                          toWeb(e->buttons()) | toWeb(e->modifiers()), base::DoNothing());
+-    waitForUpdateDragActionCalled();
++    loop.Run();
++    if (!timeout.IsRunning())
++        qWarning("WebContentsAdapter::updateDragAction was not called within 3000 ms.");
+     return toQt(ui::mojom::DragOperation(m_currentDropAction));
+ }
+ 
+-void WebContentsAdapter::waitForUpdateDragActionCalled()
+-{
+-    CHECK_INITIALIZED();
+-    const qint64 timeout = 3000;
+-    QElapsedTimer t;
+-    t.start();
+-    auto seqMan = base::CurrentThread::GetCurrentSequenceManagerImpl();
+-    base::MessagePump::Delegate *delegate =
+-            static_cast<base::sequence_manager::internal::ThreadControllerWithMessagePumpImpl *>(
+-                seqMan->controller_.get());
+-
+-    DCHECK(delegate);
+-    m_updateDragActionCalled = false;
+-    for (;;) {
+-        while (delegate->DoWork().is_immediate() && !m_updateDragActionCalled) {}
+-        if (m_updateDragActionCalled)
+-            break;
+-        if (t.hasExpired(timeout)) {
+-            qWarning("WebContentsAdapter::updateDragAction was not called within %d ms.",
+-                     static_cast<int>(timeout));
+-            return;
+-        }
+-        base::PlatformThread::Sleep(base::Milliseconds(1));
+-    }
+-}
+-
+ void WebContentsAdapter::updateDragAction(int action, bool documentIsHandlingDrag)
+ {
+     CHECK_INITIALIZED();
+-    m_updateDragActionCalled = true;
++    if (m_dragLoop)
++        m_dragLoop->Quit();
+     m_currentDropAction = action;
+     m_documentIsHandlingDrag = documentIsHandlingDrag;
+ }
+@@ -2173,7 +2157,8 @@ WebContentsAdapter::LifecycleState WebContentsAdapter::determineRecommendedState
          return LifecycleState::Frozen;
  
      // Form input is not saved.
@@ -3663,10 +4070,16 @@ index 225dd175337adc7031d8c18991e2836462cedc36..e70963d98ca31ae8e2839e4be2011802
                                     int /*render_frame_id*/,
                                     int /*page_request_id*/,
 diff --git a/src/core/web_contents_view_qt.h b/src/core/web_contents_view_qt.h
-index 071c02778c1c853d8e317168d0cea545469ccc81..8bf33fb5a07ed5a129a7227d66cbce3895ac6b34 100644
+index 071c02778c1c853d8e317168d0cea545469ccc81..ef45a1ac4be221c6ef6e6abdeaec17a03de39142 100644
 --- a/src/core/web_contents_view_qt.h
 +++ b/src/core/web_contents_view_qt.h
-@@ -90,7 +90,8 @@ public:
+@@ -85,12 +85,14 @@ public:
+ #endif
+ 
+     // content::RenderViewHostDelegateView overrides:
++    void CancelDrag() override;
+     void StartDragging(content::RenderFrameHost &source_rfh, const content::DropData &drop_data,
+                        blink::DragOperationsMask allowed_ops, const gfx::ImageSkia &image,
                         const gfx::Vector2d &cursor_offset, const gfx::Rect &drag_obj_rect,
                         const blink::mojom::DragEventSourceInfo &event_info) override;
  
@@ -3692,10 +4105,34 @@ index 4ad6ae87285d80bc5671a03077aa14c49081e4f1..77a60df2901ef6c62435614b56c7dc1a
  
  #endif // PDF_DOCUMENT_HELPER_CLIENT_QT_H
 diff --git a/src/core/web_contents_view_qt.cpp b/src/core/web_contents_view_qt.cpp
-index dda1ba6cee384fd3133def19624bad3c810bbc99..cfaccb12816f2f3d316d0e063d093baaa615a532 100644
+index dda1ba6cee384fd3133def19624bad3c810bbc99..fe959425d5d6d1f2a5dcd83d38502f597973cc4e 100644
 --- a/src/core/web_contents_view_qt.cpp
 +++ b/src/core/web_contents_view_qt.cpp
-@@ -260,7 +260,8 @@ void WebContentsViewQt::StartDragging(content::RenderFrameHost &source_rfh,
+@@ -21,6 +21,9 @@
+ #include "ui/gfx/image/image_skia.h"
+ 
+ #include <QtGui/QPixmap>
++#if QT_CONFIG(draganddrop)
++#include <QtGui/QDrag>
++#endif
+ #include <QtWebEngineCore/private/qwebenginecontextmenurequest_p.h>
+ 
+ namespace QtWebEngineCore {
+@@ -227,6 +230,13 @@ static Qt::DropActions toQtDropActions(blink::DragOperationsMask ops)
+     return result;
+ }
+ 
++void WebContentsViewQt::CancelDrag()
++{
++#if QT_CONFIG(draganddrop)
++    QDrag::cancel();
++#endif
++}
++
+ void WebContentsViewQt::StartDragging(content::RenderFrameHost &source_rfh,
+                                       const content::DropData &drop_data,
+                                       blink::DragOperationsMask allowed_ops,
+@@ -260,7 +270,8 @@ void WebContentsViewQt::StartDragging(content::RenderFrameHost &source_rfh,
  #endif // QT_CONFIG(draganddrop)
  }
  
@@ -3802,3 +4239,417 @@ index f429cc2b969457ce549a9b538d9a4352e43ec52d..e96b53d486314e1bc1ffdb66706aba71
  
      friend class content::WebContentsUserData<PrintViewManagerQt>;
  };
+diff --git a/src/core/browser_accessibility_qt.cpp b/src/core/browser_accessibility_qt.cpp
+index 8117bdc8a28c354f65bb6532d3163838f2736c10..9ab62109783385eda4e0971735404573a836f4e4 100644
+--- a/src/core/browser_accessibility_qt.cpp
++++ b/src/core/browser_accessibility_qt.cpp
+@@ -1177,7 +1177,7 @@ QAccessibleInterface *BrowserAccessibilityInterface::cellAt(int row, int column)
+         int extent = 1;
+ 
+         if (cell->GetIntAttribute(ax::mojom::IntAttribute::kTableCellColumnSpan, &extent), extent != 1) {
+-            if (cell->GetTableCellColIndex() != column) {
++            if (cell->GetTableCellDomColIndex() != column) {
+                 // Cell has a column extent greater than 1. Calling code may get confused by
+                 // the same cell object being returned by calls to cellAt() with different
+                 // parameters, so we return nothing instead
+@@ -1186,7 +1186,7 @@ QAccessibleInterface *BrowserAccessibilityInterface::cellAt(int row, int column)
+         }
+ 
+         if (cell->GetIntAttribute(ax::mojom::IntAttribute::kTableCellRowSpan, &extent), extent != 1) {
+-            if (cell->GetTableCellRowIndex() != row) {
++            if (cell->GetTableCellDomRowIndex() != row) {
+                 // Cell has a row extent greater than 1. Calling code may get confused by
+                 // the same cell object being returned by calls to cellAt() with different
+                 // parameters, so we return nothing instead
+@@ -1226,7 +1226,7 @@ int BrowserAccessibilityInterface::columnCount() const
+     if (!isValid())
+         return 0;
+ 
+-    auto count = q->node()->GetTableColCount();
++    auto count = q->node()->GetTableDomColCount();
+     return count ? count.value() : 0;
+ }
+ 
+@@ -1235,7 +1235,7 @@ int BrowserAccessibilityInterface::rowCount() const
+     if (!isValid())
+         return 0;
+ 
+-    auto count = q->node()->GetTableRowCount();
++    auto count = q->node()->GetTableDomRowCount();
+     return count ? count.value() : 0;
+ }
+ 
+@@ -1314,7 +1314,7 @@ QList<QAccessibleInterface *> BrowserAccessibilityInterface::columnHeaderCells()
+ 
+ int BrowserAccessibilityInterface::columnIndex() const
+ {
+-    auto index = q->node()->GetTableCellColIndex();
++    auto index = q->node()->GetTableCellDomColIndex();
+     return index ? index.value() : 0;
+ }
+ 
+@@ -1333,7 +1333,7 @@ QList<QAccessibleInterface *> BrowserAccessibilityInterface::rowHeaderCells() co
+ 
+ int BrowserAccessibilityInterface::rowIndex() const
+ {
+-    auto index = q->node()->GetTableCellRowIndex();
++    auto index = q->node()->GetTableCellDomRowIndex();
+     return index ? index.value() : 0;
+ }
+ 
+diff --git a/src/core/client_hints.h b/src/core/client_hints.h
+index a393af6dab1ac163cbfd883ae8b8fcf7d191e031..5ffdb31c8941e041242d86ffe2dba09d0a52d3d2 100644
+--- a/src/core/client_hints.h
++++ b/src/core/client_hints.h
+@@ -10,6 +10,8 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include <map>
++
+ #include "base/memory/raw_ptr.h"
+ #include "base/no_destructor.h"
+ #include "base/sequence_checker.h"
+diff --git a/src/core/extensions/plugin_service_filter_qt.h b/src/core/extensions/plugin_service_filter_qt.h
+index fc1bc936ba38db846a1fadd519cde4482378c58a..3e65efebf1c48f35d814b7c547b501fbb7c01b7a 100644
+--- a/src/core/extensions/plugin_service_filter_qt.h
++++ b/src/core/extensions/plugin_service_filter_qt.h
+@@ -15,8 +15,8 @@ class PluginServiceFilterQt : public content::PluginServiceFilter {
+ public:
+     static PluginServiceFilterQt* GetInstance();
+ 
+-    bool IsPluginAvailable(int render_process_id, int render_frame_id,
+-                           content::BrowserContext *browser_context,
++    static bool IsEnabledForFrame(int render_process_id, int render_frame_id);
++    bool IsPluginAvailable(content::BrowserContext *browser_context,
+                            const content::WebPluginInfo &plugin) override;
+ 
+     bool CanLoadPlugin(int render_process_id,
+diff --git a/src/core/extensions/plugin_service_filter_qt.cpp b/src/core/extensions/plugin_service_filter_qt.cpp
+index 4f8b13495b58d59efabdff6a00c1a89232215f3a..7efe43357b996283e1793896de9a6d5211e30609 100644
+--- a/src/core/extensions/plugin_service_filter_qt.cpp
++++ b/src/core/extensions/plugin_service_filter_qt.cpp
+@@ -4,7 +4,7 @@
+ 
+ #include "extensions/plugin_service_filter_qt.h"
+ 
+-#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ #include "web_contents_delegate_qt.h"
+@@ -20,14 +20,16 @@ PluginServiceFilterQt *PluginServiceFilterQt::GetInstance()
+     return base::Singleton<PluginServiceFilterQt>::get();
+ }
+ 
+-bool PluginServiceFilterQt::IsPluginAvailable(int render_process_id, int render_frame_id,
+-                                              content::BrowserContext *browser_context,
+-                                              const content::WebPluginInfo &plugin)
++bool PluginServiceFilterQt::IsPluginAvailable(content::BrowserContext *, const content::WebPluginInfo &)
++{
++    // Chromium caches availability per context. Apply per-view settings at lookup.
++    return true;
++}
++
++bool PluginServiceFilterQt::IsEnabledForFrame(int render_process_id, int render_frame_id)
+ {
+-    Q_UNUSED(plugin);
+-    Q_UNUSED(browser_context);
+     content::RenderFrameHost *frame_host = content::RenderFrameHost::FromID(render_process_id, render_frame_id);
+-    content::WebContents *web_contents = content::WebContents::FromRenderFrameHost(frame_host);
++    content::WebContents *web_contents = frame_host ? content::WebContents::FromRenderFrameHost(frame_host) : nullptr;
+     if (!web_contents) {
+         // Availability checked somewhere before/during WebContents initialization. Let it load and enable
+         // all the plugins at this phase. This information will be queried again when receiving the response
+@@ -36,8 +38,11 @@ bool PluginServiceFilterQt::IsPluginAvailable(int render_process_id, int render_
+         return true;
+     }
+ 
+-    if (web_contents->IsInnerWebContentsForGuest())
++    if (web_contents->IsInnerWebContentsForGuest()) {
+         web_contents = web_contents->GetOuterWebContents();
++        if (!web_contents)
++            return false;
++    }
+ 
+     if (auto *delegate = static_cast<WebContentsDelegateQt *>(web_contents->GetDelegate())) {
+         const WebEngineSettings *settings = delegate->webEngineSettings();
+diff --git a/src/core/extensions/plugin_info_host_qt.cpp b/src/core/extensions/plugin_info_host_qt.cpp
+index a8b414db04a1076ca77f3da4730680602a57900c..a8307333100893c43e8c1931dfda870eb7418924 100644
+--- a/src/core/extensions/plugin_info_host_qt.cpp
++++ b/src/core/extensions/plugin_info_host_qt.cpp
+@@ -8,6 +8,7 @@
+ // found in the LICENSE file.
+ 
+ #include "plugin_info_host_qt.h"
++#include "plugin_service_filter_qt.h"
+ 
+ #include <stddef.h>
+ 
+@@ -200,10 +201,11 @@ bool PluginInfoHostQt::Context::FindEnabledPlugin(
+       content::RenderProcessHost::FromID(render_process_id_);
+   content::BrowserContext* browser_context =
+       rph ? rph->GetBrowserContext() : nullptr;
++  const bool frame_enabled = extensions::PluginServiceFilterQt::IsEnabledForFrame(
++      render_process_id_, render_frame_id_);
+   size_t i = 0;
+   for (; i < matching_plugins.size(); ++i) {
+-    if (!filter ||
+-        filter->IsPluginAvailable(render_process_id_, render_frame_id_, browser_context, matching_plugins[i])) {
++    if (frame_enabled && (!filter || filter->IsPluginAvailable(browser_context, matching_plugins[i]))) {
+       break;
+     }
+   }
+diff --git a/src/core/web_contents_adapter.h b/src/core/web_contents_adapter.h
+index f23afaa6a4a75d5c6e439875fff90273efaf1f1e..635e498987d0f50f103f2f961658393e74e9d877 100644
+--- a/src/core/web_contents_adapter.h
++++ b/src/core/web_contents_adapter.h
+@@ -43,6 +43,7 @@ struct WebPreferences;
+ }
+ 
+ namespace base {
++class RunLoop;
+ class Value;
+ }
+ 
+@@ -246,7 +247,6 @@ public:
+ 
+ private:
+     Q_DISABLE_COPY(WebContentsAdapter)
+-    void waitForUpdateDragActionCalled();
+     bool handleDropDataFileContents(const content::DropData &dropData, QMimeData *mimeData);
+     content::RenderFrameHost *renderFrameHostFromFrameId(quint64 frameId) const;
+ 
+@@ -278,7 +278,7 @@ private:
+     std::map<quint64, QtPrivate::SlotObjUniquePtr> m_printCallbacks;
+     std::unique_ptr<content::DropData> m_currentDropData;
+     uint m_currentDropAction;
+-    bool m_updateDragActionCalled;
++    base::RunLoop *m_dragLoop = nullptr;
+     QPointF m_lastDragClientPos;
+     QPointF m_lastDragScreenPos;
+     std::unique_ptr<QTemporaryDir> m_dndTmpDir;
+diff --git a/src/core/certificate_error_controller.cpp b/src/core/certificate_error_controller.cpp
+index c7aba6eb0a6074bc5021202cc2d2385d62e147f7..bc347f3ad1bcd8a2fc6f474e4471c402ec98d3f5 100644
+--- a/src/core/certificate_error_controller.cpp
++++ b/src/core/certificate_error_controller.cpp
+@@ -67,7 +67,7 @@ CertificateErrorController::CertificateErrorController(
+     , m_requestUrl(toQt(request_url))
+     , m_mainFrame(main_frame)
+ {
+-    const int ssl_error_options = security_interstitials::CalculateSSLErrorOptionsMask(cert_error, false, strict_enforcement);
++    const int ssl_error_options = security_interstitials::CalculateSSLErrorOptionsMask(static_cast<net::Error>(cert_error), false, strict_enforcement);
+     m_overridable = IsOverridable(ssl_error_options);
+ 
+     // MEMO set callback anyway even for non overridable error since chromium halts load until it's called
+diff --git a/src/core/file_system_access/file_system_access_permission_grant_qt.cpp b/src/core/file_system_access/file_system_access_permission_grant_qt.cpp
+index 260d6db5606cf78529f30f6d1322c40608f95eb2..30dc564e4013a9c98e02830456cbdd2cac3b6915 100644
+--- a/src/core/file_system_access/file_system_access_permission_grant_qt.cpp
++++ b/src/core/file_system_access/file_system_access_permission_grant_qt.cpp
+@@ -149,7 +149,6 @@ void FileSystemAccessPermissionGrantQt::OnPermissionRequestResult(
+         break;
+     case permissions::PermissionAction::REVOKED:
+     case permissions::PermissionAction::GRANTED_ONCE:
+-    case permissions::PermissionAction::NUM:
+         NOTREACHED();
+         break;
+     }
+diff --git a/src/core/find_text_helper.h b/src/core/find_text_helper.h
+index 544ddb5b4f63f10c2265131b87494e4475df6bd1..46dc6095e1f2a013cf78b2f717bca944d368b36a 100644
+--- a/src/core/find_text_helper.h
++++ b/src/core/find_text_helper.h
+@@ -57,7 +57,6 @@ private:
+     content::WebContents *m_webContents;
+     WebContentsAdapterClient *m_viewClient;
+ 
+-    static int m_findRequestIdCounter;
+     int m_currentFindRequestId;
+     int m_lastCompletedFindRequestId;
+ 
+diff --git a/src/core/find_text_helper.cpp b/src/core/find_text_helper.cpp
+index e490b2929f09e71e1335c7ce21252dc44c0e51d4..cc3b3df1c75f53f77029486eab518df34ba58e56 100644
+--- a/src/core/find_text_helper.cpp
++++ b/src/core/find_text_helper.cpp
+@@ -13,12 +13,10 @@
+ namespace QtWebEngineCore {
+ 
+ // static
+-int FindTextHelper::m_findRequestIdCounter = -1;
+-
+ FindTextHelper::FindTextHelper(content::WebContents *webContents, WebContentsAdapterClient *viewClient)
+     : m_webContents(webContents)
+     , m_viewClient(viewClient)
+-    , m_currentFindRequestId(m_findRequestIdCounter++)
++    , m_currentFindRequestId(-1)
+     , m_lastCompletedFindRequestId(m_currentFindRequestId)
+     , m_previousCaseSensitively(false)
+ {
+@@ -87,8 +85,8 @@ void FindTextHelper::startFinding(const QString &findText, bool caseSensitively,
+     m_previousFindText = findText;
+     m_previousCaseSensitively = caseSensitively;
+ 
+-    m_currentFindRequestId = m_findRequestIdCounter++;
+-    m_webContents->Find(m_currentFindRequestId, toString16(findText), std::move(options), /*skip_delay=*/true);
++    m_webContents->Find(toString16(findText), std::move(options), /*skip_delay=*/true,
++                        [this](int requestId) { m_currentFindRequestId = requestId; });
+ }
+ 
+ void FindTextHelper::stopFinding()
+diff --git a/src/core/net/proxy_config_service_qt.cpp b/src/core/net/proxy_config_service_qt.cpp
+index 9d434677634b17dfbc73446b717a52ba83d23ad2..3065d0830fc754467fc69aa29667d1e743e33117 100644
+--- a/src/core/net/proxy_config_service_qt.cpp
++++ b/src/core/net/proxy_config_service_qt.cpp
+@@ -39,7 +39,7 @@ ProxyConfigServiceQt::ProxyConfigServiceQt(PrefService *prefService,
+     , m_usesSystemConfiguration(false)
+     , m_registeredObserver(false)
+     , m_prefState(prefService
+-                  ? PrefProxyConfigTrackerImpl::ReadPrefConfig(prefService, &m_prefConfig)
++                  ? PrefProxyConfigTrackerImpl::ReadPrefConfig(prefService, &m_prefConfig, /*policy_service=*/nullptr)
+                   : ProxyPrefs::CONFIG_UNSET)
+ {
+     DETACH_FROM_SEQUENCE(m_sequenceChecker);
+diff --git a/src/core/extensions/extension_host_delegate_qt.h b/src/core/extensions/extension_host_delegate_qt.h
+index b6ebf96c7fe0913d5696a990f107879f90ffa272..5013f9c9c5d380e2c31e50ffb98f3b4864c6ea87 100644
+--- a/src/core/extensions/extension_host_delegate_qt.h
++++ b/src/core/extensions/extension_host_delegate_qt.h
+@@ -17,8 +17,9 @@ public:
+     // EtensionHostDelegate implementation.
+     void OnExtensionHostCreated(content::WebContents *web_contents) override;
+     void CreateTab(std::unique_ptr<content::WebContents> web_contents,
+-                   const std::string &extension_id,
+-                   WindowOpenDisposition disposition,
++                   const GURL &target_url,
++                   const ExtensionId &extension_id,
++                   ui::mojom::WindowOpenDisposition disposition,
+                    const blink::mojom::WindowFeatures &features,
+                    bool user_gesture) override;
+     void ProcessMediaAccessRequest(content::WebContents *web_contents,
+diff --git a/src/core/extensions/extension_host_delegate_qt.cpp b/src/core/extensions/extension_host_delegate_qt.cpp
+index ad1c5f9d028579c06c553a966c0eb909c0238315..773a88fe91219b8ceeb5711aef10da3a3161dce6 100644
+--- a/src/core/extensions/extension_host_delegate_qt.cpp
++++ b/src/core/extensions/extension_host_delegate_qt.cpp
+@@ -31,12 +31,14 @@ void ExtensionHostDelegateQt::OnExtensionHostCreated(content::WebContents *web_c
+ }
+ 
+ void ExtensionHostDelegateQt::CreateTab(std::unique_ptr<content::WebContents> web_contents,
+-                                        const std::string &extension_id,
+-                                        WindowOpenDisposition disposition,
++                                        const GURL &target_url,
++                                        const ExtensionId &extension_id,
++                                        ui::mojom::WindowOpenDisposition disposition,
+                                         const blink::mojom::WindowFeatures &features,
+                                         bool user_gesture)
+ {
+     Q_UNUSED(web_contents);
++    Q_UNUSED(target_url);
+     Q_UNUSED(extension_id);
+     Q_UNUSED(disposition);
+     Q_UNUSED(features);
+diff --git a/src/core/media_capture_devices_dispatcher.cpp b/src/core/media_capture_devices_dispatcher.cpp
+index b94fa8247dc154b0a74e9189a05d36a6b7c36408..e58721da81b79f1760e65c077694d1087f1351af 100644
+--- a/src/core/media_capture_devices_dispatcher.cpp
++++ b/src/core/media_capture_devices_dispatcher.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "base/strings/strcat.h"
+ #include "blink/public/common/page/page_zoom.h"
++#include "third_party/blink/public/common/features.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -24,6 +25,7 @@
+ #include "content/public/browser/desktop_streams_registry.h"
+ #include "content/public/browser/host_zoom_map.h"
+ #include "content/public/browser/media_capture_devices.h"
++#include "content/public/browser/page.h"
+ #include "content/public/browser/permission_controller_delegate.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+@@ -82,7 +84,7 @@ media::mojom::CaptureHandlePtr CreateCaptureHandle(content::WebContents *capture
+     if (!captured)
+         return nullptr;
+ 
+-    const auto &captured_config = captured->GetCaptureHandleConfig();
++    const auto &captured_config = captured->GetPrimaryPage().GetCaptureHandleConfig();
+     if (!captured_config.all_origins_permitted &&
+             std::none_of(captured_config.permitted_origins.begin(),
+                          captured_config.permitted_origins.end(),
+@@ -166,7 +168,7 @@ media::mojom::DisplayMediaInformationPtr DesktopMediaIDToDisplayMediaInformation
+         display_surface = media::mojom::DisplayCaptureSurfaceType::BROWSER;
+         cursor = media::mojom::CursorCaptureType::MOTION;
+         capture_handle = CreateCaptureHandle(capturer, capturer_origin, media_id);
+-        if (base::FeatureList::IsEnabled(features::kCapturedSurfaceControlKillswitch)) {
++        if (base::FeatureList::IsEnabled(blink::features::kCapturedSurfaceControl)) {
+             zoom_level = GetZoomLevel(capturer, media_id).value_or(zoom_level);
+         }
+         break;
+@@ -391,9 +393,6 @@ void MediaCaptureDevicesDispatcher::handleMediaAccessPermissionResponse(content:
+ 
+         if (microphoneRequested || webcamRequested) {
+             switch (request.request_type) {
+-            case blink::MEDIA_OPEN_DEVICE_PEPPER_ONLY:
+-                getDefaultDevices("", "", microphoneRequested, webcamRequested, deviceSet);
+-                break;
+             case blink::MEDIA_DEVICE_ACCESS:
+             case blink::MEDIA_DEVICE_UPDATE:
+             case blink::MEDIA_GENERATE_STREAM:
+diff --git a/src/core/resource_bundle_qt.cpp b/src/core/resource_bundle_qt.cpp
+index 491388fcb2ed6eaf4d6d93c2515924074e4f74df..fa5ea9e4472a7e28c3021c209d6e723734c79829 100644
+--- a/src/core/resource_bundle_qt.cpp
++++ b/src/core/resource_bundle_qt.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
++#include "base/i18n/language_tag.h"
+ #include "base/logging.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
+@@ -38,7 +39,7 @@ gfx::Image& ResourceBundle::GetNativeImageNamed(int resource_id)
+ }
+ 
+ // static
+-bool ResourceBundle::LocaleDataPakExists(std::string_view locale, Gender gender)
++bool ResourceBundle::LocaleDataPakExists(const base::i18n::LanguageTag &locale, Gender gender)
+ {
+ #if BUILDFLAG(IS_LINUX)
+     base::CommandLine *parsed_command_line = base::CommandLine::ForCurrentProcess();
+@@ -47,7 +48,7 @@ bool ResourceBundle::LocaleDataPakExists(std::string_view locale, Gender gender)
+     if (process_type == switches::kRendererProcess && !no_sandbox) {
+         // The Renderer Process is sandboxed thus only one locale is available in it.
+         // The particular one is passed by the --lang command line option.
+-        if (!parsed_command_line->HasSwitch(switches::kLang) || parsed_command_line->GetSwitchValueASCII(switches::kLang) != locale)
++        if (!parsed_command_line->HasSwitch(switches::kLang) || parsed_command_line->GetSwitchValueASCII(switches::kLang) != locale.tag_string())
+             return false;
+ 
+         auto global_descriptors = base::GlobalDescriptors::GetInstance();
+@@ -55,7 +56,7 @@ bool ResourceBundle::LocaleDataPakExists(std::string_view locale, Gender gender)
+     }
+ #endif
+ 
+-    const auto path = GetLocaleFilePath(locale);
++    const auto path = GetLocaleFilePath(locale.tag_string());
+     return !path.empty() && base::PathExists(path);
+ }
+ 
+diff --git a/src/core/touch_handle_drawable_qt.cpp b/src/core/touch_handle_drawable_qt.cpp
+index 28f5d38888916206eb04373494a97a708ba4677e..da4b194912da81f901e890cd3f755e474c9fd52e 100644
+--- a/src/core/touch_handle_drawable_qt.cpp
++++ b/src/core/touch_handle_drawable_qt.cpp
+@@ -151,13 +151,13 @@ ui::ImageModel TouchHandleDrawableQt::GetHandleVectorIcon(ui::TouchHandleOrienta
+     const gfx::VectorIcon* icon = nullptr;
+     switch (orientation) {
+     case ui::TouchHandleOrientation::LEFT:
+-        icon = &ui::kTextSelectionHandleLeftIcon;
++        icon = &ui::kTextSelectionHandleLeftCustomIcon;
+         break;
+     case ui::TouchHandleOrientation::CENTER:
+-        icon = &ui::kTextSelectionHandleCenterIcon;
++        icon = &ui::kTextSelectionHandleCenterCustomIcon;
+         break;
+     case ui::TouchHandleOrientation::RIGHT:
+-        icon = &ui::kTextSelectionHandleRightIcon;
++        icon = &ui::kTextSelectionHandleRightCustomIcon;
+         break;
+     case ui::TouchHandleOrientation::UNDEFINED:
+         NOTREACHED() << "Invalid touch handle bound type.";
