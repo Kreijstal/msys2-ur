@@ -1,0 +1,318 @@
+diff --git a/CHROMIUM_VERSION b/CHROMIUM_VERSION
+index 6a57ef03c78da1b8caaabcf7df78462854c33f1e..1dd5e184db91cd0f08f0e63dd8b78f7c0c0ecd22 100644
+--- a/CHROMIUM_VERSION
++++ b/CHROMIUM_VERSION
+@@ -1,2 +1,2 @@
+-Based on Chromium version:                                      146.0.7680.216
+-Patched with security patches up to Chromium version:           146.0.7680.216
++Based on Chromium version:                                      160.0.8195.45
++Patched with security patches up to Chromium version:           160.0.8195.45
+diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
+index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..f479f2555b82b47cd7a846380dbdd7c39ee5efdc 100644
+--- a/cmake/Functions.cmake
++++ b/cmake/Functions.cmake
+@@ -140,7 +140,21 @@ function(add_linker_options target buildDir completeStatic)
+         endif()
+         target_link_options(${cmakeTarget} PRIVATE "$<$<CONFIG:${config}>:@${ldir_rsp}>" "$<$<CONFIG:${config}>:@${libs_rsp}>" "$<$<CONFIG:${config}>:@${lflags_rsp}>")
+     endif()
+-    if(WIN32)
++    if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++        foreach(kind objects archives ldir lflags libs)
++            get_copy_of_response_file(${kind}_rsp ${target} ${kind})
++        endforeach()
++        target_link_options(${cmakeTarget} PRIVATE
++            "$<$<CONFIG:${config}>:@${objects_rsp}>"
++            "$<$<CONFIG:${config}>:@${ldir_rsp}>"
++            "$<$<CONFIG:${config}>:@${lflags_rsp}>"
++        )
++        target_link_libraries(${cmakeTarget} PRIVATE
++            "$<$<CONFIG:${config}>:-Wl,--whole-archive @${archives_rsp} -Wl,--no-whole-archive -Wl,--start-group @${libs_rsp} -Wl,--end-group>"
++        )
++        set_property(TARGET ${cmakeTarget} PROPERTY LIBS_RSP_${cfg} ${libs_rsp})
++        set_property(TARGET ${cmakeTarget} PROPERTY ARCHIVES_RSP_${cfg} ${archives_rsp})
++    elseif(WIN32)
+         get_copy_of_response_file(objects_rsp ${target} objects)
+         if(NOT MINGW)
+             target_link_options(${cmakeTarget}
+@@ -449,10 +463,19 @@ function(add_ninja_command)
+     endif()
+     list(TRANSFORM arg_OUTPUT PREPEND "${arg_BUILDDIR}/")
+     list(TRANSFORM arg_BYPRODUCTS PREPEND "${arg_BUILDDIR}/")
++    set(build_target ${arg_TARGET})
++    set(extra_output ${arg_BUILDDIR}/${arg_TARGET})
++    if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION AND arg_MODULE STREQUAL "core")
++        unset(extra_output)
++        if(arg_TARGET MATCHES "^(QtWebEngineCore|convert_dict)$")
++            set(build_target -f qt.ninja ${arg_TARGET}.stamp)
++        endif()
++        list(APPEND arg_DEPENDS ${arg_BUILDDIR}/qt.ninja)
++    endif()
+     add_custom_command(
+         OUTPUT
+             ${arg_OUTPUT}
+-            ${arg_BUILDDIR}/${arg_TARGET} # use generator expression in CMAKE 3.20
++            ${extra_output}
+         BYPRODUCTS ${arg_BYPRODUCTS}
+         COMMENT "Running ninja for ${arg_TARGET} in ${arg_BUILDDIR}"
+         COMMAND ${CMAKE_COMMAND}
+@@ -461,7 +484,7 @@ function(add_ninja_command)
+             $<TARGET_FILE:Ninja::ninja>
+             ${ninja_flags}
+             -C ${arg_BUILDDIR}
+-            ${arg_TARGET}
++            ${build_target}
+         USES_TERMINAL
+         VERBATIM
+         COMMAND_EXPAND_LISTS
+@@ -568,37 +591,73 @@ function(add_gn_command)
+     get_config_filenames(cConfigFileName cxxConfigFileName staticConfigFileName targetConfigFileName)
+     set(gnArgArgFile ${arg_BUILDDIR}/args.gn)
+ 
+-    list(JOIN arg_GN_ARGS "\n" arg_GN_ARGS)
+-    file(WRITE ${gnArgArgFile} ${arg_GN_ARGS})
+-
+-    foreach(ninjaTarget ${arg_NINJA_TARGETS})
+-        list(APPEND output ${ninjaTarget}_objects.rsp ${ninjaTarget}_archives.rsp ${ninjaTarget}_libs.rsp ${ninjaTarget}_ldir.rsp)
+-    endforeach()
+-    list(TRANSFORM output PREPEND "${arg_BUILDDIR}/")
++    if(MINGW AND arg_MODULE STREQUAL "core" AND QTWEBENGINE_SHARED_INTEGRATION)
++        configure_file("${QTWEBENGINE_SHARED_ARGS}" "${gnArgArgFile}" COPYONLY)
++        foreach(ninjaTarget ${arg_NINJA_TARGETS})
++            foreach(kind objects archives ldir lflags libs)
++                list(APPEND output ${arg_BUILDDIR}/${ninjaTarget}_${kind}.rsp)
++            endforeach()
++        endforeach()
++        list(APPEND output ${arg_BUILDDIR}/qt.ninja)
++        add_custom_command(
++            OUTPUT ${output}
++            COMMAND ${CMAKE_COMMAND}
++                -DWEBENGINE_ROOT_SOURCE_DIR=${WEBENGINE_ROOT_SOURCE_DIR}
++                -DBUILD_DIR=${arg_BUILDDIR}
++                -DOUT=${QTWEBENGINE_SHARED_CHROMIUM}/qtcore/BUILD.gn
++                -P ${QTWEBENGINE_SHARED_INTEGRATION}/render.cmake
++            COMMAND $<TARGET_FILE:Gn::gn> --fail-on-unused-args --threads=2
++                gen ${arg_BUILDDIR} --root=${QTWEBENGINE_SHARED_CHROMIUM}
++                --root-target=//qtcore:QtWebEngineCore --script-executable=${Python3_EXECUTABLE}
++            COMMAND ${Python3_EXECUTABLE} -B ${QTWEBENGINE_SHARED_INTEGRATION}/response_files.py
++                --check ${arg_BUILDDIR}
++            DEPENDS
++                ${gnArgArgFile}
++                run_${arg_MODULE}_GnReady
++                ${arg_BUILDDIR}/${cxxConfigFileName}
++                ${arg_BUILDDIR}/${cConfigFileName}
++                ${arg_BUILDDIR}/${staticConfigFileName}
++                ${arg_BUILDDIR}/${targetConfigFileName}
++                "${WEBENGINE_ROOT_SOURCE_DIR}/src/core/configure/BUILD.root.gn.in"
++                "${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtBuildGnHelpers.cmake"
++                "${QTWEBENGINE_SHARED_INTEGRATION}/render.cmake"
++                "${QTWEBENGINE_SHARED_INTEGRATION}/response_files.py"
++            COMMENT "Configure Qt WebEngine with the shared Chromium SDK"
++            VERBATIM
++        )
++    else()
++        list(JOIN arg_GN_ARGS "\n" arg_GN_ARGS)
++        file(WRITE ${gnArgArgFile} ${arg_GN_ARGS})
+ 
+-    add_custom_command(
+-        OUTPUT ${output}
+-        COMMAND ${CMAKE_COMMAND}
+-             -DBUILD_DIR=${arg_BUILDDIR}
+-             -DSOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}
+-             -DMODULE=${arg_MODULE}
+-             -DQT_HOST_PATH=${QT_HOST_PATH}
+-             -DQT6_HOST_INFO_LIBEXECDIR=${QT6_HOST_INFO_LIBEXECDIR}
+-             -DQT6_HOST_INFO_BINDIR=${QT6_HOST_INFO_BINDIR}
+-             -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
+-             -DGN_THREADS=$ENV{QTWEBENGINE_GN_THREADS}
+-             -DQT_ALLOW_SYMLINK_IN_PATHS=${QT_ALLOW_SYMLINK_IN_PATHS}
+-             -P ${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtGnGen.cmake
+-        WORKING_DIRECTORY ${WEBENGINE_ROOT_BUILD_DIR}
+-        COMMENT "Run gn for target ${arg_CMAKE_TARGET} in ${arg_BUILDDIR}"
+-        DEPENDS
+-            ${gnArgArgFile}
+-            run_${arg_MODULE}_GnReady
+-            "${WEBENGINE_ROOT_SOURCE_DIR}/src/${arg_MODULE}/configure/BUILD.root.gn.in"
+-            "${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtGnGen.cmake"
+-            "${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtBuildGnHelpers.cmake"
+-            "${WEBENGINE_ROOT_SOURCE_DIR}/CHROMIUM_VERSION"
+-    )
++        foreach(ninjaTarget ${arg_NINJA_TARGETS})
++            list(APPEND output ${ninjaTarget}_objects.rsp ${ninjaTarget}_archives.rsp ${ninjaTarget}_libs.rsp ${ninjaTarget}_ldir.rsp)
++        endforeach()
++        list(TRANSFORM output PREPEND "${arg_BUILDDIR}/")
++
++        add_custom_command(
++            OUTPUT ${output}
++            COMMAND ${CMAKE_COMMAND}
++                 -DBUILD_DIR=${arg_BUILDDIR}
++                 -DSOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}
++                 -DMODULE=${arg_MODULE}
++                 -DQT_HOST_PATH=${QT_HOST_PATH}
++                 -DQT6_HOST_INFO_LIBEXECDIR=${QT6_HOST_INFO_LIBEXECDIR}
++                 -DQT6_HOST_INFO_BINDIR=${QT6_HOST_INFO_BINDIR}
++                 -DPython3_EXECUTABLE=${Python3_EXECUTABLE}
++                 -DGN_THREADS=$ENV{QTWEBENGINE_GN_THREADS}
++                 -DQT_ALLOW_SYMLINK_IN_PATHS=${QT_ALLOW_SYMLINK_IN_PATHS}
++                 -P ${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtGnGen.cmake
++            WORKING_DIRECTORY ${WEBENGINE_ROOT_BUILD_DIR}
++            COMMENT "Run gn for target ${arg_CMAKE_TARGET} in ${arg_BUILDDIR}"
++            DEPENDS
++                ${gnArgArgFile}
++                run_${arg_MODULE}_GnReady
++                "${WEBENGINE_ROOT_SOURCE_DIR}/src/${arg_MODULE}/configure/BUILD.root.gn.in"
++                "${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtGnGen.cmake"
++                "${WEBENGINE_ROOT_SOURCE_DIR}/cmake/QtBuildGnHelpers.cmake"
++                "${WEBENGINE_ROOT_SOURCE_DIR}/CHROMIUM_VERSION"
++        )
++    endif()
+     add_custom_target(runGn_${arg_GN_TARGET}
+         DEPENDS #TODO this is fixed in cmake 3.20 so we could simply use GN_TARGET and not create new one
+             ${output}
+diff --git a/configure.cmake b/configure.cmake
+index 4bd1e64b3039d7fccd47ac1c7d3e04ee3edb1299..0fd05708347c2dc5e15ab1730961e27358e24b32 100644
+--- a/configure.cmake
++++ b/configure.cmake
+@@ -60,7 +60,11 @@ if(QT_CONFIGURE_RUNNING)
+     endmacro()
+ else()
+     find_package(Ninja ${QT_CONFIGURE_CHECK_ninja_version})
+-    find_package(Gn ${QT_REPO_MODULE_VERSION} EXACT)
++    if(MINGW)
++        find_package(Gn REQUIRED)
++    else()
++        find_package(Gn ${QT_REPO_MODULE_VERSION} EXACT)
++    endif()
+     set(Python3_ROOT_DIR $ENV{PYTHON3_PATH})
+     find_package(Python3 ${QT_CONFIGURE_CHECK_python3_version})
+     unset(Python3_ROOT_DIR)
+@@ -449,6 +453,7 @@ qt_webengine_configure_check("dbus"
+ qt_webengine_configure_check("compiler"
+     MODULES QtWebEngine
+     CONDITION MSVC OR
++        (MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") OR
+         (LINUX AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") OR
+         (LINUX AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang") OR
+         (MACOS AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+@@ -537,7 +542,7 @@ qt_webengine_configure_check("android-ndk-api-level"
+     TAGS ANDROID_PALTFORM
+ )
+ 
+-if(WIN32)
++if(MSVC)
+     qt_webengine_get_windows_sdk_version(windows_sdk_version sdk_minor)
+     message("-- Windows 10 SDK version: ${windows_sdk_version}")
+     unset(windows_sdk_version)
+@@ -546,7 +551,7 @@ endif()
+ qt_webengine_configure_check("windows-sdk"
+     MODULES QtWebEngine
+     PLATFORM WIN32
+-    CONDITION sdk_minor GREATER_EQUAL ${QT_CONFIGURE_CHECK_windows_sdk_version}
++    CONDITION MINGW OR sdk_minor GREATER_EQUAL ${QT_CONFIGURE_CHECK_windows_sdk_version}
+     MESSAGE "Build requires Windows 11 SDK at least version 10.0.${QT_CONFIGURE_CHECK_windows_sdk_version}.0"
+     DOCUMENTATION "Windows 11 SDK at least version 10.0.${QT_CONFIGURE_CHECK_windows_sdk_version}.0"
+     TAGS WINDOWS_PLATFORM
+@@ -595,7 +600,16 @@ qt_webengine_configure_check_for_optional_unix(libudev LIBUDEV_FOUND)
+ qt_webengine_configure_check_for_optional_unix(libpng PNG_FOUND)
+ qt_webengine_configure_check_for_optional_unix(libtiff TIFF_FOUND)
+ qt_webengine_configure_check_for_optional_unix(re2 TEST_re2)
+-qt_webengine_configure_check_for_optional_unix(icu ICU_FOUND)
++if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++    qt_webengine_configure_check(icu
++        MODULES QtWebEngine
++        PLATFORM WIN32
++        CONDITION ICU_FOUND
++        MESSAGE "Chromium 160 on MinGW requires the system ICU package"
++    )
++else()
++    qt_webengine_configure_check_for_optional_unix(icu ICU_FOUND)
++endif()
+ qt_webengine_configure_check_for_optional_unix(opus OPUS_FOUND)
+ qt_webengine_configure_check_for_optional_unix(vpx VPX_FOUND)
+ qt_webengine_configure_check_for_optional_unix(libavutil FFMPEG_FOUND)
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 08da6779b453a748b65bd857ee9d99afceff8eb5..14a6e92ed3250c280a3051c9a7b24aefea632906 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -661,18 +661,18 @@ if(WIN32)
+         string(TOUPPER ${config} cfg)
+         add_ninja_command(
+             TARGET QtWebEngineCoreSandbox
+-            OUTPUT QtWebEngineCoreSandbox.lib
++            OUTPUT ${CMAKE_STATIC_LIBRARY_PREFIX}QtWebEngineCoreSandbox${CMAKE_STATIC_LIBRARY_SUFFIX}
+             BUILDDIR ${buildDir}/${config}/${arch}
+             DEPENDS WebEngineCore_sync_headers
+             MODULE core
+         )
+         qt_webengine_add_gn_target_to_sbom(QtWebEngineCoreSandbox ${buildDir}/${config}/${arch})
+-        set(sandboxLibraryPath ${buildDir}/${config}/${arch}/QtWebEngineCoreSandbox.lib)
++        set(sandboxLibraryPath ${buildDir}/${config}/${arch}/${CMAKE_STATIC_LIBRARY_PREFIX}QtWebEngineCoreSandbox${CMAKE_STATIC_LIBRARY_SUFFIX})
+         set_property(TARGET WebEngineCoreSandbox
+             PROPERTY IMPORTED_LOCATION_${cfg} ${sandboxLibraryPath}
+         )
+         add_custom_target(sandboxLibrary_${config}
+-            DEPENDS ${buildDir}/${config}/${arch}/QtWebEngineCoreSandbox.lib)
++            DEPENDS ${buildDir}/${config}/${arch}/${CMAKE_STATIC_LIBRARY_PREFIX}QtWebEngineCoreSandbox${CMAKE_STATIC_LIBRARY_SUFFIX})
+         add_dependencies(run_core_NinjaDone sandboxLibrary_${config})
+         add_dependencies(WebEngineCoreSandbox WebEngineCore)
+     endforeach()
+diff --git a/src/core/api/CMakeLists.txt b/src/core/api/CMakeLists.txt
+index ed57aa1c8e209fcfbca504bc731b471b31709985..9b208465d34fe51e2385314a39a731a441bfcc1a 100644
+--- a/src/core/api/CMakeLists.txt
++++ b/src/core/api/CMakeLists.txt
+@@ -53,7 +53,6 @@ qt_internal_add_module(WebEngineCore
+         ../
+         ../../3rdparty/chromium
+         ../../3rdparty/chromium/third_party/abseil-cpp
+-        ../../3rdparty/chromium/third_party/icu/source/common
+         ../../3rdparty/chromium/third_party/perfetto/include
+         ../../3rdparty/chromium/third_party/boringssl/src/include
+         ../../3rdparty/chromium/base/allocator/partition_allocator/src
+@@ -79,7 +78,19 @@ if(MSVC)
+ endif()
+ 
+ set_target_properties(WebEngineCore PROPERTIES QTWEBENGINEPROCESS_NAME ${qtWebEngineProcessName})
+-set_target_properties(WebEngineCore PROPERTIES CXX_STANDARD 20)
++set_target_properties(WebEngineCore PROPERTIES CXX_STANDARD 23)
++if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++    target_include_directories(WebEngineCore PRIVATE
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party/crubit
++    )
++    target_compile_definitions(WebEngineCore PRIVATE USING_SYSTEM_ICU=1 ABSL_CONSUME_DLL)
++else()
++    target_include_directories(WebEngineCore PRIVATE
++        ../../3rdparty/chromium/third_party/icu/source/common
++    )
++endif()
+ # Chromium included headers are not clean
+ qt_skip_warnings_are_errors(WebEngineCore)
+ 
+diff --git a/src/process/CMakeLists.txt b/src/process/CMakeLists.txt
+index 9a435a0a0e317a58bed4f9251e4cc28b528fb590..c90d49169a2e5613656fe84b1cb1548a17b12ece 100644
+--- a/src/process/CMakeLists.txt
++++ b/src/process/CMakeLists.txt
+@@ -37,12 +37,22 @@ if(WIN32)
+         string(TOUPPER "${rsp_config}" rsp_cfg)
+         get_target_property(libs_rsp WebEngineCore LIBS_RSP_${rsp_cfg})
+         get_target_property(archives_rsp WebEngineCore ARCHIVES_RSP_${rsp_cfg})
++        if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++            target_link_libraries(${qtWebEngineProcessName} PRIVATE
++                "$<$<CONFIG:${rsp_config}>:-Wl,--start-group @${archives_rsp} @${libs_rsp} -Wl,--end-group>"
++            )
++            continue()
++        endif()
+         target_link_options(${qtWebEngineProcessName} PRIVATE
+             "$<$<CONFIG:${rsp_config}>:@${libs_rsp}>"
+             "$<$<CONFIG:${rsp_config}>:@${archives_rsp}>"
+         )
+     endforeach()
+-    target_link_options(${qtWebEngineProcessName} PRIVATE "/STACK:0x800000")
++    if(MINGW)
++        target_link_options(${qtWebEngineProcessName} PRIVATE "-Wl,--stack,0x800000")
++    else()
++        target_link_options(${qtWebEngineProcessName} PRIVATE "/STACK:0x800000")
++    endif()
+ endif()
+ 
+ if(MACOS)

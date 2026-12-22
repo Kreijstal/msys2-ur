@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Reconfigure a prepared Qt checkout against the currently installed SDK.
+set -eo pipefail
+test "${MSYSTEM:-}" = UCRT64
+here=$(dirname "$(realpath "$0")")
+qt=$(realpath "${1:?Pass the patched Qt WebEngine directory}")
+work=$(realpath "${2:?Pass the build working directory}")
+tree=$(realpath "$qt/src/3rdparty/chromium")
+test -f "$tree/qtcore/BUILD.gn"
+prefix=$(cygpath -am "$MINGW_PREFIX")
+integration="$MINGW_PREFIX/share/chromium-base-c160/integration"
+source "$integration/prepare.sh"
+export NINJAFLAGS="${NINJAFLAGS:--j2}"
+export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$prefix/bin/node.exe"
+chromium_args qtwebengine "$prefix" "" > "$work/profile.gn"
+build="$work/qt-build"
+out="$build/src/core/Release/AMD64"
+cmake -S "$qt" -B "$build" -GNinja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DPython3_EXECUTABLE="$prefix/bin/python.exe" \
+    -DQT_SHOW_EXTRA_IDE_SOURCES=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF \
+    -DQT_GENERATE_SBOM=OFF -DFEATURE_webengine_v8_context_snapshot=OFF \
+    -DFEATURE_webengine_system_icu=ON -DFEATURE_webengine_native_spellchecker=ON \
+    -DQTWEBENGINE_SHARED_INTEGRATION="$(cygpath -am "$here")" \
+    -DQTWEBENGINE_SHARED_CHROMIUM="$(cygpath -am "$tree")" \
+    -DQTWEBENGINE_SHARED_ARGS="$(cygpath -am "$work/profile.gn")"
+cmake --build "$build" --target WebEngineCore_sync_headers runGn_core_Release_AMD64
+MSYS2_ARG_CONV_EXCL='*' python -B "$prefix/share/chromium-base-c160/integration/gate.py" \
+    --manifest "$prefix/share/chromium-base-c160/manifest.json" \
+    --source "$(cygpath -am "$tree")" --out "$(cygpath -am "$out")" \
+    --allow base/generated_build_date.h --allow base/version_info/version_info_values.h
+python -B "$here/check_generated.py" "$out"
+python -B "$here/check_api.py" "$build"

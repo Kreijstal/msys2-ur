@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 PATCH = Path(__file__).with_name("0001-adapt-core-apis.patch")
+COOKIE_PATCH = PATCH.with_name("0005-cookie-filter.patch")
 VERSION = "160.0.8195.45"
 
 
@@ -35,9 +36,17 @@ def check(qt, chrome, out, compiler):
         cwd=out,
         check=True,
     )
-    for header in re.findall(r'^\+#include "([^"]+)"', PATCH.read_text(), re.MULTILINE):
-        if not (chrome / header).is_file():
-            raise ValueError(f"New include {header} missing")
+    new_interfaces = set(
+        re.findall(r"^\+\+\+ b/(\S+\.mojom)$", COOKIE_PATCH.read_text(), re.MULTILINE)
+    )
+    for section in PATCH.read_text().split("diff --git ")[1:]:
+        filename = section.split()[0].removeprefix("a/")
+        roots = [chrome, qt / "src/core", qt / "src/core/api", (qt / filename).parent]
+        for header in re.findall(r'^\+#include "([^"]+)"', section, re.MULTILINE):
+            if header.endswith(".mojom.h") and header[:-2] in new_interfaces:
+                continue
+            if not any((root / header).is_file() for root in roots):
+                raise ValueError(f"New include {header} missing in {filename}")
     print(f"PASS patch applied to {len(files)} Qt files and added headers exist")
     core = out / "src/core"
     public = chrome / "content/public"

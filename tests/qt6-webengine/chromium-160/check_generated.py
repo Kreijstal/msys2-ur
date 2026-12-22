@@ -18,7 +18,29 @@ REQUIRED = {
     "gen/qtwebengine/browser/extensions/webui/extensions_ui_qt.mojom.h",
     "gen/qtwebengine/common/extensions/api/generated_schemas.h",
     "gen/qtcore/.moc/moc_resource_request_body_qt.cpp",
+    "gen/services/network/public/mojom/qt_cookie_filter.mojom.h",
 }
+
+# CMake compiles the public API sources separately. Generate the same headers
+# that a full Chromium build would provide before compiling those objects.
+API_INTERFACES = (
+    "components/content_settings/core/common/content_settings",
+    "components/content_settings/core/common/content_settings_types",
+    "components/content_settings/core/common/content_settings_enums",
+    "components/payments/mojom/payment_request_data",
+    "mojo/public/interfaces/bindings/native_struct",
+    "mojo/public/mojom/base/time",
+    "sandbox/policy/mojom/context",
+    "services/network/public/mojom/cookie_manager",
+    "services/network/public/mojom/cookie_partition_key",
+    "services/network/public/mojom/qt_cookie_filter",
+    "services/network/public/mojom/schemeful_site",
+    "third_party/blink/public/mojom/credentialmanagement/credential_manager",
+    "third_party/blink/public/mojom/webauthn/authenticator",
+    "url/mojom/origin",
+    "url/mojom/scheme_host_port",
+    "url/mojom/url",
+)
 
 
 def generated(inputs):
@@ -27,10 +49,36 @@ def generated(inputs):
     if missing:
         raise ValueError(f"Missing Qt targets {sorted(missing)}")
     return sorted(
-        t
-        for t in targets
-        if t.startswith(("gen/qtcore/", "gen/qtwebengine/"))
-        and t.endswith((".cc", ".cpp", ".h", ".moc", ".pak"))
+        {
+            t
+            for t in targets
+            if (
+                t.startswith(("gen/qtcore/", "gen/qtwebengine/"))
+                and t.endswith((".cc", ".cpp", ".h", ".moc", ".pak"))
+            )
+            or (
+                t.startswith(
+                    (
+                        "gen/base/",
+                        "gen/build/",
+                        "gen/content/public/",
+                        "gen/crypto/",
+                        "gen/media/",
+                        "gen/net/",
+                        "gen/printing/",
+                        "gen/services/network/",
+                        "gen/components/spellcheck/",
+                        "gen/url/",
+                    )
+                )
+                and t.endswith("buildflags.h")
+            )
+        }
+        | {
+            f"gen/{name}.mojom{suffix}.h"
+            for name in API_INTERFACES
+            for suffix in ("", "-shared", "-features", "-forward")
+        }
     )
 
 
@@ -53,7 +101,7 @@ def main():
     for name in REQUIRED:
         if not (args.out / name).stat().st_size:
             raise ValueError(f"Empty Qt output {name}")
-    print(f"PASS {len(targets)} generated Qt files")
+    print(f"PASS {len(targets)} generated Qt and Chromium files")
 
 
 if __name__ == "__main__":

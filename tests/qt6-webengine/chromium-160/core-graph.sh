@@ -27,6 +27,7 @@ qt_url_patches "$additions"
 cp -r "$additions/qtwebengine" .
 cp "$additions/_webengine_api_features.json" extensions/common/api/
 patch --binary --batch -s -F0 -Np1 -i "$here/0003-chromium-qtcore.patch"
+patch --binary --batch -s -F0 -Np1 -i "$here/0005-cookie-filter.patch"
 patch --binary --batch -s -F0 -Np1 -d "$qt" -i "$here/0001-adapt-core-apis.patch"
 echo 'exec_script_allowlist += [ "//qtcore/BUILD.gn" ]' >> .gn
 mkdir qtcore

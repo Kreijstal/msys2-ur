@@ -20,6 +20,9 @@
 #include "mojo/public/cpp/bindings/remote.h"
 #include "qtwebengine/browser/qtwebchannel.mojom.h"
 #include "qtwebengine/browser/qtwebenginepage.mojom.h"
+#if defined(_WIN32)
+#include "loaded_dll.h"
+#endif
 
 namespace {
 using Transport = qtwebchannel::mojom::WebChannelTransportRender;
@@ -60,6 +63,10 @@ int main(int argc, char** argv) {
   base::CommandLine::Init(argc, argv);
   base::SingleThreadTaskExecutor executor;
   mojo::core::Init();
+#if defined(_WIN32)
+  CheckLoadedDll(L"base-c160.dll");
+  CheckLoadedDll(L"mojo_core_embedder-c160.dll");
+#endif
   WebChannel channel;
   mojo::Remote<Transport> remote;
   mojo::Receiver<Transport> receiver(&channel, remote.BindNewPipeAndPassReceiver());

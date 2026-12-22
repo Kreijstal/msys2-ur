@@ -1,3 +1,20 @@
+diff --git a/src/core/api/qtwebenginecoreglobal.cpp b/src/core/api/qtwebenginecoreglobal.cpp
+index adc80831d90f5eaa63577c0b6f65e293044c71ff..9ef0d26d74000cabe55a241903b636e51db3f1e8 100644
+--- a/src/core/api/qtwebenginecoreglobal.cpp
++++ b/src/core/api/qtwebenginecoreglobal.cpp
+@@ -42,9 +42,9 @@ QT_BEGIN_NAMESPACE
+ QString qWebEngineGetDomainAndRegistry(const QUrl &url) {
+     base::FilePath icuDataPath;
+     // Let's assume that ICU is already initialized if DIR_QT_LIBRARY_DATA is set.
+-    if (!base::PathService::Get(base::DIR_QT_LIBRARY_DATA, &icuDataPath)) {
+-        icuDataPath = WebEngineLibraryInfo::getPath(base::DIR_QT_LIBRARY_DATA);
+-        if (!base::PathService::OverrideAndCreateIfNeeded(base::DIR_QT_LIBRARY_DATA, icuDataPath, false, false))
++    if (!base::PathService::Get(QT_LIBRARY_DATA, &icuDataPath)) {
++        icuDataPath = WebEngineLibraryInfo::getPath(QT_LIBRARY_DATA);
++        if (!base::PathService::OverrideAndCreateIfNeeded(QT_LIBRARY_DATA, icuDataPath, false, false))
+             qWarning("Failed to set ICU data path.");
+         base::i18n::InitializeICU();
+     }
 diff --git a/src/core/api/qwebengineurlscheme.cpp b/src/core/api/qwebengineurlscheme.cpp
 index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b1636e27c 100644
 --- a/src/core/api/qwebengineurlscheme.cpp
@@ -39,7 +56,7 @@ index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b
                   scheme.d->name.data());
          return;
 diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
-index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..bc0d86f2a4dec4b5c958b403b863f4ac0bc064d5 100644
+index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5e70e0e27 100644
 --- a/src/core/browser_main_parts_qt.cpp
 +++ b/src/core/browser_main_parts_qt.cpp
 @@ -32,7 +32,6 @@
@@ -50,6 +67,15 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..bc0d86f2a4dec4b5c958b403b863f4ac
  #include "ui/display/screen.h"
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -44,7 +43,7 @@
+ #include "extensions/extension_system_factory_qt.h"
+ #include "common/extensions/extensions_client_qt.h"
+ 
+-#if BUILDFLAG(ENABLE_WEBRTC)
++#if QT_CONFIG(webengine_webrtc)
+ #include "chrome/browser/media/webrtc/webrtc_event_log_manager.h"
+ #endif
+ #endif // BUILDFLAG(ENABLE_EXTENSIONS)
 @@ -60,7 +59,6 @@
  
  #include <QDeadlineTimer>
@@ -84,6 +110,95 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..bc0d86f2a4dec4b5c958b403b863f4ac
  }
  
  int BrowserMainPartsQt::PreMainMessageLoopRun()
+@@ -255,7 +241,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
+     extensions::PluginInfoHostQt::EnsureFactoryBuilt();
+ #endif // BUILDFLAG(ENABLE_PLUGINS)
+ 
+-#if BUILDFLAG(ENABLE_WEBRTC)
++#if QT_CONFIG(webengine_webrtc)
+     m_webrtcEventLogManager =
+             webrtc_event_logging::WebRtcEventLogManager::CreateSingletonInstance();
+ #endif
+diff --git a/src/core/browser_main_parts_qt.h b/src/core/browser_main_parts_qt.h
+index a5f17d51a25b44342d84de0be98ffc680965132b..4e41a6e56f3762c2cfc9517648f4da49582da45a 100644
+--- a/src/core/browser_main_parts_qt.h
++++ b/src/core/browser_main_parts_qt.h
+@@ -8,7 +8,7 @@
+ #include "content/public/browser/browser_main_parts.h"
+ 
+ #include "extensions/buildflags/buildflags.h"
+-#include "media/media_buildflags.h"
++#include "qtwebenginecoreglobal_p.h"
+ #include "web_usb_detector_qt.h"
+ 
+ namespace base {
+@@ -27,7 +27,7 @@ namespace performance_manager {
+ class PerformanceManagerLifetime;
+ }
+ 
+-#if BUILDFLAG(ENABLE_EXTENSIONS) && BUILDFLAG(ENABLE_WEBRTC)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && QT_CONFIG(webengine_webrtc)
+ namespace webrtc_event_logging {
+ class WebRtcEventLogManager;
+ }
+@@ -62,7 +62,7 @@ private:
+     std::unique_ptr<device::GeolocationSystemPermissionManager> m_geolocationSystemPermissionManager;
+ #endif
+ 
+-#if BUILDFLAG(ENABLE_EXTENSIONS) && BUILDFLAG(ENABLE_WEBRTC)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && QT_CONFIG(webengine_webrtc)
+     std::unique_ptr<webrtc_event_logging::WebRtcEventLogManager> m_webrtcEventLogManager;
+ #endif
+ };
+diff --git a/src/core/build_config_qt.h b/src/core/build_config_qt.h
+index fc23f52ff6235c70bec8bd223a3db2488a6d6978..8fae1e61c29893513e2a152d250526fd01857e37 100644
+--- a/src/core/build_config_qt.h
++++ b/src/core/build_config_qt.h
+@@ -35,16 +35,6 @@
+ #endif
+ #endif
+ 
+-#if QT_CONFIG(webengine_webrtc)
+-#if !BUILDFLAG(ENABLE_WEBRTC)
+-#error Config sanity check for webengine_webrtc failed
+-#endif
+-#else
+-#if BUILDFLAG(ENABLE_WEBRTC)
+-#error Config sanity check for ENABLE_WEBRTC failed
+-#endif
+-#endif
+-
+ #if QT_CONFIG(webengine_native_spellchecker)
+ #if !BUILDFLAG(USE_BROWSER_SPELLCHECKER)
+ #error Config sanity check for webengine_native_spellchecker failed
+diff --git a/src/core/chromium_overrides.cpp b/src/core/chromium_overrides.cpp
+index 3a1db29b3348d3cb5dabe2527d7148244dad4d92..49128804690d7528653b06495f3125c9ac38592f 100644
+--- a/src/core/chromium_overrides.cpp
++++ b/src/core/chromium_overrides.cpp
+@@ -24,7 +24,7 @@
+ #include <QFontDatabase>
+ #include <QLibraryInfo>
+ 
+-#if !BUILDFLAG(ENABLE_WEBRTC) && BUILDFLAG(ENABLE_EXTENSIONS)
++#if !QT_CONFIG(webengine_webrtc) && BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.h"
+ #endif
+ 
+@@ -141,7 +141,7 @@ std::unique_ptr<ui::OSExchangeDataProvider> ui::OSExchangeDataProviderFactory::C
+     return nullptr;
+ }
+ 
+-#if !BUILDFLAG(ENABLE_WEBRTC) && BUILDFLAG(ENABLE_EXTENSIONS)
++#if !QT_CONFIG(webengine_webrtc) && BUILDFLAG(ENABLE_EXTENSIONS)
+ namespace extensions {
+ ExtensionFunction::ResponseAction WebrtcLoggingPrivateSetMetaDataFunction::Run()
+ {
+@@ -208,4 +208,4 @@ ExtensionFunction::ResponseAction WebrtcLoggingPrivateGetLogsDirectoryFunction::
+     return RespondNow(NoArguments());
+ }
+ } // namespace extensions
+-#endif // !BUILDFLAG(ENABLE_WEBRTC) && BUILDFLAG(ENABLE_EXTENSIONS)
++#endif // !QT_CONFIG(webengine_webrtc) && BUILDFLAG(ENABLE_EXTENSIONS)
 diff --git a/src/core/compositor/display_overrides.cpp b/src/core/compositor/display_overrides.cpp
 index 87fbf6a2584600855228f10f28287a754f48628e..818050a700c20b55f3e8911e1aea362ef8bd9fac 100644
 --- a/src/core/compositor/display_overrides.cpp
@@ -264,7 +379,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      deps = [
        "//chrome/tools/convert_dict:lib",
 diff --git a/src/core/content_browser_client_qt.cpp b/src/core/content_browser_client_qt.cpp
-index 8e0d96d92f0527a03eb55e2d0275468d23199062..03aeef0b68a31503616fb40384eea86ec3048e86 100644
+index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4abf97f03 100644
 --- a/src/core/content_browser_client_qt.cpp
 +++ b/src/core/content_browser_client_qt.cpp
 @@ -5,7 +5,6 @@
@@ -275,6 +390,24 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..03aeef0b68a31503616fb40384eea86e
  #include "base/files/file_util.h"
  #include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
  #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
+@@ -749,7 +748,7 @@ bool ContentBrowserClientQt::WillCreateRestrictedCookieManager(network::mojom::R
+ content::AllowServiceWorkerResult
+ ContentBrowserClientQt::AllowServiceWorker(const GURL &scope,
+                                            const net::SiteForCookies &site_for_cookies,
+-                                           const std::optional<url::Origin> & /*top_frame_origin*/,
++                                           const std::optional<url::Origin> &top_frame_origin,
+                                            const blink::StorageKey & /*storage_key*/,
+                                            const GURL & /*script_url*/,
+                                            content::BrowserContext *context)
+@@ -759,7 +758,7 @@ ContentBrowserClientQt::AllowServiceWorker(const GURL &scope,
+         return content::AllowServiceWorkerResult::No();
+     // FIXME: Chrome also checks if javascript is enabled here to check if has been disabled since the service worker
+     // was started.
+-    return static_cast<ProfileQt *>(context)->profileAdapter()->cookieStore()->d_func()->canAccessCookies(toQt(site_for_cookies.first_party_url()), toQt(scope))
++    return static_cast<ProfileQt *>(context)->profileAdapter()->cookieStore()->d_func()->canAccessCookies(toQt(top_frame_origin && !top_frame_origin->opaque() ? top_frame_origin->GetURL() : site_for_cookies.RepresentativeUrl()), toQt(scope))
+          ? content::AllowServiceWorkerResult::Yes()
+          : content::AllowServiceWorkerResult::No();
+ }
 @@ -910,8 +909,10 @@ ContentBrowserClientQt::CreateURLLoaderThrottles(
      result.push_back(std::make_unique<ProtocolHandlerThrottle>(
                           ProtocolHandlerRegistryFactory::GetForBrowserContext(browser_context)));
@@ -309,6 +442,15 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..03aeef0b68a31503616fb40384eea86e
          if (const url::CustomScheme *cs = url::CustomScheme::FindScheme(scheme))
              install_file_scheme = cs->flags & (url::CustomScheme::LocalAccessAllowed | url::CustomScheme::Local);
      }
+@@ -1455,7 +1458,7 @@ void ContentBrowserClientQt::CreateWebSocket(
+         auto *infoPrivate = new QWebEngineUrlRequestInfoPrivate(
+                     QWebEngineUrlRequestInfo::ResourceTypeWebSocket,
+                     QWebEngineUrlRequestInfo::NavigationTypeOther,
+-                    toQt(url), toQt(site_for_cookies.first_party_url()), initiator,
++                    toQt(url), web_contents ? toQt(web_contents->GetLastCommittedURL()) : toQt(site_for_cookies.RepresentativeUrl()), initiator,
+                     QByteArrayLiteral("GET"));
+         QWebEngineUrlRequestInfo requestInfo(infoPrivate);
+         if (profileInterceptor) {
 @@ -1512,15 +1515,6 @@ std::unique_ptr<content::WebContentsViewDelegate> ContentBrowserClientQt::GetWeb
       return nullptr;
  }
@@ -325,6 +467,15 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..03aeef0b68a31503616fb40384eea86e
  content::WebAuthenticationDelegate *ContentBrowserClientQt::GetWebAuthenticationDelegate()
  {
      if (!m_webAuthenticationDelegate)
+@@ -1549,7 +1543,7 @@ void ContentBrowserClientQt::GetMediaDeviceIDSalt(content::RenderFrameHost *rfh,
+                                                   const blink::StorageKey & /*storage_key*/,
+                                                   base::OnceCallback<void(bool, const std::string&)> callback)
+ {
+-#if BUILDFLAG(ENABLE_WEBRTC)
++#if QT_CONFIG(webengine_webrtc)
+     content::BrowserContext *browser_context = rfh->GetBrowserContext();
+     if (!browser_context->IsOffTheRecord()) {
+         ProfileQt *profile = static_cast<ProfileQt *>(browser_context);
 diff --git a/src/core/content_browser_client_qt.h b/src/core/content_browser_client_qt.h
 index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e56e66fe9 100644
 --- a/src/core/content_browser_client_qt.h
@@ -351,7 +502,7 @@ index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e
      void OverrideURLLoaderFactoryParams(content::BrowserContext *browser_context,
                                          const url::Origin &origin,
 diff --git a/src/core/content_main_delegate_qt.cpp b/src/core/content_main_delegate_qt.cpp
-index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..f692ce7a2d52fce16b5aacd321bc8f87b13cadb3 100644
+index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..3c766c03e2419115ec58d2799bba6c68447b1cd3 100644
 --- a/src/core/content_main_delegate_qt.cpp
 +++ b/src/core/content_main_delegate_qt.cpp
 @@ -20,7 +20,7 @@
@@ -363,6 +514,21 @@ index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..f692ce7a2d52fce16b5aacd321bc8f87
  #include "sandbox/policy/switches.h"
  #include "url/url_util_qt.h"
  
+@@ -242,12 +242,12 @@ static void SafeOverridePathImpl(const char *keyName, int key, const base::FileP
+ std::optional<int> ContentMainDelegateQt::BasicStartupComplete()
+ {
+     SafeOverridePath(base::FILE_EXE, WebEngineLibraryInfo::getPath(base::FILE_EXE));
+-    SafeOverridePath(base::DIR_QT_LIBRARY_DATA, WebEngineLibraryInfo::getPath(base::DIR_QT_LIBRARY_DATA));
++    SafeOverridePath(QT_LIBRARY_DATA, WebEngineLibraryInfo::getPath(QT_LIBRARY_DATA));
+     SafeOverridePath(base::DIR_ASSETS, WebEngineLibraryInfo::getPath(base::DIR_ASSETS));
+     SafeOverridePath(base::DIR_EXE, WebEngineLibraryInfo::getPath(base::DIR_ASSETS));
+     SafeOverridePath(ui::DIR_LOCALES, WebEngineLibraryInfo::getPath(ui::DIR_LOCALES));
+ #if QT_CONFIG(webengine_spellchecker)
+-    SafeOverridePath(base::DIR_APP_DICTIONARIES, WebEngineLibraryInfo::getPath(base::DIR_APP_DICTIONARIES));
++    SafeOverridePath(QT_APP_DICTIONARIES, WebEngineLibraryInfo::getPath(QT_APP_DICTIONARIES));
+ #endif
+ 
+     url::CustomScheme::LoadSchemes(base::CommandLine::ForCurrentProcess());
 diff --git a/src/core/desktop_media_controller.cpp b/src/core/desktop_media_controller.cpp
 index a80d4573ae0904cc1a3cb92df22d29412b4ea78f..feab009d1fb68ff72ce1d696eceb0fcc0555201b 100644
 --- a/src/core/desktop_media_controller.cpp
@@ -376,18 +542,30 @@ index a80d4573ae0904cc1a3cb92df22d29412b4ea78f..feab009d1fb68ff72ce1d696eceb0fcc
  #include "chrome/browser/media/webrtc/desktop_capturer_wrapper.h"
  #include "chrome/browser/media/webrtc/native_desktop_media_list.h"
 diff --git a/src/core/extensions/component_extension_resource_manager_qt.cpp b/src/core/extensions/component_extension_resource_manager_qt.cpp
-index c3c9743d6e10b6de6825b8652b558df15f767c5a..047bc2baf4a4510233c691b26ade306c286d1a71 100644
+index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c70c59a02c 100644
 --- a/src/core/extensions/component_extension_resource_manager_qt.cpp
 +++ b/src/core/extensions/component_extension_resource_manager_qt.cpp
-@@ -10,7 +10,6 @@
+@@ -8,9 +8,9 @@
+ // found in the LICENSE file.
+ 
  #include "component_extension_resource_manager_qt.h"
++#include "web_engine_library_info.h"
  
  #include "base/check.h"
 -#include "base/containers/contains.h"
  #include "base/path_service.h"
  #include "base/stl_util.h"
  #include "base/values.h"
-@@ -85,7 +84,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+@@ -51,7 +51,7 @@ bool ComponentExtensionResourceManagerQt::IsComponentExtensionResource(const bas
+     base::FilePath directory_path = extension_path;
+     base::FilePath resources_dir;
+     base::FilePath relative_path;
+-    if (!base::PathService::Get(base::DIR_QT_LIBRARY_DATA, &resources_dir)
++    if (!base::PathService::Get(QT_LIBRARY_DATA, &resources_dir)
+             || !resources_dir.AppendRelativePath(directory_path, &relative_path)) {
+         return false;
+     }
+@@ -85,7 +85,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
          resource_path = resource_path.NormalizePathSeparators();
  
          if (!gen_folder_path.IsParent(resource_path)) {
@@ -396,7 +574,7 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..047bc2baf4a4510233c691b26ade306c
              path_to_resource_id_[resource_path] = entries[i].id;
          } else {
              // If the resource is a generated file, strip the generated folder's path,
-@@ -94,7 +93,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+@@ -94,7 +94,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
              base::FilePath effective_path =
              base::FilePath().AppendASCII(resource_path.AsUTF8Unsafe().substr(
                      gen_folder_path.value().length()));
@@ -406,10 +584,18 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..047bc2baf4a4510233c691b26ade306c
          }
      }
 diff --git a/src/core/extensions/extension_system_qt.cpp b/src/core/extensions/extension_system_qt.cpp
-index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..57ddbc7b38652a79ee5b2f7005b2d40ca4d80f72 100644
+index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..3dfacdf0043fcb5feab1726addf81f6e8ff852ca 100644
 --- a/src/core/extensions/extension_system_qt.cpp
 +++ b/src/core/extensions/extension_system_qt.cpp
-@@ -55,7 +55,7 @@
+@@ -7,6 +7,7 @@
+ // found in the LICENSE file.
+ 
+ #include "extension_system_qt.h"
++#include "web_engine_library_info.h"
+ 
+ #include "extension_manager.h"
+ 
+@@ -55,7 +56,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/mime_types_handler.h"
@@ -418,6 +604,84 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..57ddbc7b38652a79ee5b2f7005b2d40c
  #include "net/base/mime_util.h"
  #include "pdf/buildflags.h"
  #include "qtwebengine/grit/qt_webengine_resources.h"
+@@ -316,7 +317,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+             auto pdfManifestDict = ParseManifest(pdf_manifest);
+             CHECK(pdfManifestDict);
+             base::FilePath path;
+-            base::PathService::Get(base::DIR_QT_LIBRARY_DATA, &path);
++            base::PathService::Get(QT_LIBRARY_DATA, &path);
+             path = path.Append(base::FilePath(FILE_PATH_LITERAL("pdf")));
+             LoadExtension(*pdfManifestDict, path);
+         }
+@@ -328,7 +329,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+             auto hangoutManifestDict = ParseManifest(hangout_manifest);
+             CHECK(hangoutManifestDict);
+             base::FilePath path;
+-            base::PathService::Get(base::DIR_QT_LIBRARY_DATA, &path);
++            base::PathService::Get(QT_LIBRARY_DATA, &path);
+             path = path.Append(base::FilePath(FILE_PATH_LITERAL("hangout_services")));
+             LoadExtension(*hangoutManifestDict, path);
+         }
+diff --git a/src/core/extensions/extensions_browser_client_qt.cpp b/src/core/extensions/extensions_browser_client_qt.cpp
+index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d6a8ff4856ecf7b6c17a3b262bb425397f6cbade 100644
+--- a/src/core/extensions/extensions_browser_client_qt.cpp
++++ b/src/core/extensions/extensions_browser_client_qt.cpp
+@@ -350,7 +350,7 @@ base::FilePath ExtensionsBrowserClientQt::GetBundleResourcePath(const network::R
+     // |chrome_resources_path| corresponds to src/chrome/browser/resources in
+     // source tree.
+     base::FilePath resources_path;
+-    if (!base::PathService::Get(base::DIR_QT_LIBRARY_DATA, &resources_path))
++    if (!base::PathService::Get(QT_LIBRARY_DATA, &resources_path))
+         return base::FilePath();
+ 
+     // Since component extension resources are included in
+diff --git a/src/core/net/cookie_monster_delegate_qt.cpp b/src/core/net/cookie_monster_delegate_qt.cpp
+index 06e063428aa151757e56bec92147ea1256646fa5..8d038594f0047b484b0799e6ac1e88b6535b78c3 100644
+--- a/src/core/net/cookie_monster_delegate_qt.cpp
++++ b/src/core/net/cookie_monster_delegate_qt.cpp
+@@ -38,9 +38,9 @@ public:
+     CookieAccessFilter(CookieMonsterDelegateQt *delegate) : m_delegate(delegate) { }
+     ~CookieAccessFilter() override = default;
+ 
+-    void AllowedAccess(const GURL &url, const net::SiteForCookies &site_for_cookies, AllowedAccessCallback callback) override
++    void AllowedAccess(const GURL &url, const GURL &firstParty, AllowedAccessCallback callback) override
+     {
+-        bool allow = m_delegate->canGetCookies(toQt(site_for_cookies.first_party_url()), toQt(url));
++        bool allow = m_delegate->canGetCookies(toQt(firstParty), toQt(url));
+         std::move(callback).Run(allow);
+     }
+ 
+@@ -170,13 +170,17 @@ void CookieMonsterDelegateQt::setHasFilter(bool hasFilter)
+         if (!m_filterReceiver.is_bound())
+             m_mojoCookieManager->SetRemoteFilter(m_filterReceiver.BindNewPipeAndPassRemote());
+     } else {
+-        if (m_filterReceiver.is_bound())
++        if (m_filterReceiver.is_bound()) {
++            m_mojoCookieManager->SetRemoteFilter(mojo::NullRemote());
+             m_filterReceiver.reset();
++        }
+     }
+ }
+ 
+ void CookieMonsterDelegateQt::unsetMojoCookieManager()
+ {
++    if (m_filterReceiver.is_bound() && m_mojoCookieManager.is_bound())
++        m_mojoCookieManager->SetRemoteFilter(mojo::NullRemote());
+     m_receiver.reset();
+     m_filterReceiver.reset();
+     m_mojoCookieManager.reset();
+diff --git a/src/core/net/cookie_monster_delegate_qt.h b/src/core/net/cookie_monster_delegate_qt.h
+index 57f56c8f5d2fdeeeb398ec70314344aedd659214..432acf0e12e093892cb8c607538c1b85da12c9d0 100644
+--- a/src/core/net/cookie_monster_delegate_qt.h
++++ b/src/core/net/cookie_monster_delegate_qt.h
+@@ -29,6 +29,7 @@
+ #include "net/cookies/cookie_store.h"
+ #include "services/network/public/mojom/cookie_manager.mojom-forward.h"
+ #include "services/network/public/mojom/cookie_manager.mojom.h"
++#include "services/network/public/mojom/qt_cookie_filter.mojom.h"
+ #ifdef StAsH_signals
+ #define signals StAsH_signals
+ #undef StAsH_signals
 diff --git a/src/core/net/custom_url_loader_factory.cpp b/src/core/net/custom_url_loader_factory.cpp
 index c59ba55cb34103215e0bffa4dc5004f628cbf062..31f11d3adf2860fcd0883b1db5f1e49542179d18 100644
 --- a/src/core/net/custom_url_loader_factory.cpp
@@ -535,8 +799,86 @@ index e2724e1fe395df373267646aa1d98df3aa355586..5b9ddd430b93b384084c245ef726744b
  
      base::WeakPtrFactory<PluginResponseInterceptorURLLoaderThrottle>
          weak_factory_{this};
+diff --git a/src/core/net/proxying_restricted_cookie_manager_qt.cpp b/src/core/net/proxying_restricted_cookie_manager_qt.cpp
+index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..c0b26f47e77320d592435149361b924a70f7dd91 100644
+--- a/src/core/net/proxying_restricted_cookie_manager_qt.cpp
++++ b/src/core/net/proxying_restricted_cookie_manager_qt.cpp
+@@ -76,7 +76,7 @@ void ProxyingRestrictedCookieManagerQt::GetAllForUrl(const GURL &url,
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+ 
+-    if (allowCookies(url, site_for_cookies)) {
++    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
+         underlying_restricted_cookie_manager_->GetAllForUrl(url, site_for_cookies, top_frame_origin, storage_access_api_status,
+                                                             std::move(options), is_ad_tagged, apply_devtools_overrides,
+                                                             force_disable_third_party_cookies, std::move(callback));
+@@ -97,7 +97,7 @@ void ProxyingRestrictedCookieManagerQt::SetCanonicalCookie(const net::CanonicalC
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+ 
+-    if (allowCookies(url, site_for_cookies)) {
++    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
+         underlying_restricted_cookie_manager_->SetCanonicalCookie(cookie, url, site_for_cookies, top_frame_origin,
+                                                                   storage_access_api_status, status,
+                                                                   is_ad_tagged, apply_devtools_overrides, std::move(callback));
+@@ -130,7 +130,7 @@ void ProxyingRestrictedCookieManagerQt::SetCookieFromString(const GURL &url,
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+ 
+-    if (allowCookies(url, site_for_cookies)) {
++    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
+         underlying_restricted_cookie_manager_->SetCookieFromString(url, site_for_cookies, top_frame_origin, storage_access_api_status,
+                                                                    get_version_shared_memory, is_ad_tagged, apply_devtools_overrides,
+                                                                    cookie, std::move(callback));
+@@ -151,7 +151,7 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+ 
+-    if (allowCookies(url, site_for_cookies)) {
++    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
+         underlying_restricted_cookie_manager_->GetCookiesString(url, site_for_cookies, top_frame_origin,
+                                                                 storage_access_api_status, get_version_shared_memory,
+                                                                 is_ad_tagged, apply_devtools_overrides, force_disable_third_party_cookies,
+@@ -163,20 +163,20 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
+ 
+ void ProxyingRestrictedCookieManagerQt::CookiesEnabledFor(const GURL &url,
+                                                           const net::SiteForCookies &site_for_cookies,
+-                                                          const url::Origin & /*top_frame_origin*/,
++                                                          const url::Origin &top_frame_origin,
+                                                           net::StorageAccessApiStatus /*storage_access_api_status*/,
+                                                           bool apply_devtools_overrides,
+                                                           CookiesEnabledForCallback callback)
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+-    std::move(callback).Run(allowCookies(url, site_for_cookies));
++    std::move(callback).Run(allowCookies(url, site_for_cookies, top_frame_origin));
+ }
+ 
+-bool ProxyingRestrictedCookieManagerQt::allowCookies(const GURL &url, const net::SiteForCookies &site_for_cookies) const
++bool ProxyingRestrictedCookieManagerQt::allowCookies(const GURL &url, const net::SiteForCookies &site_for_cookies, const url::Origin &top_frame_origin) const
+ {
+     if (!m_profileIoData)
+         return false;
+-    return m_profileIoData->canGetCookies(toQt(site_for_cookies.first_party_url()), toQt(url));
++    return m_profileIoData->canGetCookies(toQt(top_frame_origin.opaque() ? site_for_cookies.RepresentativeUrl() : top_frame_origin.GetURL()), toQt(url));
+ }
+ 
+ }  // namespace QtWebEngineCore
+diff --git a/src/core/net/proxying_restricted_cookie_manager_qt.h b/src/core/net/proxying_restricted_cookie_manager_qt.h
+index b5dbfad6c2f91ba040f379694ae1ce604fdd65b5..02d921674519098c727a12391d216b254c14cd03 100644
+--- a/src/core/net/proxying_restricted_cookie_manager_qt.h
++++ b/src/core/net/proxying_restricted_cookie_manager_qt.h
+@@ -77,7 +77,7 @@ public:
+                            CookiesEnabledForCallback callback) override;
+ 
+     // Internal:
+-    bool allowCookies(const GURL &url, const net::SiteForCookies &site_for_cookies) const;
++    bool allowCookies(const GURL &url, const net::SiteForCookies &site_for_cookies, const url::Origin &top_frame_origin) const;
+ 
+ private:
+     ProxyingRestrictedCookieManagerQt(base::WeakPtr<ProfileIODataQt> profileIoData,
 diff --git a/src/core/net/proxying_url_loader_factory_qt.cpp b/src/core/net/proxying_url_loader_factory_qt.cpp
-index 90750b890730d448c126f3fde151390711378adc..5f83e50afcfa4711945e05afee8a1252390f6cb2 100644
+index 90750b890730d448c126f3fde151390711378adc..7b893a8ec206118b3b976df92f0b2adf916fd4d7 100644
 --- a/src/core/net/proxying_url_loader_factory_qt.cpp
 +++ b/src/core/net/proxying_url_loader_factory_qt.cpp
 @@ -7,7 +7,7 @@
@@ -559,6 +901,15 @@ index 90750b890730d448c126f3fde151390711378adc..5f83e50afcfa4711945e05afee8a1252
          bool hasLocalAccess = false;
          local_access_ = toLocal;
          remote_access_ = !toLocal && (toScheme != "data");
+@@ -333,7 +333,7 @@ void InterceptedRequest::Restart()
+     if (!top_document_url.is_empty())
+         firstPartyUrl = toQt(top_document_url);
+     else
+-        firstPartyUrl = toQt(request_.site_for_cookies.first_party_url()); // m_topDocumentUrl can be empty for the main-frame.
++        firstPartyUrl = toQt(request_.site_for_cookies.RepresentativeUrl()); // m_topDocumentUrl can be empty for the main-frame.
+ 
+     QHash<QByteArray, QByteArray> headers = toQt(request_.headers);
+ 
 diff --git a/src/core/net/system_network_context_manager.cpp b/src/core/net/system_network_context_manager.cpp
 index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea78d09e4b5 100644
 --- a/src/core/net/system_network_context_manager.cpp
@@ -628,7 +979,7 @@ index 434b307c4c8f1ead2c792024b5be47b4a1ed9018..f13d0ed4f73e9624633b93bb8144eab8
          display_attributes->push_back(EGL_PLATFORM_VULKAN_DISPLAY_MODE_HEADLESS_ANGLE);
          return;
 diff --git a/src/core/pref_service_adapter.cpp b/src/core/pref_service_adapter.cpp
-index 799741a6a572f60e23516590c72e7e9281ef90ab..13c071a7c95ed9573ebff2e52a36eee801a7e8ff 100644
+index 799741a6a572f60e23516590c72e7e9281ef90ab..5b0a2d44a34246fdcefc261dc1dcddf9b54b6bda 100644
 --- a/src/core/pref_service_adapter.cpp
 +++ b/src/core/pref_service_adapter.cpp
 @@ -51,7 +51,7 @@
@@ -649,6 +1000,15 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..13c071a7c95ed9573ebff2e52a36eee8
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -219,7 +219,7 @@ void PrefServiceAdapter::setSpellCheckEnabled(bool enabled)
+     if (enabled == m_prefService->GetBoolean(spellcheck::prefs::kSpellCheckEnable))
+         return;
+ 
+-    if (!WebEngineLibraryInfo::getPath(base::DIR_APP_DICTIONARIES, enabled).empty()) {
++    if (!WebEngineLibraryInfo::getPath(QT_APP_DICTIONARIES, enabled).empty()) {
+         m_prefService->SetBoolean(spellcheck::prefs::kSpellCheckEnable, enabled);
+         m_prefService->SchedulePendingLossyWrites();
+     }
 diff --git a/src/core/printing/print_view_manager_base_qt.cpp b/src/core/printing/print_view_manager_base_qt.cpp
 index 880d87776d92f4fdf492f91ff9ff628401a41f53..a034c865e7b2da34bffbfb9963f70c1cff29c731 100644
 --- a/src/core/printing/print_view_manager_base_qt.cpp
@@ -715,6 +1075,19 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..f69facb71f8c759a1c1cf50eb9599a3e
      bool customScheme = QWebEngineUrlScheme::schemeByName(canonicalScheme) != QWebEngineUrlScheme();
      bool blacklisted = blacklist.contains(canonicalScheme);
      bool whitelisted = whitelist.contains(canonicalScheme);
+diff --git a/src/core/profile_qt.cpp b/src/core/profile_qt.cpp
+index 485e61ce45f6dc7d379459026326ac7a6faa797d..24088fd0bbdfd2b24752de67cfceabee54ae4dc5 100644
+--- a/src/core/profile_qt.cpp
++++ b/src/core/profile_qt.cpp
+@@ -206,7 +206,7 @@ void ProfileQt::FailedToLoadDictionary(const std::string &language)
+ {
+     Q_ASSERT(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
+     LOG(WARNING) << "Could not load dictionary for:" << language;
+-    LOG(INFO) << "Make sure that correct bdic file is in:" << WebEngineLibraryInfo::getPath(base::DIR_APP_DICTIONARIES);
++    LOG(INFO) << "Make sure that correct bdic file is in:" << WebEngineLibraryInfo::getPath(QT_APP_DICTIONARIES);
+ }
+ #endif // QT_CONFIG(webengine_spellchecker)
+ 
 diff --git a/src/core/render_widget_host_view_qt.cpp b/src/core/render_widget_host_view_qt.cpp
 index 5c14e1edc372045a26daf94c94b1251e263f22ed..9c8330c4b24315d3370ab69b060c930030a8eda6 100644
 --- a/src/core/render_widget_host_view_qt.cpp
@@ -994,6 +1367,29 @@ index b44beddf3f3bc64d7f8ff1048f946825553fc40f..caddcf4cf064ff01b4239edb4f5cade9
          return;
      }
  
+diff --git a/src/core/tools/qwebengine_convert_dict/main.cpp b/src/core/tools/qwebengine_convert_dict/main.cpp
+index 5978b0a11d74c8b41a32270f8b2e8c4f489ed26e..eff0113b5568785ae64e2549f09bef575e42fa3e 100644
+--- a/src/core/tools/qwebengine_convert_dict/main.cpp
++++ b/src/core/tools/qwebengine_convert_dict/main.cpp
+@@ -16,6 +16,9 @@
+ **
+ ******************************************************************************/
+ 
++#if defined(USE_ICU_FILE)
++#include "../../web_engine_library_info.h"
++#endif
+ #include <base/at_exit.h>
+ #include <base/containers/span.h>
+ #include <base/files/file_path.h>
+@@ -187,7 +190,7 @@ int main(int argc, char *argv[])
+         icuDataDirFound = true;
+     }
+     if (icuDataDirFound) {
+-        base::PathService::Override(base::DIR_QT_LIBRARY_DATA, toFilePath(icuDataDir));
++        base::PathService::Override(QT_LIBRARY_DATA, toFilePath(icuDataDir));
+     } else {
+         QTextStream out(stdout);
+         out << "Couldn't find ICU data directory. Please check that the following path exists: "
 diff --git a/src/core/type_conversion.cpp b/src/core/type_conversion.cpp
 index f99a6b49fbf2954e8982b193b34f8416fd6f307e..73af88bc892c279cd6e954f429d4224a9867c79e 100644
 --- a/src/core/type_conversion.cpp
@@ -1073,3 +1469,37 @@ index a69c472b1c73849eac7a45a81ddda4843c8d4a8f..7e1a1e891f7e2582caeb815fab8aab52
  
      static scoped_refptr<QtWebEngineCore::WebEngineContext> m_handle;
      static bool m_destroyed;
+diff --git a/src/core/web_engine_library_info.cpp b/src/core/web_engine_library_info.cpp
+index 5dfb3c0429344ed87816cd6ab132f1c7d2eae9c4..90544d35d24deda2e4d08c02f7246b1f2b7cb447 100644
+--- a/src/core/web_engine_library_info.cpp
++++ b/src/core/web_engine_library_info.cpp
+@@ -431,12 +431,12 @@ base::FilePath WebEngineLibraryInfo::getPath(int key, bool showWarnings)
+     case base::DIR_USER_DESKTOP:
+         directory = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
+         break;
+-    case base::DIR_QT_LIBRARY_DATA:
++    case QT_LIBRARY_DATA:
+         return toFilePath(resourcesPath());
+     case ui::DIR_LOCALES:
+         return toFilePath(localesPath());
+ #if QT_CONFIG(webengine_spellchecker)
+-    case base::DIR_APP_DICTIONARIES:
++    case QT_APP_DICTIONARIES:
+         return toFilePath(dictionariesPath(showWarnings));
+ #endif
+     case base::DIR_ASSETS:
+diff --git a/src/core/web_engine_library_info.h b/src/core/web_engine_library_info.h
+index 21fb64ff810a7572ba9f25d1b79c96fa548df853..4db2124620e0873b58a73b08dd33cd1f681c8dc7 100644
+--- a/src/core/web_engine_library_info.h
++++ b/src/core/web_engine_library_info.h
+@@ -14,7 +14,9 @@ enum {
+     QT_RESOURCES_100P_PAK = 5001,
+     QT_RESOURCES_200P_PAK = 5002,
+     QT_RESOURCES_DEVTOOLS_PAK = 5003,
+-    QT_FRAMEWORK_BUNDLE = 5004
++    QT_FRAMEWORK_BUNDLE = 5004,
++    QT_LIBRARY_DATA = 5005,
++    QT_APP_DICTIONARIES = 5006
+ };
+ 
+ namespace base {

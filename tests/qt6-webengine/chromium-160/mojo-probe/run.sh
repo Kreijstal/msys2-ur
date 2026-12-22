@@ -9,6 +9,7 @@ cp "$probe"/{BUILD.gn,mojo.cc} qt_mojo_probe/
 out=${OUT_DIR:-$PWD/out/qt-mojo}
 mkdir -p "$out"
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
+    cp "$probe/../loaded_dll.h" qt_mojo_probe/
     source "${MINGW_PREFIX}/share/chromium-base-c160/integration/prepare.sh"
     chromium_build "$PWD" "$out" qtwebengine qt_mojo_probe
 else
@@ -20,4 +21,8 @@ ninja -C "$out" -j"${JOBS:-3}" \
     gen/qtwebengine/browser/{qtwebchannel,qtwebenginepage,extensions/webui/extensions_ui_qt}.mojom.h \
     gen/qtwebengine/common/{plugin,renderer_configuration,media/webrtc_logging}.mojom.h \
     gen/qtwebengine/userscript/userscript.mojom.h
-timeout 30 "$out/qt_mojo_probe"
+if [[ ${MSYSTEM:-} == UCRT64 ]]; then
+    bash "$probe/../run-installed.sh" "$out/qt_mojo_probe.exe"
+else
+    timeout 30 "$out/qt_mojo_probe"
+fi

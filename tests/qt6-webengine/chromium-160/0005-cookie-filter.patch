@@ -1,0 +1,301 @@
+diff --git a/net/cookies/cookie_store.cc b/net/cookies/cookie_store.cc
+index 19149e15eb012170815458acfdbb395d4419a40a..bbd5b88702452e0a33024967b7a4471bdcc21fb9 100644
+--- a/net/cookies/cookie_store.cc
++++ b/net/cookies/cookie_store.cc
+@@ -22,6 +22,20 @@ CookieStore::CookieStore() {
+ 
+ CookieStore::~CookieStore() = default;
+ 
++void CookieStore::SetQtCookieFilter(QtCookieFilter filter) {
++  qt_cookie_filter_ = std::move(filter);
++}
++
++void CookieStore::CheckQtCookieAccess(const GURL& url,
++                                      const GURL& first_party,
++                                      base::OnceCallback<void(bool)> reply) {
++  if (!qt_cookie_filter_) {
++    std::move(reply).Run(true);
++    return;
++  }
++  qt_cookie_filter_.Run(url, first_party, std::move(reply));
++}
++
+ // Default implementation which returns a default vector of UNKNOWN
+ // CookieAccessSemantics.
+ void CookieStore::GetAllCookiesWithAccessSemanticsAsync(
+diff --git a/net/cookies/cookie_store.h b/net/cookies/cookie_store.h
+index 97ef5928c9ceee112f3f3ab3b47eeaaa95114268..b289566515d0fd36ac94a5f2e3dbb596ac28beb4 100644
+--- a/net/cookies/cookie_store.h
++++ b/net/cookies/cookie_store.h
+@@ -14,7 +14,7 @@
+ #include <string>
+ #include <vector>
+ 
+-#include "base/functional/callback_forward.h"
++#include "base/functional/callback.h"
+ #include "net/base/net_export.h"
+ #include "net/cookies/canonical_cookie.h"
+ #include "net/cookies/cookie_access_delegate.h"
+@@ -55,6 +55,14 @@ class NET_EXPORT CookieStore {
+       base::RepeatingCallback<bool(const CanonicalCookie& cookie)>;
+   using SetCookieableSchemesCallback = base::OnceCallback<void(bool success)>;
+ 
++  // An optional browser policy applied in addition to the normal net checks.
++  using QtCookieFilter = base::RepeatingCallback<void(
++      const GURL&, const GURL&, base::OnceCallback<void(bool)>)>;
++  void SetQtCookieFilter(QtCookieFilter filter);
++  void CheckQtCookieAccess(const GURL& url,
++                           const GURL& first_party,
++                           base::OnceCallback<void(bool)> reply);
++
+   CookieStore();
+   virtual ~CookieStore();
+ 
+@@ -191,6 +199,7 @@ class NET_EXPORT CookieStore {
+   // Used to determine whether a particular cookie should be subject to legacy
+   // or non-legacy access semantics.
+   std::unique_ptr<CookieAccessDelegate> cookie_access_delegate_;
++  QtCookieFilter qt_cookie_filter_;
+ };
+ 
+ }  // namespace net
+diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
+index dc383706eab76b9b1d9326a0de66f61f4ca9ed53..3d2f1d7b3aa8080347522ae691cc899d99345dc2 100644
+--- a/net/url_request/url_request_http_job.cc
++++ b/net/url_request/url_request_http_job.cc
+@@ -808,7 +808,21 @@ void URLRequestHttpJob::AddExtraHeaders() {
+   }
+ }
+ 
++GURL URLRequestHttpJob::QtCookieFirstParty() const {
++  const auto& origin = request_info_.possibly_top_frame_origin;
++  return origin && !origin->opaque()
++             ? origin->GetURL()
++             : request_->site_for_cookies().RepresentativeUrl();
++}
++
+ void URLRequestHttpJob::AddCookieHeaderAndStart() {
++  request_->context()->cookie_store()->CheckQtCookieAccess(
++      request_->url(), QtCookieFirstParty(),
++      base::BindOnce(&URLRequestHttpJob::ReadCookiesAfterQtFilter,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void URLRequestHttpJob::ReadCookiesAfterQtFilter(bool allowed) {
+   TRACE_EVENT("net", "URLRequestHttpJob::AddCookieHeaderAndStart",
+               NetLogWithSourceToFlow(request_->net_log()));
+ 
+@@ -846,6 +860,10 @@ void URLRequestHttpJob::AddCookieHeaderAndStart() {
+       request_->cookie_setting_overrides().Has(
+           CookieSettingOverride::kForceDisablePartitionedCookies) &&
+       !CookiePartitionKey::HasNonce(request_->cookie_partition_key());
++  if (!allowed) {
++    SetCookieHeaderAndStart(options, {}, {});
++    return;
++  }
+   cookie_store->GetCookieListWithOptionsAsync(
+       request_->url(), options,
+       omit_partition_key
+@@ -1055,6 +1073,18 @@ void URLRequestHttpJob::SaveCookiesAndNotifyHeadersComplete(int result) {
+     return;
+   }
+ 
++  if (!GetResponseHeaders()->HasHeader("Set-Cookie")) {
++    NotifyHeadersComplete();
++    return;
++  }
++  cookie_store->CheckQtCookieAccess(
++      request_->url(), QtCookieFirstParty(),
++      base::BindOnce(&URLRequestHttpJob::SaveCookiesAfterQtFilter,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void URLRequestHttpJob::SaveCookiesAfterQtFilter(bool allowed) {
++  CookieStore* cookie_store = request_->context()->cookie_store();
+   HttpResponseHeaders* headers = GetResponseHeaders();
+ 
+   // If we're clearing the cookies as part of a clear-site-data header we must
+@@ -1135,6 +1165,10 @@ void URLRequestHttpJob::SaveCookiesAndNotifyHeadersComplete(int result) {
+             CookieInclusionStatus::ExclusionReason::EXCLUDE_USER_PREFERENCES);
+       }
+     }
++    if (!allowed) {
++      returned_status.AddExclusionReason(
++          CookieInclusionStatus::ExclusionReason::EXCLUDE_USER_PREFERENCES);
++    }
+     if (clear_site_data_prevents_cookies_from_being_stored) {
+       returned_status.AddExclusionReason(
+           CookieInclusionStatus::ExclusionReason::EXCLUDE_FAILURE_TO_STORE);
+diff --git a/net/url_request/url_request_http_job.h b/net/url_request/url_request_http_job.h
+index 8a54682d7ab46c9d75aeb5bfcc0f92bac5e912a8..67cc98e9a3540a9aeb1acabefbde64e6f322c92e 100644
+--- a/net/url_request/url_request_http_job.h
++++ b/net/url_request/url_request_http_job.h
+@@ -131,6 +131,9 @@ class NET_EXPORT_PRIVATE URLRequestHttpJob : public URLRequestJob {
+ 
+   void AddExtraHeaders();
+   void AddCookieHeaderAndStart();
++  GURL QtCookieFirstParty() const;
++  void ReadCookiesAfterQtFilter(bool allowed);
++  void SaveCookiesAfterQtFilter(bool allowed);
+   void AnnotateAndMoveUserBlockedCookies(
+       CookieAccessResultList& maybe_included_cookies,
+       CookieAccessResultList& excluded_cookies) const;
+diff --git a/services/network/cookie_manager.cc b/services/network/cookie_manager.cc
+index c5ae457a6a61b1e3f602f8d7275bf98ebf1c9d2b..14a3ed9e552a37451efee38484228db3682768b5 100644
+--- a/services/network/cookie_manager.cc
++++ b/services/network/cookie_manager.cc
+@@ -17,6 +17,7 @@
+ #include "build/build_config.h"
+ #include "components/content_settings/core/common/content_settings_pattern.h"
+ #include "components/content_settings/core/common/content_settings_types.h"
++#include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "net/cookies/canonical_cookie.h"
+ #include "net/cookies/cookie_constants.h"
+@@ -88,6 +89,7 @@ CookieManager::~CookieManager() {
+   // Make sure we destroy the CookieStore's CookieAccessDelegate, because it
+   // holds a pointer to this CookieManager's CookieSettings, which is about to
+   // be destroyed.
++  cookie_store_->SetQtCookieFilter({});
+   cookie_store_->SetCookieAccessDelegate(nullptr);
+ }
+ 
+@@ -334,6 +336,32 @@ void CookieManager::RemoveChangeListener(ListenerRegistration* registration) {
+   NOTREACHED();
+ }
+ 
++void CookieManager::SetRemoteFilter(
++    mojo::PendingRemote<mojom::CookieRemoteAccessFilter> filter) {
++  qt_filter_.reset();
++  if (!filter) {
++    cookie_store_->SetQtCookieFilter({});
++    return;
++  }
++  qt_filter_.Bind(std::move(filter));
++  cookie_store_->SetQtCookieFilter(base::BindRepeating(
++      &CookieManager::CheckQtCookieAccess, weak_factory_.GetWeakPtr()));
++}
++
++void CookieManager::CheckQtCookieAccess(
++    const GURL& url,
++    const GURL& first_party,
++    base::OnceCallback<void(bool)> reply) {
++  // A dropped request or disconnected browser cannot authorize access.
++  if (!qt_filter_.is_connected()) {
++    std::move(reply).Run(false);
++    return;
++  }
++  qt_filter_->AllowedAccess(
++      url, first_party,
++      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(reply), false));
++}
++
+ void CookieManager::CloneInterface(
+     mojo::PendingReceiver<mojom::CookieManager> new_interface) {
+   AddReceiver(std::move(new_interface));
+diff --git a/services/network/cookie_manager.h b/services/network/cookie_manager.h
+index 32bb2056418769a4bead5da3adf305e6a091c6eb..4cc001d07a5b37adcd27b24c1ab0b20cd74ad9a1 100644
+--- a/services/network/cookie_manager.h
++++ b/services/network/cookie_manager.h
+@@ -21,6 +21,7 @@
+ #include "net/cookies/cookie_deletion_info.h"
+ #include "services/network/cookie_settings.h"
+ #include "services/network/public/mojom/cookie_manager.mojom.h"
++#include "services/network/public/mojom/qt_cookie_filter.mojom.h"
+ 
+ namespace net {
+ class CookieStore;
+@@ -93,6 +94,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) CookieManager
+       mojo::PendingRemote<mojom::CookieChangeListener> listener) override;
+   void AddGlobalChangeListener(
+       mojo::PendingRemote<mojom::CookieChangeListener> listener) override;
++  void SetRemoteFilter(
++      mojo::PendingRemote<mojom::CookieRemoteAccessFilter> filter) override;
+   void CloneInterface(
+       mojo::PendingReceiver<mojom::CookieManager> new_interface) override;
+   void SetPreCommitCallbackDelayForTesting(base::TimeDelta delay) override;
+@@ -146,6 +149,10 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) CookieManager
+   // Handles connection errors on change listener pipes.
+   void RemoveChangeListener(ListenerRegistration* registration);
+ 
++  void CheckQtCookieAccess(const GURL& url,
++                           const GURL& first_party,
++                           base::OnceCallback<void(bool)> reply);
++  mojo::Remote<mojom::CookieRemoteAccessFilter> qt_filter_;
+   const raw_ptr<net::CookieStore> cookie_store_;
+   scoped_refptr<SessionCleanupCookieStore> session_cleanup_cookie_store_;
+   mojo::ReceiverSet<mojom::CookieManager> receivers_;
+diff --git a/services/network/public/mojom/BUILD.gn b/services/network/public/mojom/BUILD.gn
+index c5b20ad86cb857e56303ec763ae7666436fc7fe9..85010dd26b18ee244702148bfcace1a77b100cdf 100644
+--- a/services/network/public/mojom/BUILD.gn
++++ b/services/network/public/mojom/BUILD.gn
+@@ -1533,6 +1533,13 @@ mojom("mojom_storage_access_api") {
+   blink_cpp_typemaps = shared_typemaps
+ }
+ 
++mojom("qt_cookie_filter") {
++  generate_blink = true
++  generate_java = true
++  sources = [ "qt_cookie_filter.mojom" ]
++  public_deps = [ "//url/mojom:url_mojom_gurl" ]
++}
++
+ mojom("cookies_mojom") {
+   generate_blink = true
+   generate_java = true
+@@ -1548,6 +1555,7 @@ mojom("cookies_mojom") {
+   public_deps = [
+     ":mojom_schemeful_site",
+     ":mojom_storage_access_api",
++    ":qt_cookie_filter",
+     "//components/content_settings/core/common:content_settings_enums",
+     "//components/content_settings/core/common:content_settings_types",
+     "//components/content_settings/core/common:mojo_bindings",
+diff --git a/services/network/public/mojom/cookie_manager.mojom b/services/network/public/mojom/cookie_manager.mojom
+index 6ebca2a235f1f2b77e94817912c6f4626bf782eb..b0079ffe07bea39b6af2b772fb906f86bbb2d665 100644
+--- a/services/network/public/mojom/cookie_manager.mojom
++++ b/services/network/public/mojom/cookie_manager.mojom
+@@ -9,6 +9,7 @@ import "components/content_settings/core/common/content_settings_types.mojom";
+ import "mojo/public/mojom/base/time.mojom";
+ import "sandbox/policy/mojom/context.mojom";
+ import "services/network/public/mojom/cookie_partition_key.mojom";
++import "services/network/public/mojom/qt_cookie_filter.mojom";
+ import "services/network/public/mojom/schemeful_site.mojom";
+ import "url/mojom/origin.mojom";
+ import "url/mojom/url.mojom";
+@@ -500,6 +501,9 @@ interface CookieManager {
+   AddGlobalChangeListener(
+       pending_remote<CookieChangeListener> notification_pointer);
+ 
++  // The trusted browser explicitly clears the filter with a null remote.
++  SetRemoteFilter(pending_remote<CookieRemoteAccessFilter>? filter);
++
+   // Clone the interface for use somewhere else.  After this call,
+   // requests to the same implementation may be posted to the other side
+   // of the pipe new_interface was configured on.
+diff --git a/services/network/public/mojom/qt_cookie_filter.mojom b/services/network/public/mojom/qt_cookie_filter.mojom
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa984afe33db9d5e101a6eae038e8d7842025272
+--- /dev/null
++++ b/services/network/public/mojom/qt_cookie_filter.mojom
+@@ -0,0 +1,7 @@
++module network.mojom;
++
++import "url/mojom/url.mojom";
++
++interface CookieRemoteAccessFilter {
++  AllowedAccess(url.mojom.Url url, url.mojom.Url first_party) => (bool allowed);
++};
+diff --git a/services/network/test/test_cookie_manager.h b/services/network/test/test_cookie_manager.h
+index c7136042902c5bf2aaba888f3d59127c409c93db..f6b1a29824aca1b804a8dd600e155ec83e1da7cd 100644
+--- a/services/network/test/test_cookie_manager.h
++++ b/services/network/test/test_cookie_manager.h
+@@ -51,6 +51,8 @@ class TestCookieManager : public network::mojom::CookieManager {
+   void AddGlobalChangeListener(
+       mojo::PendingRemote<network::mojom::CookieChangeListener>
+           notification_pointer) override {}
++  void SetRemoteFilter(
++      mojo::PendingRemote<network::mojom::CookieRemoteAccessFilter>) override {}
+   void CloneInterface(mojo::PendingReceiver<network::mojom::CookieManager>
+                           new_interface) override {}
+   void FlushCookieStore(FlushCookieStoreCallback callback) override {}

@@ -1,0 +1,304 @@
+# Qt development snapshot on the shared UCRT64 Chromium 160 SDK.
+# Source candidate. Keep isolated until the complete runtime suite passes.
+# Maintainer: Kreijstal <rainb@tfwno.gf>
+
+_realname=qt6-webengine
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=6.146.0.dev20261217
+pkgrel=1
+_slot=c160
+_chromiumver=160.0.8195.45
+_qtcommit=282bb323d15c8bc6e9518421e365bfbede10b45b
+_qtchromium=754ecd3c2f40827877b32c56d1dab2432059397b
+_qt=qtwebengine-${_qtcommit}
+_src="chromium-${_chromiumver}"
+_archive="${_src}-lite.tar.xz"
+pkgdesc="Qt WebEngine built from source on the shared Chromium 160 base and V8 (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64')
+url="https://www.qt.io"
+msys2_repository_url="https://github.com/qt/qtwebengine"
+license=('spdx:BSD-3-Clause AND LGPL-3.0-only AND GPL-3.0-only' 'custom')
+depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
+         "${MINGW_PACKAGE_PREFIX}-aom"
+         "${MINGW_PACKAGE_PREFIX}-brotli"
+         "${MINGW_PACKAGE_PREFIX}-crc32c"
+         "${MINGW_PACKAGE_PREFIX}-dav1d"
+         "${MINGW_PACKAGE_PREFIX}-double-conversion"
+         "${MINGW_PACKAGE_PREFIX}-expat"
+         "${MINGW_PACKAGE_PREFIX}-ffmpeg"
+         "${MINGW_PACKAGE_PREFIX}-flac"
+         "${MINGW_PACKAGE_PREFIX}-flatbuffers"
+         "${MINGW_PACKAGE_PREFIX}-freetype"
+         "${MINGW_PACKAGE_PREFIX}-gcc-libs"
+         "${MINGW_PACKAGE_PREFIX}-harfbuzz"
+         "${MINGW_PACKAGE_PREFIX}-highway"
+         "${MINGW_PACKAGE_PREFIX}-icu"
+         "${MINGW_PACKAGE_PREFIX}-jsoncpp"
+         "${MINGW_PACKAGE_PREFIX}-lcms2"
+         "${MINGW_PACKAGE_PREFIX}-libjpeg-turbo"
+         "${MINGW_PACKAGE_PREFIX}-libpng"
+         "${MINGW_PACKAGE_PREFIX}-libtiff"
+         "${MINGW_PACKAGE_PREFIX}-libvpx"
+         "${MINGW_PACKAGE_PREFIX}-libwebm"
+         "${MINGW_PACKAGE_PREFIX}-libwebp"
+         "${MINGW_PACKAGE_PREFIX}-libxml2"
+         "${MINGW_PACKAGE_PREFIX}-libxslt"
+         "${MINGW_PACKAGE_PREFIX}-libyuv>=1974"
+         "${MINGW_PACKAGE_PREFIX}-libzip"
+         "${MINGW_PACKAGE_PREFIX}-minizip"
+         "${MINGW_PACKAGE_PREFIX}-openh264"
+         "${MINGW_PACKAGE_PREFIX}-openjpeg2"
+         "${MINGW_PACKAGE_PREFIX}-opus"
+         "${MINGW_PACKAGE_PREFIX}-qt6-base"
+         "${MINGW_PACKAGE_PREFIX}-qt6-declarative"
+         "${MINGW_PACKAGE_PREFIX}-qt6-positioning"
+         "${MINGW_PACKAGE_PREFIX}-qt6-webchannel"
+         "${MINGW_PACKAGE_PREFIX}-re2"
+         "${MINGW_PACKAGE_PREFIX}-snappy"
+         "${MINGW_PACKAGE_PREFIX}-spirv-tools"
+         "${MINGW_PACKAGE_PREFIX}-swiftshader>=2026.10.14-2"
+         "${MINGW_PACKAGE_PREFIX}-vulkan-loader"
+         "${MINGW_PACKAGE_PREFIX}-woff2"
+         "${MINGW_PACKAGE_PREFIX}-zlib"
+         "${MINGW_PACKAGE_PREFIX}-zstd")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-cmake"
+             "${MINGW_PACKAGE_PREFIX}-directx-headers"
+             "${MINGW_PACKAGE_PREFIX}-qt6-tools"
+             "${MINGW_PACKAGE_PREFIX}-qt6-httpserver"
+             "${MINGW_PACKAGE_PREFIX}-python-html5lib"
+             "${MINGW_PACKAGE_PREFIX}-python-protobuf"
+             "${MINGW_PACKAGE_PREFIX}-esbuild"
+             "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
+             "${MINGW_PACKAGE_PREFIX}-go"
+             "${MINGW_PACKAGE_PREFIX}-nasm"
+             "${MINGW_PACKAGE_PREFIX}-ninja"
+             "${MINGW_PACKAGE_PREFIX}-nodejs"
+             "${MINGW_PACKAGE_PREFIX}-pkgconf"
+             "${MINGW_PACKAGE_PREFIX}-python"
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             "${MINGW_PACKAGE_PREFIX}-rust-bindgen"
+             "${MINGW_PACKAGE_PREFIX}-spirv-headers"
+             "${MINGW_PACKAGE_PREFIX}-typescript-go>=7.0.2"
+             "${MINGW_PACKAGE_PREFIX}-vulkan-memory-allocator"
+             "bison"
+             "flex"
+             "gperf"
+             "git")
+options=('!strip')
+# Windows-only DEPS that the (Linux-made) tarball leaves out.
+_mmr_commit=8b1d8893d126547309f1bab8d8232418aa7c7109
+_webauthn_commit=ef82c157125a0490e05f6ea82a7adb1b8e1bad08
+_parser=b74af817dcabb77ee24b7ce4390c5a345d6ca459
+source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
+        "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
+        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
+        "${_qt}.tar.gz::https://codeload.github.com/qt/qtwebengine/tar.gz/${_qtcommit}"
+        "https://raw.githubusercontent.com/Kreijstal/msys2-ur/${_parser}/mingw-w64-qt6-webengine/QtWebEngineNinjaGraph.py"
+        "https://github.com/qt/qtwebengine-chromium/commit/aa0123710d6460d43dbd4f6ce317a60e1143edf6.patch"
+        "https://github.com/qt/qtwebengine-chromium/commit/c1ad8f3157adeda60af6d89ec3a61e080e943fc1.patch"
+        0001-adapt-core-apis.patch
+        0002-chromium-url.patch
+        0003-chromium-qtcore.patch
+        0004-qt-cmake.patch
+        0005-cookie-filter.patch
+        core-graph.sh
+        core-graph.cmake
+        url-patches.sh
+        configure.sh
+        render.cmake
+        response_files.py
+        check_api.py
+        check_generated.py)
+noextract=("${_archive}")
+sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
+            'SKIP'
+            'SKIP'
+            '9d9be5c00705cf3fbadd6d1db6103277bf146f68980e5a27e3eb1755fc6f2afc'
+            '38f976011201c1c6434c2d247bf8f254d6ecc06c8f7579cf6edb35c2337a3d87'
+            '821ced19a7c4eae1948bc9ff96908bd4f77fdad404bbb4ae3690e11d11e48cab'
+            '755a02bb32306c2e54a70e03cbd0d5787949e40eacd29b9f219dc82d3a32562a'
+            'd78d2e0f137925bb1db49256e0258a81fef30dd1ced698168ac1d44a165d2b59'
+            '1e3c2377bc1055675de627e87d91ba452f5e837bdccd1ed5308241a7c8047c7b'
+            '6b17e47885df422a6304f4f3f9d25917a053cedf36714e8f6b8e383406bb1830'
+            '7388d27a81eb785a95eb24ed3c1226c051ff74acc6459a8274c3e61414f60c47'
+            'f3a76e91396d878dc92dc76681d4208d9dce346e79d3bad2bdb271735b2cb422'
+            'f5dd2dd6b647ac9c52ef58005a4b003fc4066588d5b056ccc412a3afdad1adbd'
+            '78a1e8d1ea90d1d996b5c755b82690b487654a998c21cf174d0243a2822634c6'
+            '8a9f7c2ecff48db7d2ad65c026b180b7380bd37612ee09536f85b7cf9f789e2f'
+            'f67ef066c296747a26d33134382931e3f66081362f8148e1b433998ec75e5c14'
+            '27fc4a7f22fa996c5d289c0d9caca66c0eb1f077ec3475ac7ff267b45927360c'
+            'c4f15bb1d9f398fcf995f888f1924db573f18c02ce6a8fc03e8d5bc3687fe06f'
+            '13411ef8322e4938f8ae9c81c355bb44b10e3d9c14111a35ffedcee465a49f64'
+            'a2a1294b6d5edbbef91a917af902d4fa0955875adfda889b353efeb33875a40c')
+# Only Qt's browser, resource and Mojo additions come from its Chromium tree.
+# Keep the download names unique and pin every input, including both PNGs.
+_qtfiles=(
+  extensions/common/api/_webengine_api_features.json
+  qtwebengine/browser/BUILD.gn
+  qtwebengine/browser/default_100_percent/qt.png
+  qtwebengine/browser/default_100_percent/qtwebengine.png
+  qtwebengine/browser/devtools_discovery_page.html
+  qtwebengine/browser/extensions/api/BUILD.gn
+  qtwebengine/browser/extensions/api/resources_private/resources_private_api.cc
+  qtwebengine/browser/extensions/api/resources_private/resources_private_api.h
+  qtwebengine/browser/extensions/api/tabs/tabs_api.cc
+  qtwebengine/browser/extensions/api/tabs/tabs_api.h
+  qtwebengine/browser/extensions/api/webrtc_desktop_capture_private/webrtc_desktop_capture_private_api.cc
+  qtwebengine/browser/extensions/api/webrtc_desktop_capture_private/webrtc_desktop_capture_private_api.h
+  qtwebengine/browser/extensions/resources/BUILD.gn
+  qtwebengine/browser/extensions/resources/extensions_list.html
+  qtwebengine/browser/extensions/resources/extensions_list.ts
+  qtwebengine/browser/extensions/resources/extensions_ui_browser_proxy.ts
+  qtwebengine/browser/extensions/resources/extensions_ui_qt.css
+  qtwebengine/browser/extensions/resources/extensions_ui_qt.html
+  qtwebengine/browser/extensions/resources/toolbar.html
+  qtwebengine/browser/extensions/resources/toolbar.ts
+  qtwebengine/browser/extensions/webui/BUILD.gn
+  qtwebengine/browser/extensions/webui/extensions_ui_qt.mojom
+  qtwebengine/browser/pdf/BUILD.gn
+  qtwebengine/browser/pdf/pdf_extension_util.cc
+  qtwebengine/browser/pdf/pdf_extension_util.h
+  qtwebengine/browser/qt_webengine_resources.grd
+  qtwebengine/browser/qtwebchannel.mojom
+  qtwebengine/browser/qtwebenginepage.mojom
+  qtwebengine/browser/version_ui/qt_version.css
+  qtwebengine/browser/version_ui/qt_version.html
+  qtwebengine/common/BUILD.gn
+  qtwebengine/common/extensions/api/BUILD.gn
+  qtwebengine/common/extensions/api/pdf_viewer_private.idl
+  qtwebengine/common/extensions/api/resources_private.idl
+  qtwebengine/common/extensions/api/schema.gni
+  qtwebengine/common/extensions/api/tabs.json
+  qtwebengine/common/extensions/api/webrtc_desktop_capture_private.idl
+  qtwebengine/common/media/webrtc_logging.mojom
+  qtwebengine/common/plugin.mojom
+  qtwebengine/common/renderer_configuration.mojom
+  qtwebengine/toolchain/gcc/BUILD.gn
+  qtwebengine/toolchain/msvc/BUILD.gn
+  qtwebengine/toolchain/toolchain.gni
+  qtwebengine/userscript/BUILD.gn
+  qtwebengine/userscript/user_script_data.h
+  qtwebengine/userscript/user_script_data_mojom_traits.cc
+  qtwebengine/userscript/user_script_data_mojom_traits.h
+  qtwebengine/userscript/userscript.mojom
+)
+for _file in "${_qtfiles[@]}"; do
+  source+=("qt152-${_file//\//_}::https://raw.githubusercontent.com/qt/qtwebengine-chromium/${_qtchromium}/chromium/${_file}")
+done
+sha256sums+=(
+  '4f3d1ccd83b85fd97f81529ee8ffeded26ed179ee23bbec82e54df5a78c4af9c'
+  '66b73ccfd5e9cdd5ba473bb65b2ea4b150b482860ebbdfec8fa933ce8bb37c94'
+  '18d8d6a404895741387e7196a5989bb5c1bce5e4bb4d158ab69dffc21ae1866e'
+  '6945813f65f59d8abe255cb1c8899d604e3d029d791ee0d4599e72bc9cffcbf3'
+  '4c09a9d3de9be0d6cf977de88737773b0d021ec64d8b3d33dfc81e927e6314b9'
+  '67d2e7c6be6e36100838116477b27b8f587906f507d8eac40ac33d1b219e5eaa'
+  '80f5f7b54c65f2f8fef1e3cb4abdcc871bf8414a300bcf6657f6016c3d05b495'
+  'f6ea4cec489971e075036efd7e76923bbda316dac1eeb34b5a1ae684cb5b54d9'
+  '5bfb0500fa088a2debc4b8d2d3e27afb88a8bd28d2ed5cdaac8acb5475c6b11b'
+  'e9187fc84c1a0bd1b365e37e764f7e332df4f5cb2c9b72f4f67bd8dc62c12046'
+  'e9c593140c71975d42ba3351b7af5a0eebdcc222e629d32a161d8ae91cb32d2c'
+  'b9f066bb7646dea579b8d8380d8c7556278176e04f3b81c492ece597a0299446'
+  '3e2028a192922017182512c456828e68a2ecf2851fbfd20137f47cffa32547c9'
+  '59cb177b9701c8480e576846071aa4e09ec03f57ddef0f303a7f2ef81c9f863e'
+  '04a234a5aad5d0def15abd501d807fb350f3b9299f8bc8b3e0608a84bf3d461b'
+  '49ff2bf06ec62b98d853cbeaf89caae16c39d7734a50d9e1d34695467a309801'
+  'e0f4edd135f0936a89774e6c12aa47acb0c1f7115dce1e66211d9ab59e926089'
+  '930460f8ed862349d90fd9b7c30115ea79afc5876997742da3472d864c8f7eeb'
+  '5b29766a33a6e482ca85b894f9f3197b5663ac9d85d356ef895060fe30790a7f'
+  '4b41a8eb3deac4a429dfb56ea16e292751b8a313840a1829e7c8ceaf5d796477'
+  'da5f93784c342e3293dea4b1f11a146fafe11645e9f1814d5c9d8af14b986f6e'
+  'e302c4528f03327d1111934607aa074aa8d2486f9eeb2bd0a2bcaed4d4127c36'
+  '5e3f961478d22c51e5f2ee0279f7325a916fab4c68e76fba413a3384a454efe5'
+  '357d0b83340ece8329d044cfefd2931f1409081930b63e037c34ab55eeb3b0ab'
+  'd2dde40d6aec5163780e344b3076ce7405c3bf23488996b44a1a8606093485a2'
+  '2092c618080667f5322aa2b08146db8d59c82ca0427f247e0eb8aaaea2dbdf53'
+  'f0f80456b0bac283704d77cf0bd64f58fe1a28a2450df3e0b8d910f0ff5b23b6'
+  '98151b836f27253e8fbffa70817777d3ed50941ae139f17b5f73b7df34d0c487'
+  '777e6f79704e225db7e9ef01ea649a074ebd9cf83dffd51f4763ea9789b5ede0'
+  'b88692637d44fafa586f9467d769b97d8b63a0fec2aa0b3a456a9de3ee7da37c'
+  '7fd1161950bfc90bd8a19b758484d7287ccf56ecbbff24ac1e3d0937297e6c00'
+  '990d11e7b22d6efe6a96865dd3a232e83d2741baf6f64f5f7aa17ab13d528ad0'
+  '2845c4b88824846eb8e9833298444a3f928015a352b350b7186edacf45fa1c1f'
+  'ddc36324f0ea21ba41c6a40ad5e42475c6a45ed36006e24a01c9b6185b826c16'
+  '712c49d3b78f7256eac33ead66fa4953cb763efb14e051eb2984ca3f027ca9a2'
+  '44a46312b9b1c0788a438511b416840b926ae51f8404cad639febbd5acf3e1df'
+  'faa6a3ce839db99b307c93d4c9773fddd15e998222405e00cee5da6d90e25a23'
+  '390d0e35b021bc9b4c8ccef77f0ef33beacf3aa481ca63b34dc7e1345d10a9c8'
+  'ba48e5f3b7a67d56812638c4688e18bd46a3615e81adcbab6c3ff83a20ebeeaf'
+  '96cdaf8c46fe6a785fc73e8605b21d09bde471924644eef428a79c74a606e07e'
+  '9f1df9ec61061912148693c189d12b990cf2e54ff15415b43b631e6750f32096'
+  'ee2cca2409c76064e01c6dec6915fad70d8f6099368c43401c052ebc4a0d6ac9'
+  'ffda5724874c424d015d204909b80d1c8c73a1df6edf1abce93ed63088b9d866'
+  '5e0509020cef72a59bc4c1526e6bb1db0af9d63c9145cc1da975147fb8da2848'
+  '897612a7c6e53d7aea8f50c099d6ef83ebb43293125f4b14daa1adbd42e04ebf'
+  '7439f953c950716073e18a37f4d4586cdb5d1a93e4eddc4dcf12caf0ddb3587a'
+  'b9c2f140ca9adfc4de04cd2486c344470555b9ee586b3b54f5f61d8a5fc9309a'
+  '37f7dbfad7aa9db23c258462456340ea9ab8b5b1011bc0b66c0c0735e4553593'
+)
+_integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
+_qt_additions() {
+  local _file _target
+  for _file in "${_qtfiles[@]}"; do
+    _target=${_file#extensions/common/api/}
+    install -Dm644 "qt152-${_file//\//_}" "qt-additions/${_target}"
+  done
+  install -Dm644 {aa0123710d6460d43dbd4f6ce317a60e1143edf6,c1ad8f3157adeda60af6d89ec3a61e080e943fc1}.patch -t qt-additions/
+}
+
+prepare() {
+  source "${_integration}/prepare.sh"
+  local _tree="${srcdir}/${_qt}/src/3rdparty/chromium"
+  # Only remove the extraction owned by this package build.
+  rm -rf "${_tree}" "${srcdir}/qt-additions"
+  _qt_additions
+  chromium_extract "${srcdir}/${_archive}" "${_tree}"
+  chromium_patch "${_tree}"
+  GIT_CEILING_DIRECTORIES="${srcdir}" bash core-graph.sh "${_qt}" qt-additions "${_tree}"
+  patch --binary --batch -s -F0 -Np1 -d "${_qt}" -i "${srcdir}/0004-qt-cmake.patch"
+  chromium_unbundle "${_tree}" "${_integration}/crubit" \
+    "$(cygpath -m "${MINGW_PREFIX}/share/v8-${_slot}/integration")"
+  install -Dm755 "${MINGW_PREFIX}/bin/node.exe" "${_tree}/third_party/node/win/node.exe"
+  chromium_browser_tools "${_tree}"
+}
+
+build() {
+  export NINJAFLAGS="${NINJAFLAGS:--j2}"
+  export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$(cygpath -m "${MINGW_PREFIX}/bin/node.exe")"
+  bash configure.sh "${_qt}" "${srcdir}"
+  local -a _flags
+  read -ra _flags <<< "${NINJAFLAGS}"
+  ninja -C qt-build "${_flags[@]}"
+}
+
+check() {
+  local _core=qt-build/bin/Qt6WebEngineCore.dll _name
+  test -s "${_core}"
+  objdump -p "${_core}" > qt-build/imports.txt
+  for _name in base ipc mojo_core_embedder libv8; do
+    grep -Fiq "DLL Name: ${_name}-c160.dll" qt-build/imports.txt || return 1
+  done
+  test -s qt-build/bin/Qt6WebEngineQuick.dll
+  test -s qt-build/bin/Qt6WebEngineWidgets.dll
+  test -n "$(find qt-build -name QtWebEngineProcess.exe -print -quit)"
+}
+
+package() {
+  local _dest="${pkgdir}${MINGW_PREFIX}"
+  DESTDIR="${pkgdir}" cmake --install qt-build
+  if [[ -f "${_dest}/share/qt6/bin/QtWebEngineProcess.exe" ]]; then
+    mv "${_dest}/share/qt6/bin/QtWebEngineProcess.exe" "${_dest}/bin/"
+  fi
+  test -s "${_dest}/bin/QtWebEngineProcess.exe"
+  install -Dm644 "${_qt}"/LICENSES/* "${_qt}/LICENSE.Chromium" \
+    -t "${_dest}/share/licenses/${_realname}"
+  if find "${_dest}" \( -iname '*.debug' -o -iname 'icudtl.dat' -o -iname 'libv8*.dll' \
+      -o -iname '*-c160.dll' -o -iname 'vk_swiftshader*' -o -iname 'vulkan-1.dll' \) \
+      -print | grep .; then
+    echo "Unexpected bundled dependencies or debug files" >&2
+    return 1
+  fi
+}

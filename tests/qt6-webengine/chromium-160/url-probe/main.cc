@@ -13,6 +13,8 @@
 #include "url/url_util_qt.h"
 #if defined(QT_PROBE_SHARED_ENGINE)
 #include "base/at_exit.h"
+#include "ipc/ipc_listener.h"
+#include "loaded_dll.h"
 #include "mojo/core/embedder/embedder.h"
 #include "mojo/public/cpp/system/message_pipe.h"
 #include "v8/include/v8-initialization.h"
@@ -28,7 +30,13 @@ int main() {
   mojo::core::Init();
   mojo::MessagePipe pipe;
   CHECK(pipe.handle0.is_valid() && pipe.handle1.is_valid());
-  std::puts("PASS shared V8 and Mojo");
+  struct Listener final : IPC::Listener {};
+  CHECK(Listener().ToDebugString() == "IPC::Listener");
+  CheckLoadedDll(L"base-c160.dll");
+  CheckLoadedDll(L"ipc-c160.dll");
+  CheckLoadedDll(L"libv8-c160.dll");
+  CheckLoadedDll(L"mojo_core_embedder-c160.dll");
+  std::puts("PASS shared V8, base, IPC and Mojo");
 #endif
   using Scheme = QWebEngineUrlScheme;
   using Custom = url::CustomScheme;
