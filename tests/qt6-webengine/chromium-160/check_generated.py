@@ -21,6 +21,25 @@ REQUIRED = {
     "gen/services/network/public/mojom/qt_cookie_filter.mojom.h",
 }
 
+VULKAN_HEADERS = ("gen/gpu/vulkan/buildflags.h", "gen/ui/gl/buildflags.h")
+
+
+def check_vulkan(out):
+    """The Qt device uses both Chromium's format helpers and Win32 handles."""
+    for path in VULKAN_HEADERS:
+        if (
+            "#define BUILDFLAG_INTERNAL_ENABLE_VULKAN() (1)"
+            not in (out / path).read_text().splitlines()
+        ):
+            raise ValueError(f"Vulkan disabled in {path}")
+    rule = (out / "obj/qtcore/QtWebEngineCore.ninja").read_text()
+    defines = next(line for line in rule.splitlines() if line.startswith("defines = "))
+    if "-DVK_USE_PLATFORM_WIN32_KHR" not in defines.split():
+        raise ValueError("QtWebEngineCore lacks Vulkan Win32 declarations")
+    if "native_skia_output_device_vulkan.o:" not in rule:
+        raise ValueError("QtWebEngineCore lacks its Vulkan compositor")
+
+
 # CMake compiles the public API sources separately. Generate the same headers
 # that a full Chromium build would provide before compiling those objects.
 API_INTERFACES = (
@@ -90,7 +109,7 @@ def main():
     inputs = subprocess.check_output(
         [*ninja, "-t", "inputs", "QtWebEngineCore"], text=True
     )
-    targets = generated(inputs)
+    targets = sorted(set(generated(inputs)).union(VULKAN_HEADERS))
     flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
     # Stay under Windows' command line length when names grow.
     for offset in range(0, len(targets), 100):
@@ -101,6 +120,7 @@ def main():
     for name in REQUIRED:
         if not (args.out / name).stat().st_size:
             raise ValueError(f"Empty Qt output {name}")
+    check_vulkan(args.out)
     print(f"PASS {len(targets)} generated Qt and Chromium files")
 
 

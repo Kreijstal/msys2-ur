@@ -13,6 +13,9 @@ source "$integration/prepare.sh"
 export NINJAFLAGS="${NINJAFLAGS:--j2}"
 export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$prefix/bin/node.exe"
 chromium_args qtwebengine "$prefix" "" > "$work/profile.gn"
+# Qt's Vulkan scene graph imports Chromium shared images. ANGLE's Vulkan
+# backend alone does not provide Chromium's VkFormat conversion functions.
+echo 'enable_vulkan=true' >> "$work/profile.gn"
 build="$work/qt-build"
 out="$build/src/core/Release/AMD64"
 cmake -S "$qt" -B "$build" -GNinja \
@@ -20,6 +23,7 @@ cmake -S "$qt" -B "$build" -GNinja \
     -DPython3_EXECUTABLE="$prefix/bin/python.exe" \
     -DQT_SHOW_EXTRA_IDE_SOURCES=OFF -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF \
     -DQT_GENERATE_SBOM=OFF -DFEATURE_webengine_v8_context_snapshot=OFF \
+    -DFEATURE_webengine_vulkan=ON \
     -DFEATURE_webengine_system_icu=ON -DFEATURE_webengine_native_spellchecker=ON \
     -DQTWEBENGINE_SHARED_INTEGRATION="$(cygpath -am "$here")" \
     -DQTWEBENGINE_SHARED_CHROMIUM="$(cygpath -am "$tree")" \

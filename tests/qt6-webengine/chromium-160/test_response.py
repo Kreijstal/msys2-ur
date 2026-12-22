@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import check_generated
 import response_files as rsp
 
 
@@ -71,6 +72,32 @@ class Responses(unittest.TestCase):
         path.write_text("rule solink\n  rspfile_content = ${in}\n")
         with self.assertRaisesRegex(ValueError, "link rule"):
             rsp.verify_toolchain(self.out)
+
+    def test_vulkan_sources_and_flags(self):
+        on = "#define BUILDFLAG_INTERNAL_ENABLE_VULKAN() (1)\n"
+        for header in check_generated.VULKAN_HEADERS:
+            path = self.out / header
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(on)
+        rule = (
+            "defines = -DVK_USE_PLATFORM_WIN32_KHR\n"
+            "build obj/qtcore/QtWebEngineCore/native_skia_output_device_vulkan.o: cxx device.cpp\n"
+        )
+        self.rule.write_text(rule)
+        check_generated.check_vulkan(self.out)
+        for header in check_generated.VULKAN_HEADERS:
+            path = self.out / header
+            path.write_text(on.replace("(1)", "(0)"))
+            with self.assertRaisesRegex(ValueError, "Vulkan disabled"):
+                check_generated.check_vulkan(self.out)
+            path.write_text(on)
+        for item in (
+            "-DVK_USE_PLATFORM_WIN32_KHR",
+            "native_skia_output_device_vulkan.o",
+        ):
+            self.rule.write_text(rule.replace(item, ""))
+            with self.assertRaisesRegex(ValueError, "QtWebEngineCore lacks"):
+                check_generated.check_vulkan(self.out)
 
 
 if __name__ == "__main__":

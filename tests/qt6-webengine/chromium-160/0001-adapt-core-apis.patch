@@ -397,22 +397,31 @@ index 3a1db29b3348d3cb5dabe2527d7148244dad4d92..49128804690d7528653b06495f3125c9
 -#endif // !BUILDFLAG(ENABLE_WEBRTC) && BUILDFLAG(ENABLE_EXTENSIONS)
 +#endif // !QT_CONFIG(webengine_webrtc) && BUILDFLAG(ENABLE_EXTENSIONS)
 diff --git a/src/core/compositor/display_overrides.cpp b/src/core/compositor/display_overrides.cpp
-index 87fbf6a2584600855228f10f28287a754f48628e..818050a700c20b55f3e8911e1aea362ef8bd9fac 100644
+index 87fbf6a2584600855228f10f28287a754f48628e..5257ae9f490622281f15c6bc7773f93c1dff9921 100644
 --- a/src/core/compositor/display_overrides.cpp
 +++ b/src/core/compositor/display_overrides.cpp
-@@ -7,7 +7,6 @@
+@@ -7,7 +7,7 @@
  
  #include "components/viz/service/display_embedder/output_surface_provider_impl.h"
  #include "components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h"
 -#include "gpu/ipc/in_process_command_buffer.h"
++#include "ui/gl/gl_implementation.h"
  
  #include <qtgui-config.h>
  #include <QtQuick/qquickwindow.h>
 diff --git a/src/core/compositor/native_skia_output_device.cpp b/src/core/compositor/native_skia_output_device.cpp
-index dfd49b2901290766830aa716aa0da295e34f4e78..ce91628330ab53bc53b86a0a7f086f40d8dfb3bf 100644
+index dfd49b2901290766830aa716aa0da295e34f4e78..19bb6b5264985c33c7677a954c1cc4e5b2a75c86 100644
 --- a/src/core/compositor/native_skia_output_device.cpp
 +++ b/src/core/compositor/native_skia_output_device.cpp
-@@ -29,7 +29,7 @@
+@@ -10,6 +10,7 @@
+ #include "components/viz/common/resources/shared_image_format_utils.h"
+ #include "components/viz/service/display_embedder/skia_output_surface_dependency.h"
+ #include "gpu/command_buffer/common/mailbox.h"
++#include "gpu/command_buffer/common/shared_image_info.h"
+ #include "gpu/command_buffer/common/shared_image_usage.h"
+ #include "gpu/command_buffer/service/shared_image/shared_image_factory.h"
+ #include "gpu/command_buffer/service/shared_image/shared_image_representation.h"
+@@ -29,7 +30,7 @@
  #define USE_VULKAN_XCB
  #endif
  #endif
@@ -421,6 +430,49 @@ index dfd49b2901290766830aa716aa0da295e34f4e78..ce91628330ab53bc53b86a0a7f086f40
  #include "gpu/vulkan/vulkan_device_queue.h"
  #include "gpu/vulkan/vulkan_function_pointers.h"
  #endif
+@@ -71,7 +72,6 @@ NativeSkiaOutputDevice::NativeSkiaOutputDevice(
+             gpu::GrContextTypeToString(contextState->gr_context_type()).c_str());
+ 
+     capabilities_.uses_default_gl_framebuffer = false;
+-    capabilities_.supports_surfaceless = true;
+     capabilities_.supports_viewporter = true;
+     capabilities_.output_surface_origin = gfx::SurfaceOrigin::kTopLeft;
+ 
+@@ -109,7 +109,7 @@ void NativeSkiaOutputDevice::SetFrameSinkId(const viz::FrameSinkId &id)
+ 
+ bool NativeSkiaOutputDevice::Reshape(const ReshapeParams &params)
+ {
+-    m_shape = Shape{ params.image_info, params.device_scale_factor, params.color_space, params.sample_count };
++    m_shape = Shape{ params.image_info, params.device_scale_factor, params.color_space };
+     DCHECK_EQ(params.transform, gfx::OVERLAY_TRANSFORM_NONE);
+     return true;
+ }
+@@ -299,10 +299,12 @@ bool NativeSkiaOutputDevice::Buffer::initialize()
+     qCDebug(lcWebEngineCompositor, "  Format: %s", sharedImageFormat.ToString().c_str());
+ 
+     if (!m_parent->m_factory->CreateSharedImage(
+-                mailbox, sharedImageFormat,
+-                { m_shape.imageInfo.width(), m_shape.imageInfo.height() }, m_shape.colorSpace,
+-                kTopLeft_GrSurfaceOrigin, kPremul_SkAlphaType, m_parent->m_deps->GetSurfaceHandle(),
+-                sharedImageUsage, "QWE_SharedImageBuffer")) {
++                mailbox,
++                gpu::SharedImageInfo(sharedImageFormat,
++                                     { m_shape.imageInfo.width(), m_shape.imageInfo.height() },
++                                     m_shape.colorSpace, kTopLeft_GrSurfaceOrigin, kPremul_SkAlphaType,
++                                     sharedImageUsage, "QWE_SharedImageBuffer"),
++                m_parent->m_deps->GetSurfaceHandle())) {
+         LOG(ERROR) << "CreateSharedImage failed.";
+         return false;
+     }
+@@ -340,7 +342,7 @@ SkSurface *NativeSkiaOutputDevice::Buffer::beginWriteSkia()
+     // Buffer queue is internal to GPU proc and handles texture initialization,
+     // so allow uncleared access.
+     m_scopedSkiaWriteAccess = m_skiaRepresentation->BeginScopedWriteAccess(
+-            m_shape.sampleCount, surface_props, &beginSemaphores, &m_endSemaphores,
++            /*final_msaa_count=*/1, surface_props, &beginSemaphores, &m_endSemaphores,
+             gpu::SharedImageRepresentation::AllowUnclearedAccess::kYes);
+     if (!m_scopedSkiaWriteAccess) {
+         qWarning("SKIA: Failed to begin write access.");
 diff --git a/src/core/compositor/native_skia_output_device_opengl.cpp b/src/core/compositor/native_skia_output_device_opengl.cpp
 index 8933d4889366c989f16a8df16dfa97291f044480..dffddde8b2662d9bfe25e12b97f2d4ccb5836dc8 100644
 --- a/src/core/compositor/native_skia_output_device_opengl.cpp
@@ -4653,3 +4705,23 @@ index 28f5d38888916206eb04373494a97a708ba4677e..da4b194912da81f901e890cd3f755e47
          break;
      case ui::TouchHandleOrientation::UNDEFINED:
          NOTREACHED() << "Invalid touch handle bound type.";
+diff --git a/src/core/compositor/native_skia_output_device.h b/src/core/compositor/native_skia_output_device.h
+index a316d2bce7c64f36d8ec91df83fe1ccbd2b250b3..f39bb117cee7ae200a7ccb5a835ae39356de6925 100644
+--- a/src/core/compositor/native_skia_output_device.h
++++ b/src/core/compositor/native_skia_output_device.h
+@@ -86,14 +86,12 @@ protected:
+         SkImageInfo imageInfo;
+         float devicePixelRatio;
+         gfx::ColorSpace colorSpace;
+-        int sampleCount;
+ 
+         bool operator==(const Shape &that) const
+         {
+             return (imageInfo == that.imageInfo &&
+                     devicePixelRatio == that.devicePixelRatio &&
+-                    colorSpace == that.colorSpace &&
+-                    sampleCount == that.sampleCount);
++                    colorSpace == that.colorSpace);
+         }
+         bool operator!=(const Shape &that) const { return !(*this == that); }
+     };

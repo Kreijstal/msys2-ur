@@ -80,6 +80,13 @@ PRODUCTS = {
             "touch_selection_menu_controller",
             "content_client_qt",
             "content_main_delegate_qt",
+            "display_overrides",
+            "display_software_output_surface",
+            "native_skia_output_device",
+            "native_skia_output_device_opengl",
+            "native_skia_output_device_direct3d11",
+            "native_skia_output_device_vulkan",
+            "vulkan_implementation_qt",
         ),
     },
 }

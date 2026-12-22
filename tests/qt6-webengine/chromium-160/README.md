@@ -130,6 +130,10 @@ To repeat the configuration on a prepared tree run
 the GN graph, checks SDK inputs and compiles the public WebEngineCore API
 translation units using the CMake compile commands. The generator test
 covers moc, the extension schema, Mojo interfaces and resource packs.
+Qt's Vulkan compositor needs Chromium's Vulkan format conversion code
+even when ANGLE already has a Vulkan backend. The test checks both
+`gpu/vulkan/buildflags.h` and `ui/gl/buildflags.h` for Vulkan support and
+verifies that the build enables Win32 Vulkan handles.
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. The dry run checks dependency ordering without linking.

@@ -827,3 +827,237 @@ index 60ccb970ae6b47cb6d0888a9c31000ce7710887d..b86b594b7cdaa12e3beb9e9c2f252bc9
      return;
  
    // Windows refuses to launch new processes while ending the user session.
+diff --git a/components/viz/service/display/output_surface.h b/components/viz/service/display/output_surface.h
+index 6f26992f4b81715fee71d1cfe53bc829b38bb99a..8112f26c84406d3212f65fc57da0a3b411187c14 100644
+--- a/components/viz/service/display/output_surface.h
++++ b/components/viz/service/display/output_surface.h
+@@ -44,6 +44,8 @@ struct SwapResponse;
+ }  // namespace gfx
+ 
+ namespace viz {
++
++class FrameSinkId;
+ class OutputSurfaceClient;
+ class OutputSurfaceFrame;
+ class SkiaOutputSurface;
+@@ -243,6 +245,9 @@ class VIZ_SERVICE_EXPORT OutputSurface {
+   virtual void SetUpdateVSyncParametersCallback(
+       UpdateVSyncParametersCallback callback) = 0;
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  virtual void SetFrameSinkId(const FrameSinkId& frame_sink_id) {}
++#endif
+   virtual void SetVSyncDisplayID(int64_t display_id, bool force_update) {}
+ 
+   // When the device is rotated, the scene prepared by the UI is in the logical
+diff --git a/components/viz/service/display_embedder/skia_output_device.h b/components/viz/service/display_embedder/skia_output_device.h
+index d8bf46d5ddffabdf2f231f85962b05d17663dbf2..212dade0243c7d8a716ee2f984b15ef30dbeb5f1 100644
+--- a/components/viz/service/display_embedder/skia_output_device.h
++++ b/components/viz/service/display_embedder/skia_output_device.h
+@@ -47,6 +47,8 @@ class Recording;
+ 
+ namespace viz {
+ 
++class FrameSinkId;
++
+ class VIZ_SERVICE_EXPORT SkiaOutputDevice {
+  public:
+   // A helper class for defining a BeginPaint() and EndPaint() scope.
+@@ -148,6 +150,9 @@ class VIZ_SERVICE_EXPORT SkiaOutputDevice {
+                        BufferPresentedCallback feedback,
+                        OutputSurfaceFrame frame) = 0;
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  virtual void SetFrameSinkId(const FrameSinkId& frame_sink_id) {}
++#endif
+   virtual void SetVSyncDisplayID(int64_t display_id, bool force_update) {}
+ 
+   // Schedule overlays which will be on screen when SwapBuffers() or
+diff --git a/components/viz/service/display/display.cc b/components/viz/service/display/display.cc
+index 6909667a1abcd969d818c294341e828762eff40e..36c70c28e2047d3036e382ef316a7acc6494ecf9 100644
+--- a/components/viz/service/display/display.cc
++++ b/components/viz/service/display/display.cc
+@@ -346,6 +346,9 @@ void Display::Initialize(DisplayClient* client,
+   if (output_surface_->software_device())
+     output_surface_->software_device()->BindToClient(this);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  output_surface_->SetFrameSinkId(frame_sink_id_);
++#endif
+   frame_interval_decider_ = std::make_unique<FrameIntervalDecider>();
+ 
+   InitializeRenderer();
+diff --git a/components/viz/service/display_embedder/output_surface_provider_impl.h b/components/viz/service/display_embedder/output_surface_provider_impl.h
+index f49bbc5d568f0cb323a22997a949e2cae8f35d59..a8ab7bbce3697fe98d8674932b0df701956fcace 100644
+--- a/components/viz/service/display_embedder/output_surface_provider_impl.h
++++ b/components/viz/service/display_embedder/output_surface_provider_impl.h
+@@ -61,6 +61,10 @@ class VIZ_SERVICE_EXPORT OutputSurfaceProviderImpl
+   gpu::Scheduler* GetGpuScheduler() override;
+ 
+  private:
++#if BUILDFLAG(IS_QTWEBENGINE)
++  std::unique_ptr<OutputSurface> CreateSoftwareOutputSurface(
++      const RendererSettings& renderer_settings);
++#endif
+   std::unique_ptr<SoftwareOutputDevice> CreateSoftwareOutputDeviceForPlatform(
+       gpu::SurfaceHandle surface_handle,
+       mojom::DisplayClient* display_client);
+diff --git a/components/viz/service/display_embedder/output_surface_provider_impl.cc b/components/viz/service/display_embedder/output_surface_provider_impl.cc
+index c15bbfb0938d65b1f5482fbb936f23d86c26682b..6c8478f9971a77fcc934c37d47bc8573ebc18db6 100644
+--- a/components/viz/service/display_embedder/output_surface_provider_impl.cc
++++ b/components/viz/service/display_embedder/output_surface_provider_impl.cc
+@@ -100,8 +100,12 @@ std::unique_ptr<OutputSurface> OutputSurfaceProviderImpl::CreateOutputSurface(
+ #endif
+ 
+   if (!gpu_compositing) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    return CreateSoftwareOutputSurface(renderer_settings);
++#else
+     return std::make_unique<SoftwareOutputSurface>(
+         CreateSoftwareOutputDeviceForPlatform(surface_handle, display_client));
++#endif
+   } else {
+     DCHECK(gpu_dependency);
+ 
+diff --git a/components/viz/service/display_embedder/skia_output_surface_impl.h b/components/viz/service/display_embedder/skia_output_surface_impl.h
+index 08a480a04e10d9501d78a85baeb17d4efffc682f..bcb05f95177fa9468f73ea65a337ed15c15ad675 100644
+--- a/components/viz/service/display_embedder/skia_output_surface_impl.h
++++ b/components/viz/service/display_embedder/skia_output_surface_impl.h
+@@ -103,6 +103,9 @@ class VIZ_SERVICE_EXPORT SkiaOutputSurfaceImpl : public SkiaOutputSurface {
+   void Reshape(const ReshapeParams& params) override;
+   void SetUpdateVSyncParametersCallback(
+       UpdateVSyncParametersCallback callback) override;
++#if BUILDFLAG(IS_QTWEBENGINE)
++  void SetFrameSinkId(const FrameSinkId& frame_sink_id) override;
++#endif
+   void SetVSyncDisplayID(int64_t display_id, bool force_update) override;
+   void SetDisplayTransformHint(gfx::OverlayTransform transform) override;
+   gfx::OverlayTransform GetDisplayTransform() override;
+diff --git a/components/viz/service/display_embedder/skia_output_surface_impl.cc b/components/viz/service/display_embedder/skia_output_surface_impl.cc
+index dc3e9d5624cfe78dbe3c74d0b9e9305ba102e11c..0b002c9e0fc5b54501810a372c8b8c296bdd20b2 100644
+--- a/components/viz/service/display_embedder/skia_output_surface_impl.cc
++++ b/components/viz/service/display_embedder/skia_output_surface_impl.cc
+@@ -38,6 +38,7 @@
+ #include "components/viz/common/resources/shared_image_format_utils.h"
+ #include "components/viz/common/resources/transferable_resource.h"
+ #include "components/viz/service/display/external_use_client.h"
++#include "components/viz/common/surfaces/frame_sink_id.h"
+ #include "components/viz/service/display/output_surface_client.h"
+ #include "components/viz/service/display/output_surface_frame.h"
+ #include "components/viz/service/display/overlay_candidate.h"
+@@ -463,6 +464,15 @@ void SkiaOutputSurfaceImpl::SetUpdateVSyncParametersCallback(
+   update_vsync_parameters_callback_ = std::move(callback);
+ }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++void SkiaOutputSurfaceImpl::SetFrameSinkId(const FrameSinkId& frame_sink_id) {
++  auto task = base::BindOnce(&SkiaOutputSurfaceImplOnGpu::SetFrameSinkId,
++                             base::Unretained(impl_on_gpu_.get()), frame_sink_id);
++  EnqueueGpuTask(std::move(task), {}, /*make_current=*/false,
++                 /*need_framebuffer=*/false);
++}
++
++#endif
+ void SkiaOutputSurfaceImpl::SetVSyncDisplayID(int64_t display_id,
+                                               bool force_update) {
+   auto task = base::BindOnce(&SkiaOutputSurfaceImplOnGpu::SetVSyncDisplayID,
+diff --git a/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h b/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h
+index 362a23976e4369e2e5ca3c00323a905e17ec5cdb..ddb24fae8735a322f6e9976baf038831a12e7f89 100644
+--- a/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h
++++ b/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.h
+@@ -216,6 +216,9 @@ class SkiaOutputSurfaceImplOnGpu
+           image_contexts);
+   void ScheduleOverlays(SkiaOutputSurface::OverlayList overlays);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  void SetFrameSinkId(const FrameSinkId& frame_sink_id);
++#endif
+   void SetVSyncDisplayID(int64_t display_id, bool force_update);
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -321,6 +324,9 @@ class SkiaOutputSurfaceImplOnGpu
+   };
+ 
+   bool Initialize();
++#if BUILDFLAG(IS_QTWEBENGINE)
++  std::unique_ptr<SkiaOutputDevice> CreateOutputDevice();
++#endif
+   bool InitializeForGL();
+   bool InitializeForVulkan();
+   bool InitializeForDawn();
+diff --git a/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.cc b/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.cc
+index a88c25fb286e649ba64269d5c5fb3b369c698b7e..4719c1a22cb67d4d6a85e42d6896ecead2adfdbb 100644
+--- a/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.cc
++++ b/components/viz/service/display_embedder/skia_output_surface_impl_on_gpu.cc
+@@ -1974,6 +1974,14 @@ void SkiaOutputSurfaceImplOnGpu::ScheduleOverlays(
+   overlays_ = std::move(overlays);
+ }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++void SkiaOutputSurfaceImplOnGpu::SetFrameSinkId(const FrameSinkId& frame_sink_id) {
++  if (output_device_) {
++    output_device_->SetFrameSinkId(frame_sink_id);
++  }
++}
++
++#endif
+ void SkiaOutputSurfaceImplOnGpu::SetVSyncDisplayID(int64_t display_id,
+                                                    bool force_update) {
+   output_device_->SetVSyncDisplayID(display_id, force_update);
+@@ -2051,11 +2059,18 @@ bool SkiaOutputSurfaceImplOnGpu::Initialize() {
+ 
+ bool SkiaOutputSurfaceImplOnGpu::InitializeForGL() {
+   if (dependency_->IsOffscreen()) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    output_device_ = CreateOutputDevice();
++    if (!output_device_) {
++      return false;
++    }
++#else
+     output_device_ = std::make_unique<SkiaOutputDeviceOffscreen>(
+         context_state_, gfx::SurfaceOrigin::kTopLeft,
+         renderer_settings_.requires_alpha_channel,
+         shared_gpu_deps_->memory_tracker(),
+         GetDidSwapBuffersCompleteCallback());
++#endif
+   } else {
+     scoped_refptr<gl::Presenter> presenter = dependency_->CreatePresenter();
+     presenter_ = presenter.get();
+@@ -2137,6 +2152,10 @@ bool SkiaOutputSurfaceImplOnGpu::InitializeForGL() {
+ 
+ #if BUILDFLAG(ENABLE_VULKAN)
+ bool SkiaOutputSurfaceImplOnGpu::InitializeForVulkan() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  output_device_ = CreateOutputDevice();
++  return !!output_device_;
++#else
+   if (dependency_->IsOffscreen()) {
+     output_device_ = std::make_unique<SkiaOutputDeviceOffscreen>(
+         context_state_, gfx::SurfaceOrigin::kBottomLeft,
+@@ -2212,6 +2231,7 @@ bool SkiaOutputSurfaceImplOnGpu::InitializeForVulkan() {
+ #endif  // BUILDFLAG(IS_WIN)
+   output_device_ = std::move(output_device);
+   return true;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ #else   // BUILDFLAG(ENABLE_VULKAN)
+ bool SkiaOutputSurfaceImplOnGpu::InitializeForVulkan() {
+@@ -2222,11 +2242,18 @@ bool SkiaOutputSurfaceImplOnGpu::InitializeForVulkan() {
+ bool SkiaOutputSurfaceImplOnGpu::InitializeForDawn() {
+ #if BUILDFLAG(SKIA_USE_DAWN)
+   if (dependency_->IsOffscreen()) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    output_device_ = CreateOutputDevice();
++    if (!output_device_) {
++      return false;
++    }
++#else
+     output_device_ = std::make_unique<SkiaOutputDeviceOffscreen>(
+         context_state_, gfx::SurfaceOrigin::kBottomLeft,
+         renderer_settings_.requires_alpha_channel,
+         shared_gpu_deps_->memory_tracker(),
+         GetDidSwapBuffersCompleteCallback());
++#endif
+     return true;
+   }
+ 
