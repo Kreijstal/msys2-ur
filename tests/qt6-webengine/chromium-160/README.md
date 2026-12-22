@@ -178,6 +178,37 @@ the UI and worker threads, runs a nested loop with a delayed quit, drains
 pending work and checks shutdown with a timer still queued. Run this with
 the UCRT64 Python and compiler after CMake generates the Qt headers.
 
+## Test a real Qt application
+
+Configuration compiles `profile.cpp` as a consumer of the generated
+WebEngineCore and Widgets headers. The recipe check links it to the import
+libraries from that same build. Both steps avoid a dependency on an
+installed Qt WebEngine. The separate MSYS2 Qt PDF package and the optional
+WebEngineDriver are excluded, matching the existing WebEngine package.
+WebEngine keeps printing and PDF viewing enabled.
+
+Run the application in a non-elevated Windows desktop session. The test
+requires Chromium 160.0.8195.45, uses the new helper and resource packs,
+and creates its own HTTP server on loopback. It checks network cookie
+allow, block and filter removal, isolation across private profiles,
+notification permission persistence and reset, find results, consecutive
+PDF jobs to memory and disk and WebChannel in two JavaScript worlds.
+
+```sh
+bash "$q/check_profile.sh" --compile "$QT_BUILD_DIR"
+bash "$q/check_profile.sh" --link "$QT_BUILD_DIR"
+bash "$q/check_profile.sh" --run "$QT_BUILD_DIR"
+```
+
+For a control, pass an existing scratch directory. This uses the
+installed engine and prints its Chromium version without requiring 160.
+
+```sh
+bash "$q/check_profile.sh" --control "$scratch"
+# On Linux with Xvfb
+xvfb-run -a bash "$q/check_profile.sh" --control "$scratch"
+```
+
 ## Release criteria still open
 
 * Compile the remaining private Qt sources and check the CMake exports,

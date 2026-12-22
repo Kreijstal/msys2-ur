@@ -6364,6 +6364,38 @@ index f6bde7b2ca8bf3894162b9c219fa592e724cb050..93441880bb97680e051a404253f4c1e7
      }
      wire.general_properties = std::move(general);
    }
+diff --git a/cc/paint/paint_op_buffer.cc b/cc/paint/paint_op_buffer.cc
+index 78a6d21b8a810534177672e98e711483d6bb8361..1c4286abbcf9f9e7e410008004f3c51685afa78a 100644
+--- a/cc/paint/paint_op_buffer.cc
++++ b/cc/paint/paint_op_buffer.cc
+@@ -564,7 +564,7 @@ class ScopedSaveLayerDecodes {
+     DCHECK_GT(save_count_after, save_count_before);
+     DCHECK(!decodes.empty());
+     DCHECK(entries_.empty() || entries_.back().save_count < save_count_after);
+-    entries_.push_back({save_count_after, std::move(decodes)});
++    entries_.emplace_back(save_count_after, std::move(decodes));
+   }
+ 
+   void PopRestored() {
+@@ -575,7 +575,17 @@ class ScopedSaveLayerDecodes {
+ 
+  private:
+   struct Entry {
+-    int save_count = 0;
++    Entry(int count, absl::InlinedVector<ImageProvider::ScopedResult, 1>&& images)
++        : save_count(count), decodes(std::move(images)) {}
++
++    // ScopedResult owns a decode lock. InlinedVector declares a copy
++    // constructor even for move-only elements, so make vector growth move.
++    Entry(const Entry&) = delete;
++    Entry& operator=(const Entry&) = delete;
++    Entry(Entry&&) = default;
++    Entry& operator=(Entry&&) = default;
++
++    int save_count;
+     absl::InlinedVector<ImageProvider::ScopedResult, 1> decodes;
+   };
+ 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
 index 6149578b26303588af89e5f9230b3f65fc727296..ccd444601c6cb27240cbf3caf62ced9bdf01878c 100644
 --- a/chrome/BUILD.gn
@@ -38642,15 +38674,15 @@ index d5d504956ddbb15afa03b178509dcf89944a8434..1c91541e4d22f011c58f2b32f2a0294c
  // queue, and factory used to create a `SolidColorPoolBase` matching the
 diff --git a/ui/gl/experimental_dcomp_mingw.h b/ui/gl/experimental_dcomp_mingw.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f83a6845d671cc8a5cab1faeeddd035006a79586
+index 0000000000000000000000000000000000000000..c541808e0da0efcd8678be01ba94f179296dfc91
 --- /dev/null
 +++ b/ui/gl/experimental_dcomp_mingw.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,44 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
-+// MinGW: the one experimental DComp interface Chromium uses, from
++// MinGW: experimental DComp interfaces used by Chromium, from
 +// DirectX-Headers include/experimental-composition/experimental-dcomp.h.
 +// That header's overloads are in MSVC vtable order, so it is not used.
 +
@@ -38673,6 +38705,21 @@ index 0000000000000000000000000000000000000000..f83a6845d671cc8a5cab1faeeddd0350
 +__CRT_UUID_DECL(EXPERIMENTAL_IDCompositionDevice6,
 +                0x4ca97a18, 0xcbfd, 0x4b0d,
 +                0x89, 0xe1, 0xf7, 0xfa, 0x86, 0xd8, 0xd6, 0x3e)
++
++struct IDCompositionColorBrush;
++struct IDCompositionSurfaceBrush;
++
++#define INTERFACE EXPERIMENTAL_IDCompositionDevice7
++DECLARE_INTERFACE_IID_(EXPERIMENTAL_IDCompositionDevice7,
++                       EXPERIMENTAL_IDCompositionDevice6,
++                       "07B0BFD7-BBA5-4F37-8965-B9333275CA51") {
++  STDMETHOD(CreateColorBrush)(THIS_ IDCompositionColorBrush** brush) PURE;
++  STDMETHOD(CreateSurfaceBrush)(THIS_ IDCompositionSurfaceBrush** brush) PURE;
++};
++#undef INTERFACE
++__CRT_UUID_DECL(EXPERIMENTAL_IDCompositionDevice7,
++                0x07b0bfd7, 0xbba5, 0x4f37,
++                0x89, 0x65, 0xb9, 0x33, 0x32, 0x75, 0xca, 0x51)
 +
 +#endif  // UI_GL_EXPERIMENTAL_DCOMP_MINGW_H_
 diff --git a/ui/gl/init/BUILD.gn b/ui/gl/init/BUILD.gn
@@ -39205,36 +39252,4 @@ index 0087eab116892100dc26c9347bc6bf5c0239b5ac..e0c3af9701723f7362a9040c75d30ed3
 +#include "v8-local-handle.h"
  
  namespace webui_examples {
- 
-diff --git a/cc/paint/paint_op_buffer.cc b/cc/paint/paint_op_buffer.cc
-index 78a6d21b8a810534177672e98e711483d6bb8361..1c4286abbcf9f9e7e410008004f3c51685afa78a 100644
---- a/cc/paint/paint_op_buffer.cc
-+++ b/cc/paint/paint_op_buffer.cc
-@@ -564,7 +564,7 @@ class ScopedSaveLayerDecodes {
-     DCHECK_GT(save_count_after, save_count_before);
-     DCHECK(!decodes.empty());
-     DCHECK(entries_.empty() || entries_.back().save_count < save_count_after);
--    entries_.push_back({save_count_after, std::move(decodes)});
-+    entries_.emplace_back(save_count_after, std::move(decodes));
-   }
- 
-   void PopRestored() {
-@@ -575,7 +575,17 @@ class ScopedSaveLayerDecodes {
- 
-  private:
-   struct Entry {
--    int save_count = 0;
-+    Entry(int count, absl::InlinedVector<ImageProvider::ScopedResult, 1>&& images)
-+        : save_count(count), decodes(std::move(images)) {}
-+
-+    // ScopedResult owns a decode lock. InlinedVector declares a copy
-+    // constructor even for move-only elements, so make vector growth move.
-+    Entry(const Entry&) = delete;
-+    Entry& operator=(const Entry&) = delete;
-+    Entry(Entry&&) = default;
-+    Entry& operator=(Entry&&) = default;
-+
-+    int save_count;
-     absl::InlinedVector<ImageProvider::ScopedResult, 1> decodes;
-   };
  

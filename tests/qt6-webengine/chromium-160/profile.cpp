@@ -1,0 +1,189 @@
+// Public API checks with real pages, a loopback origin and disposable profiles.
+#include <QFile>
+#include <QApplication>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QWebChannel>
+#include <QWebEngineCookieStore>
+#include <QWebEngineFindTextResult>
+#include <QWebEnginePage>
+#include <QWebEnginePermission>
+#include <QWebEngineProfileBuilder>
+#include <QWebEngineView>
+#include <QtWebEngineCore/qtwebenginecoreglobal.h>
+
+#include <atomic>
+#include <memory>
+
+class ProfileTest : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir directory;
+    QTcpServer server;
+    QUrl origin;
+    QHash<QByteArray, QByteArray> cookies;
+
+    void respond(QTcpSocket *socket)
+    {
+        const auto headers = socket->peek(socket->bytesAvailable());
+        if (!headers.contains("\r\n\r\n"))
+            return;
+        const auto path = headers.split(' ').value(1);
+        cookies[path].clear();
+        for (const auto &line : headers.split('\n')) {
+            if (line.toLower().startsWith("cookie:"))
+                cookies[path] = line.mid(7).trimmed();
+        }
+        QByteArray response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                              "Connection: close\r\nCache-Control: no-store\r\n";
+        if (path == "/allow")
+            response += "Set-Cookie: token=first; Path=/; SameSite=Lax\r\n";
+        if (path == "/deny")
+            response += "Set-Cookie: token=blocked; Path=/; SameSite=Lax\r\n";
+        socket->write(response + "\r\n<!doctype html><title>test</title>"
+                                 "<p>apricot and apricot</p>");
+        socket->disconnectFromHost();
+    }
+
+    bool load(QWebEnginePage &page, const QString &path)
+    {
+        QSignalSpy loaded(&page, &QWebEnginePage::loadFinished);
+        page.load(origin.resolved(QUrl(path)));
+        return (loaded.size() || loaded.wait(30000)) && loaded.last().first().toBool()
+                && page.renderProcessPid() > 0;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        qInfo() << "Qt WebEngine Chromium" << qWebEngineChromiumVersion();
+        if (!qEnvironmentVariableIsSet("QT_PROBE_CONTROL"))
+            QCOMPARE(QByteArray(qWebEngineChromiumVersion()), QByteArray("160.0.8195.45"));
+        QVERIFY(directory.isValid());
+        connect(&server, &QTcpServer::newConnection, this, [this] {
+            while (auto *client = server.nextPendingConnection()) {
+                connect(client, &QTcpSocket::disconnected, client, &QObject::deleteLater);
+                connect(client, &QTcpSocket::readyRead, client, [this, client] { respond(client); });
+            }
+        });
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        origin = QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort()));
+    }
+
+    void cookieFilter()
+    {
+        // The network callback can run off the UI thread.
+        auto denied = std::make_shared<std::atomic<int>>(0);
+        QWebEngineProfile profile;
+        QVERIFY(profile.isOffTheRecord());
+        QWebEnginePage page(&profile);
+        QVERIFY(load(page, "/allow"));
+        QVERIFY(load(page, "/read"));
+        QCOMPARE(cookies.value("/read"), QByteArray("token=first"));
+        profile.cookieStore()->setCookieFilter([denied](const auto &) {
+            ++*denied;
+            return false;
+        });
+        QVERIFY(load(page, "/deny"));
+        QVERIFY(denied->load() > 0);
+        QVERIFY(cookies.contains("/deny") && cookies.value("/deny").isEmpty());
+        profile.cookieStore()->setCookieFilter({});
+        QVERIFY(load(page, "/restored"));
+        QCOMPARE(cookies.value("/restored"), QByteArray("token=first"));
+        QWebEngineProfile other;
+        QWebEnginePage isolated(&other);
+        QVERIFY(load(isolated, "/isolated"));
+        QVERIFY(cookies.contains("/isolated") && cookies.value("/isolated").isEmpty());
+    }
+
+    void permissions()
+    {
+        using State = QWebEnginePermission::State;
+        const auto type = QWebEnginePermission::PermissionType::Notifications;
+        QWebEngineProfileBuilder builder;
+        const auto data = directory.filePath("data");
+        builder.setPersistentStoragePath(data);
+        builder.setCachePath(directory.filePath("cache"));
+        builder.setPersistentPermissionsPolicy(
+                QWebEngineProfile::PersistentPermissionsPolicy::StoreOnDisk);
+        {
+            std::unique_ptr<QWebEngineProfile> profile(builder.createProfile("permissions"));
+            QVERIFY(profile && !profile->isOffTheRecord());
+            auto permission = profile->queryPermission(origin, type);
+            QCOMPARE(permission.state(), State::Ask);
+            permission.grant();
+            QCOMPARE(profile->queryPermission(origin, type).state(), State::Granted);
+            QWebEngineProfile other;
+            QCOMPARE(other.queryPermission(origin, type).state(), State::Ask);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(data + "/permissions.json"), 10000);
+        std::unique_ptr<QWebEngineProfile> profile(builder.createProfile("permissions"));
+        QVERIFY(profile);
+        auto permission = profile->queryPermission(origin, type);
+        QCOMPARE(permission.state(), State::Granted);
+        permission.deny();
+        QCOMPARE(profile->queryPermission(origin, type).state(), State::Denied);
+        permission.reset();
+        QCOMPARE(profile->queryPermission(origin, type).state(), State::Ask);
+        QVERIFY(profile->listPermissionsForOrigin(origin).isEmpty());
+    }
+
+    void findAndPrint()
+    {
+        QWebEngineProfile profile;
+        QWebEnginePage page(&profile);
+        QWebEngineView view(&page);
+        view.resize(600, 400);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        QVERIFY(load(page, "/print"));
+        QSignalSpy found(&page, &QWebEnginePage::findTextFinished);
+        page.findText("apricot");
+        QVERIFY(found.size() || found.wait(10000));
+        QCOMPARE(found.last().first().value<QWebEngineFindTextResult>().numberOfMatches(), 2);
+        auto pdf = std::make_shared<QByteArray>();
+        page.printToPdf([pdf](const QByteArray &bytes) { *pdf = bytes; });
+        QTRY_VERIFY_WITH_TIMEOUT(!pdf->isEmpty(), 30000);
+        QVERIFY(pdf->startsWith("%PDF-"));
+        QSignalSpy printed(&page, &QWebEnginePage::pdfPrintingFinished);
+        const auto path = directory.filePath("page.pdf");
+        page.printToPdf(path);
+        QVERIFY(printed.size() || printed.wait(30000));
+        QVERIFY(printed.last().at(1).toBool());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.read(5), QByteArray("%PDF-"));
+    }
+
+    void webChannel_data()
+    {
+        QTest::addColumn<int>("world");
+        QTest::newRow("main") << 0;
+        QTest::newRow("isolated") << 42;
+    }
+
+    void webChannel()
+    {
+        QFETCH(int, world);
+        QWebEngineProfile profile;
+        QObject bridge;
+        QWebChannel channel;
+        channel.registerObject("bridge", &bridge);
+        QWebEnginePage page(&profile);
+        page.setWebChannel(&channel, world);
+        QVERIFY(load(page, "/channel"));
+        QFile js(":/qtwebchannel/qwebchannel.js");
+        QVERIFY(js.open(QIODevice::ReadOnly));
+        page.runJavaScript(QString::fromUtf8(js.readAll()) + R"(
+            new QWebChannel(qt.webChannelTransport, channel => {
+                channel.objects.bridge.objectName = 'round trip';
+            });)", world);
+        QTRY_COMPARE_WITH_TIMEOUT(bridge.objectName(), QString("round trip"), 10000);
+    }
+};
+
+QTEST_MAIN(ProfileTest)
+#include "profile.moc"

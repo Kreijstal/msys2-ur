@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [cce59870](https://github.com/Kreijstal/chromium/commit/cce59870ca3280d177c5014ac073c61922aa0a15) | 1,444 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [951ebe04](https://github.com/Kreijstal/chromium/commit/951ebe04cfab96317353550b43004dd9005cfe58) | 1,444 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 cce59870ca3280d177c5014ac073c61922aa0a15
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 951ebe04cfab96317353550b43004dd9005cfe58
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -87,8 +87,8 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 3 of the 160.0.8195.45 base package for the
-common MinGW paint and module-relative Vulkan patches. The last three
+requires at least release 4 of the 160.0.8195.45 base package for the
+common MinGW paint, Vulkan and DirectComposition patches. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.

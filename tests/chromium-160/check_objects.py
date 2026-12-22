@@ -7,7 +7,10 @@ import shlex
 import subprocess
 from pathlib import Path
 
-COMMON = {"cc/paint/paint": ("paint_op_buffer",)}
+COMMON = {
+    "cc/paint/paint": ("paint_op_buffer",),
+    "ui/gl/gl": ("direct_composition_support",),
+}
 FRONTENDS = {
     "chromium": "chrome/chrome_initial",
     "electron": "electron/electron_lib",

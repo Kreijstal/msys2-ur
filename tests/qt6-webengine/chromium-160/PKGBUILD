@@ -65,7 +65,7 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
-             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-3"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-4"
              "${MINGW_PACKAGE_PREFIX}-cmake"
              "${MINGW_PACKAGE_PREFIX}-directx-headers"
              "${MINGW_PACKAGE_PREFIX}-qt6-tools"
@@ -113,7 +113,9 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         render.cmake
         response_files.py
         check_api.py
-        check_generated.py)
+        check_generated.py
+        check_profile.sh
+        profile.cpp)
 noextract=("${_archive}")
 sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'SKIP'
@@ -122,7 +124,7 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             '38f976011201c1c6434c2d247bf8f254d6ecc06c8f7579cf6edb35c2337a3d87'
             '821ced19a7c4eae1948bc9ff96908bd4f77fdad404bbb4ae3690e11d11e48cab'
             '755a02bb32306c2e54a70e03cbd0d5787949e40eacd29b9f219dc82d3a32562a'
-            '15a17425ea94e4c18444855edee0f0edd60b5818b2587d337c9a7ce16748c703'
+            'a45d22c18e3051848f32ef6cef32a01f768b45e4e1d2dfb482d4afa18cfdafff'
             '1e3c2377bc1055675de627e87d91ba452f5e837bdccd1ed5308241a7c8047c7b'
             'b491ef65edc6af6d3ba3982e4140476d7f54e4770093be07655b615bd4e668ca'
             '7388d27a81eb785a95eb24ed3c1226c051ff74acc6459a8274c3e61414f60c47'
@@ -130,11 +132,13 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'd70e76c4baba5d51b258cd049550a43eb0e537df8bd2837a324e00190ec9f87c'
             '78a1e8d1ea90d1d996b5c755b82690b487654a998c21cf174d0243a2822634c6'
             '8a9f7c2ecff48db7d2ad65c026b180b7380bd37612ee09536f85b7cf9f789e2f'
-            '3924399a3885879c6df170dd106281c70d30fce2236e644ca3066d45556c0fac'
+            '6da8a7e437a5ca06944842351d0b6d31a31150d75bd017b1880f4cfc2cd922b7'
             '27fc4a7f22fa996c5d289c0d9caca66c0eb1f077ec3475ac7ff267b45927360c'
             'c4f15bb1d9f398fcf995f888f1924db573f18c02ce6a8fc03e8d5bc3687fe06f'
             '13411ef8322e4938f8ae9c81c355bb44b10e3d9c14111a35ffedcee465a49f64'
-            '40f7ff573e476fe7afdf9c61efccc0d8c3bd930a2b01bfb2d70243eb37849b81')
+            '40f7ff573e476fe7afdf9c61efccc0d8c3bd930a2b01bfb2d70243eb37849b81'
+            '6fe0ddf290191e0d9432996f4d890b7d5175322845386e0c852bd3d0f80c6113'
+            '06272059c4ea87def5e39bc8c962e68eed49c6488f62d0bde9b39591509d059d')
 # Only Qt's browser, resource and Mojo additions come from its Chromium tree.
 # Keep the download names unique and pin every input, including both PNGs.
 _qtfiles=(
@@ -289,6 +293,7 @@ check() {
   test -s qt-build/bin/Qt6WebEngineQuick.dll
   test -s qt-build/bin/Qt6WebEngineWidgets.dll
   test -n "$(find qt-build -name QtWebEngineProcess.exe -print -quit)"
+  bash "${srcdir}/check_profile.sh" --link qt-build
 }
 
 package() {
@@ -301,7 +306,8 @@ package() {
   test -s "${_dest}/bin/QtWebEngineProcess.exe"
   install -Dm644 "${_qt}"/LICENSES/* "${_qt}/LICENSE.Chromium" \
     -t "${_dest}/share/licenses/${_realname}"
-  if find "${_dest}" \( -iname '*.debug' -o -iname 'icudtl.dat' -o -iname 'libv8*.dll' \
+  if find "${_dest}" \( -iname '*.debug' -o -iname 'Qt6Pdf*.dll' \
+      -o -iname 'icudtl.dat' -o -iname 'libv8*.dll' \
       -o -iname '*-c160.dll' -o -iname 'vk_swiftshader*' -o -iname 'vulkan-1.dll' \) \
       -print | grep .; then
     echo "Unexpected bundled dependencies or debug files" >&2

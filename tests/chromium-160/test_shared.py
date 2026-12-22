@@ -114,9 +114,9 @@ class SharedSources(unittest.TestCase):
                     self.assertIn("mingw-w64-ucrt-x86_64-v8-c160=16.0.141.27", deps)
                 if directory.parent == HERE or directory == QT:
                     # The integration patches include GCC's move-only lock
-                    # fix and the module-relative ANGLE paths for Qt.
+                    # fix, module-relative ANGLE paths and DirectComposition 7.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-3",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-4",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
