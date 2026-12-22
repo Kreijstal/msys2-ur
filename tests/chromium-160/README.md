@@ -143,6 +143,9 @@ python -B tests/chromium-160/compare_sources.py \
 ```
 
 The graph check includes both browser DLLs and the launcher dependencies.
+It requires all four application link commands to select the system
+libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus
+and FLAC. The URL-only Qt probe does not link the media stack.
 The source report expands the GN jumbo actions and compares SHA-256 hashes
 for direct C++ inputs to seven targets. A null value means a product omits
 the file. The report lists generated sources separately. Identical direct
@@ -202,10 +205,24 @@ two-track Matroska file through Chromium's in-memory protocol and
 checks that the tracks keep their own codecs.
 The probe decodes mono MP3, Opus, FLAC and AAC samples with the installed
 DLLs. It checks that Chromium rejects ALAC even when the library supports
-it. This check requires FFmpeg with the libmp3lame and libopus encoders.
+it. A second path reads a tone through Chromium's libFLAC sound handler
+and checks its sample rate, duration and amplitude. This test requires
+FFmpeg with the libmp3lame and libopus encoders.
 
 ```sh
 python -B tests/chromium-160/check_audio.py "$QT_OUT" "$electron/out" "$chrome/out"
+```
+
+Once the three builds have staged their Rust runtime libraries, check
+the system media imports using each application linker's library list.
+The test links and runs four small programs through the Chromium MinGW
+wrapper. Each uses all seven media libraries. The test compares loaded
+DLLs to installed files by identity. This can catch missing libraries
+before the application objects finish compiling.
+
+```sh
+python -B tests/chromium-160/check_media.py --prefix "$MINGW_PREFIX" \
+    --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT"
 ```
 
 To test the Node embedder separately in UCRT64, build the test executable
@@ -284,7 +301,8 @@ WebEngine DLLs and helper with GPU rendering disabled. It checks the
 application and the renderer that decoded the video. All three applications
 use the same [local media fixture](../v8-chromium/browser.html) to encode
 and decode an AV1 key frame, then verify the decoded pixel. The c160
-renderer audit requires the installed libaom and dav1d DLLs.
+renderer audit checks the identity of all seven media DLLs
+against the installed files and rejects mixed versions.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slot c160

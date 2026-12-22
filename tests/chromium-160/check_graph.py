@@ -35,6 +35,15 @@ CHROME_FILES = {
     "chrome_wer.dll",
 }
 ELECTRON_FILES = {"electron.exe", "electron_wer.dll"}
+MEDIA_LIBS = {
+    "-laom",
+    "-ldav1d",
+    "-lavcodec",
+    "-lavformat",
+    "-lavutil",
+    "-lFLAC",
+    "-lopus",
+}
 
 
 def check_angle(out, target):
@@ -185,20 +194,35 @@ def check_qt_objects(rule):
                 raise ValueError(f"expected exactly one Chromium object for {name}")
 
 
-def check_link(rule, installed=None):
-    # A host tool can bring in an import library without the application
-    # linking it. Inspect the final link edge separately from the input tree.
+def link_libraries(rule):
     lines = re.findall(r"^  libs = (.*)$", rule, re.MULTILINE)
     if len(lines) != 1:
         raise ValueError("expected one final link command")
-    libraries = set(re.findall(r"lib[\w.+-]+-c\d+\.dll\.a", lines[0]))
+    return [
+        token.replace("$:", ":").replace("$ ", " ")
+        for token in re.split(r"(?<!\$) +", lines[0])
+        if token
+    ]
+
+
+def check_link(rule, installed=None, *, media=True):
+    # A host tool can bring in an import library without the application
+    # linking it. Inspect the final link edge separately from the input tree.
+    flags = link_libraries(rule)
+    libraries = {
+        Path(token).name for token in flags if re.search(r"-c\d+\.dll\.a$", token)
+    }
     check_inputs("\n".join(libraries))
-    if "libv8_monolith.a" in lines[0] or "-lv8_monolith" in lines[0]:
+    if "-lv8_monolith" in flags or any(t.endswith("libv8_monolith.a") for t in flags):
         raise ValueError("static V8 in final link")
+    if media and (missing := MEDIA_LIBS.difference(flags)):
+        raise ValueError(
+            f"missing system media libraries in final link {sorted(missing)}"
+        )
     if installed is not None:
         linked = {
-            Path(token.replace("$:", ":").replace("$ ", " ")).resolve()
-            for token in re.split(r"(?<!\$) +", lines[0])
+            Path(token).resolve()
+            for token in flags
             if re.search(r"-c\d+\.dll\.a$", token)
         }
         if linked != installed:
@@ -267,7 +291,7 @@ def main():
         )
         check_inputs(inputs, out, args.prefix)
         rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
-        linked = check_link(rule, installed)
+        linked = check_link(rule, installed, media=target != "qt_url_probe")
         if target != "qt_url_probe":
             check_angle(out, target)
         if target == "chrome":

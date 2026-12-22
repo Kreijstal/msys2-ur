@@ -621,7 +621,7 @@ class LinkGraph(unittest.TestCase):
             prefix = root / "test prefix"
             imports = {prefix / name for name in names}
             paths = " ".join(path.as_posix().replace(" ", "$ ") for path in imports)
-            rule = f"  libs = {paths}\n"
+            rule = f"  libs = {paths} -laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus\n"
             self.assertEqual(check_graph.check_link(rule, imports), names)
             with self.assertRaisesRegex(ValueError, "wrong SDK import paths"):
                 check_graph.check_link(rule.replace("test$ prefix", "fixture"), imports)
@@ -630,15 +630,28 @@ class LinkGraph(unittest.TestCase):
 
     def test_application_link(self):
         libs = " ".join(check_graph.REQUIRED)
-        rule = f"build app: link | {libs}\n  libs = {libs}\n"
+        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus"
+        rule = f"build app: link | {libs}\n  libs = {libs} {media}\n"
         self.assertEqual(check_graph.check_link(rule), check_graph.REQUIRED)
         for bad in (
             f"build app: link | {libs}\n  libs = -lz\n",
-            f"  libs = {libs} -lv8_monolith\n",
-            f"  libs = {libs} libv8-c159.dll.a\n",
+            f"  libs = {libs} {media} -lv8_monolith\n",
+            f"  libs = {libs} {media} libv8-c159.dll.a\n",
         ):
             with self.assertRaises(ValueError):
                 check_graph.check_link(bad)
+
+    def test_system_media_links(self):
+        libs = " ".join(check_graph.REQUIRED)
+        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus"
+        probe = f"  libs = {libs}\n"
+        for flag in media.split():
+            rule = probe.rstrip() + " " + media.replace(flag, flag + "_private") + "\n"
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "media"):
+                check_graph.check_link(rule)
+        self.assertEqual(
+            check_graph.check_link(probe, media=False), check_graph.REQUIRED
+        )
 
     def test_inputs(self):
         inputs = "\n".join(
