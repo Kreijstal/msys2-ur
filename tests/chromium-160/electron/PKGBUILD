@@ -200,6 +200,7 @@ check() (
 
 _stage_electron() {
   local _out="${srcdir}/out" _dest=$1
+  test -f "${_out}/locales/en-US.pak" || return 1
   install -Dm755 "${_out}"/{electron.exe,electron_wer.dll} -t "${_dest}"
   # With static ANGLE these DLLs contain only Chromium's dummy_stub.o.
   if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
@@ -208,7 +209,9 @@ _stage_electron() {
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"
   printf '%s' "${_electron}" > "${_dest}/version"
-  cp -r "${_out}/locales" "${_out}/resources" "${_dest}/"
+  # The inspector overlay is packed into resources.pak during the build.
+  install -Dm644 "${_out}"/locales/*.pak -t "${_dest}/locales"
+  install -Dm644 "${_out}/resources/default_app.asar" -t "${_dest}/resources"
   test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
 }
 

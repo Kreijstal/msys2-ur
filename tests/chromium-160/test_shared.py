@@ -228,8 +228,10 @@ class ApplicationStaging(unittest.TestCase):
                         cwd=recipe_dir,
                         check=True,
                     )
-                    hook = Path(tmp) / "usr/share/libalpm/hooks" / (
-                        f"mingw-w64-ucrt-x86_64-{product}-sandbox-c160.hook"
+                    hook = (
+                        Path(tmp)
+                        / "usr/share/libalpm/hooks"
+                        / (f"mingw-w64-ucrt-x86_64-{product}-sandbox-c160.hook")
                     )
                     lines = hook.read_text().splitlines()
                     self.assertIn("When = PostTransaction", lines)
@@ -262,8 +264,10 @@ class ApplicationStaging(unittest.TestCase):
             ],
             cwd=HERE / product,
             check=False,
+            capture_output=True,
+            text=True,
         )
-        self.assertEqual(result.returncode, 0 if success else 1)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
 
     def test_isolated_staging(self):
         shared = {
@@ -271,15 +275,30 @@ class ApplicationStaging(unittest.TestCase):
             "chrome_200_percent.pak",
             "resources.pak",
             "locales/en-US.pak",
+            "locales/pt-BR.pak",
+            "locales/pt-BR_FEMININE.pak",
         }
         electron = check_graph.ELECTRON_FILES | {"resources/default_app.asar"}
-        browser = check_graph.CHROME_FILES
+        browser = check_graph.CHROME_FILES | {
+            f"{VERSION}.manifest",
+            "MEIPreload/manifest.json",
+            "MEIPreload/preloaded_data.pb",
+            "IwaKeyDistribution/manifest.json",
+            "IwaKeyDistribution/iwa-key-distribution.pb",
+        }
         angle = {"libEGL.dll", "libGLESv2.dll"}
         external = {
             "base-c160.dll",
             "libv8-c160.dll",
             "vk_swiftshader.dll",
             "vulkan-1.dll",
+            "locales/en-US.pak.info",
+            "locales/stray.debug",
+            "resources/inspector_overlay/inspector_overlay_resources.grd",
+            "resources/inspector_overlay/main.js",
+            "resources/old-c159.dll",
+            "MEIPreload/stale.pb",
+            "IwaKeyDistribution/stale.json",
         }
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -310,8 +329,25 @@ class ApplicationStaging(unittest.TestCase):
                     self.assertEqual(installed, files | shared)
             for product, subdir in (("electron", "resources"), ("chromium", "locales")):
                 with self.subTest(product=product, private_dll=True):
-                    (out / subdir / "private-C160.DLL").touch()
-                    self.stage(root, product, root / product, success=False)
+                    dest = root / product
+                    (dest / subdir).mkdir(parents=True)
+                    (dest / subdir / "private-C160.DLL").touch()
+                    self.stage(root, product, dest, success=False)
+            for product, name in (
+                ("electron", "resources/default_app.asar"),
+                ("chromium", f"{VERSION}.manifest"),
+                ("chromium", "IwaKeyDistribution/iwa-key-distribution.pb"),
+                ("chromium", "MEIPreload/preloaded_data.pb"),
+                ("chromium", "locales/en-US.pak"),
+                ("electron", "locales/en-US.pak"),
+            ):
+                with self.subTest(product=product, missing=name):
+                    (out / name).unlink()
+                    try:
+                        dest = root / "incomplete" / product / name
+                        self.stage(root, product, dest, success=False)
+                    finally:
+                        (out / name).touch()
 
 
 class ElectronBuild(unittest.TestCase):
@@ -422,7 +458,8 @@ class SourceComparison(unittest.TestCase):
         )
         manifests, descriptors = check_webui.read_graph([command, rule, grd])
         self.assertEqual(
-            manifests[manifest]["files"], ["web.js.code_cache", "sub/other.js.code_cache"]
+            manifests[manifest]["files"],
+            ["web.js.code_cache", "sub/other.js.code_cache"],
         )
         self.assertIn(Path("gen/web/code_cache_resources.grd"), descriptors)
         for lines in (
@@ -498,6 +535,33 @@ class SourceComparison(unittest.TestCase):
 
 
 class LinkGraph(unittest.TestCase):
+    def test_application_resources(self):
+        common = {
+            "chrome_100_percent.pak",
+            "chrome_200_percent.pak",
+            "resources.pak",
+            "locales/en-US.pak",
+        }
+        specific = {
+            "chrome": {
+                f"{VERSION}.manifest",
+                "IwaKeyDistribution/manifest.json",
+                "IwaKeyDistribution/iwa-key-distribution.pb",
+                "MEIPreload/manifest.json",
+                "MEIPreload/preloaded_data.pb",
+            },
+            "electron": {"resources/default_app.asar"},
+        }
+        for target, extra in specific.items():
+            paths = common | extra
+            check_graph.check_resources(target, paths)
+            for name in paths:
+                with (
+                    self.subTest(target=target, missing=name),
+                    self.assertRaisesRegex(ValueError, "missing runtime data"),
+                ):
+                    check_graph.check_resources(target, paths - {name})
+
     def test_module_relative_vulkan_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

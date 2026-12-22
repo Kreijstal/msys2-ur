@@ -85,10 +85,38 @@ def check_runtime(target, rule):
         )
 
 
-def check_inputs(inputs, out=None, prefix=None):
+def check_resources(target, paths):
+    """Keep package staging in sync with the files Ninja actually produces."""
+    required = {
+        "chrome_100_percent.pak",
+        "chrome_200_percent.pak",
+        "resources.pak",
+        "locales/en-US.pak",
+    }
+    if target == "chrome":
+        required.update(
+            {
+                "160.0.8195.45.manifest",
+                "IwaKeyDistribution/manifest.json",
+                "IwaKeyDistribution/iwa-key-distribution.pb",
+                "MEIPreload/manifest.json",
+                "MEIPreload/preloaded_data.pb",
+            }
+        )
+    elif target == "electron":
+        required.add("resources/default_app.asar")
+    else:
+        raise ValueError(f"Unknown browser target {target}")
+    if missing := required - paths:
+        raise ValueError(f"{target} missing runtime data {sorted(missing)}")
+
+
+def check_inputs(inputs, out=None, prefix=None, *, target=None):
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
     }
+    if target in {"chrome", "electron"}:
+        check_resources(target, paths)
     missing = REQUIRED - {PurePosixPath(path).name for path in paths}
     if missing:
         raise ValueError(f"missing shared libraries {sorted(missing)}")
@@ -289,7 +317,7 @@ def main():
         inputs = subprocess.check_output(
             ["ninja", "-C", str(out), "-t", "inputs", target], text=True
         )
-        check_inputs(inputs, out, args.prefix)
+        check_inputs(inputs, out, args.prefix, target=target)
         rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
         linked = check_link(rule, installed, media=target != "qt_url_probe")
         if target != "qt_url_probe":
