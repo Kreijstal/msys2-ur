@@ -22781,10 +22781,23 @@ index 27b569104d9c13db8c3ef1da866ab1f776f99552..98fb73ff3e67e652825a74e57887a889
 +
  #endif  // MEDIA_CDM_WIN_MEDIA_FOUNDATION_CDM_H_
 diff --git a/media/ffmpeg/ffmpeg_common.cc b/media/ffmpeg/ffmpeg_common.cc
-index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd798121c27240 100644
+index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..713dff93c044cc5fb05e68fdd8c656ce47ce7df1 100644
 --- a/media/ffmpeg/ffmpeg_common.cc
 +++ b/media/ffmpeg/ffmpeg_common.cc
-@@ -242,9 +242,11 @@ static VideoCodec CodecIDToVideoCodec(AVCodecID codec_id) {
+@@ -4,6 +4,12 @@
+ 
+ #include "media/ffmpeg/ffmpeg_common.h"
+ 
++#if BUILDFLAG(USE_SYSTEM_FFMPEG)
++extern "C" {
++#include <libavutil/avstring.h>
++}
++#endif
++
+ #include "base/containers/span.h"
+ #include "base/hash/sha1.h"
+ #include "base/logging.h"
+@@ -242,9 +248,11 @@ static VideoCodec CodecIDToVideoCodec(AVCodecID codec_id) {
        return VideoCodec::kVP9;
      case AV_CODEC_ID_AV1:
        return VideoCodec::kAV1;
@@ -22798,7 +22811,7 @@ index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd7981
        DVLOG(1) << "Unknown video CodecID: " << codec_id;
    }
    return VideoCodec::kUnknown;
-@@ -268,8 +270,11 @@ AVCodecID VideoCodecToCodecID(VideoCodec video_codec) {
+@@ -268,8 +276,11 @@ AVCodecID VideoCodecToCodecID(VideoCodec video_codec) {
        return AV_CODEC_ID_VP9;
      case VideoCodec::kAV1:
        return AV_CODEC_ID_AV1;
@@ -22812,7 +22825,7 @@ index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd7981
      default:
        DVLOG(1) << "Unknown VideoCodec: " << video_codec;
    }
-@@ -357,6 +362,7 @@ SampleFormat AVSampleFormatToSampleFormat(AVSampleFormat sample_format,
+@@ -357,6 +368,7 @@ SampleFormat AVSampleFormatToSampleFormat(AVSampleFormat sample_format,
          case AV_CODEC_ID_PCM_F32LE:
            return kSampleFormatF32;
          default:
@@ -22820,7 +22833,7 @@ index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd7981
        }
        DVLOG(1) << "Unknown AVSampleFormat: " << sample_format;
    }
-@@ -797,7 +803,7 @@ bool AVStreamToVideoDecoderConfig(const AVStream* stream,
+@@ -797,7 +809,7 @@ bool AVStreamToVideoDecoderConfig(const AVStream* stream,
      // TODO(hubbe): Skip this inference for all codecs.
      if (codec_context->codec_id != AV_CODEC_ID_VP9 &&
          codec_context->codec_id != AV_CODEC_ID_AV1 &&
@@ -22829,6 +22842,45 @@ index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd7981
        // Otherwise, assume that SD video is usually Rec.601, and HD is usually
        // Rec.709.
        color_space = (natural_size.height() < 720) ? VideoColorSpace::REC601()
+@@ -1179,6 +1191,22 @@ const char* GetAllowedAudioDecoders() {
+   return kAllowedAudioCodecs.data();
+ }
+ 
++#if BUILDFLAG(USE_SYSTEM_FFMPEG)
++const AVCodec* FindAllowedAudioDecoder(AVCodecID id) {
++  // Match whole decoder names, just like avcodec_open2's codec_whitelist.
++  // For example, MP3 can default to mp3float while Chromium enables mp3.
++  void* state = nullptr;
++  while (const AVCodec* codec = av_codec_iterate(&state)) {
++    if (codec->id == id && codec->type == AVMEDIA_TYPE_AUDIO &&
++        av_codec_is_decoder(codec) &&
++        av_match_list(codec->name, GetAllowedAudioDecoders(), ',') > 0) {
++      return codec;
++    }
++  }
++  return nullptr;
++}
++#endif
++
+ base::TimeDelta ConvertStreamTimestamp(const AVRational& time_base,
+                                        int64_t timestamp) {
+   if (timestamp == kNoFFmpegTimestamp) {
+diff --git a/media/ffmpeg/ffmpeg_common.h b/media/ffmpeg/ffmpeg_common.h
+index c8760c378efcc2b8307c2d49e071261b2e17eca0..86da9eb835769be500efa829d87cb2b88e14320b 100644
+--- a/media/ffmpeg/ffmpeg_common.h
++++ b/media/ffmpeg/ffmpeg_common.h
+@@ -232,6 +232,11 @@ MEDIA_EXPORT int32_t HashCodecName(const char* codec_name);
+ // Returns the list of allowed decoders for audio.
+ MEDIA_EXPORT const char* GetAllowedAudioDecoders();
+ 
++#if BUILDFLAG(USE_SYSTEM_FFMPEG)
++// Returns a decoder for this audio codec from Chromium's allowlist, or null.
++MEDIA_EXPORT const AVCodec* FindAllowedAudioDecoder(AVCodecID id);
++#endif
++
+ // Converts an FFmpeg timestamp in the given `time_base` to a `base::TimeDelta`.
+ // This function is a convenience wrapper around `ConvertFromTimeBase`.
+ MEDIA_EXPORT base::TimeDelta ConvertStreamTimestamp(const AVRational& time_base,
 diff --git a/media/ffmpeg/ffmpeg_common_unittest.cc b/media/ffmpeg/ffmpeg_common_unittest.cc
 index 9471dc8d12f8f319a93bc37d918e8a1486596f11..2d9ae604ee5535378d5dc0b00859a1f049abefd7 100644
 --- a/media/ffmpeg/ffmpeg_common_unittest.cc
@@ -22855,6 +22907,22 @@ index dd70020466d9b4b5548f880383309619dc8e7c4f..6f86d78c88e4f7e3bcf45bbdfbd145a3
      sources += [
        "win/media_foundation_audio_decoder.cc",
        "win/media_foundation_audio_decoder.h",
+diff --git a/media/filters/ffmpeg_audio_decoder.cc b/media/filters/ffmpeg_audio_decoder.cc
+index 8f9bffc0a077028ea7cb1373f803d89e608d2bc5..6afd913dda41b183daea8fb0d2bd42299a12f52f 100644
+--- a/media/filters/ffmpeg_audio_decoder.cc
++++ b/media/filters/ffmpeg_audio_decoder.cc
+@@ -425,7 +425,11 @@ bool FFmpegAudioDecoder::ConfigureDecoder(const AudioDecoderConfig& config) {
+     }
+   }
+ 
++#if BUILDFLAG(USE_SYSTEM_FFMPEG)
++  const AVCodec* codec = FindAllowedAudioDecoder(codec_context_->codec_id);
++#else
+   const AVCodec* codec = avcodec_find_decoder(codec_context_->codec_id);
++#endif
+   if (!codec ||
+       avcodec_open2(codec_context_.get(), codec, &codec_options) < 0) {
+ #if DCHECK_ALWAYS_ON
 diff --git a/media/filters/ffmpeg_demuxer.cc b/media/filters/ffmpeg_demuxer.cc
 index b789aa4d8e1c0c93cfaca0d9ffe8c1c5c990526b..b0a429f9dfb96683c32562926591dd8903150d0c 100644
 --- a/media/filters/ffmpeg_demuxer.cc
@@ -22911,18 +22979,10 @@ index b789aa4d8e1c0c93cfaca0d9ffe8c1c5c990526b..b0a429f9dfb96683c32562926591dd89
        stream->discard = AVDISCARD_ALL;
        continue;
 diff --git a/media/filters/ffmpeg_glue.cc b/media/filters/ffmpeg_glue.cc
-index a8fb5de0b5a99198c901e81a2df54d7fcb9c7dd2..9ce8e135e51b5efa5355d11a2f9174969d949b62 100644
+index a8fb5de0b5a99198c901e81a2df54d7fcb9c7dd2..a6c4586fd8a5ce5100abd1cc8e9d285125de8ff5 100644
 --- a/media/filters/ffmpeg_glue.cc
 +++ b/media/filters/ffmpeg_glue.cc
-@@ -9,6 +9,7 @@
- 
- #include "base/check_op.h"
- #include "base/compiler_specific.h"
-+#include "base/logging.h"
- #include "base/metrics/histogram_functions.h"
- #include "base/notreached.h"
- #include "base/numerics/safe_conversions.h"
-@@ -117,7 +118,9 @@ FFmpegGlue::FFmpegGlue(FFmpegURLProtocol* protocol) {
+@@ -117,7 +117,9 @@ FFmpegGlue::FFmpegGlue(FFmpegURLProtocol* protocol) {
  
    // We don't allow H.264 parsing during demuxing since we have our own parser
    // and the ffmpeg one increases memory usage unnecessarily.
@@ -22932,34 +22992,28 @@ index a8fb5de0b5a99198c901e81a2df54d7fcb9c7dd2..9ce8e135e51b5efa5355d11a2f917496
  
    // Ensures format parsing errors will bail out. From an audit on 11/2017, all
    // instances were real failures. Solves bugs like http://crbug.com/710791.
-@@ -216,6 +219,31 @@ bool FFmpegGlue::OpenContext(bool is_local_file) {
+@@ -216,6 +218,25 @@ bool FFmpegGlue::OpenContext(bool is_local_file) {
    CHECK_NE(container_, container_names::MediaContainerName::kContainerUnknown);
    LogContainer(is_local_file, container_);
  
-+#if BUILDFLAG(IS_QTWEBENGINE) && BUILDFLAG(USE_SYSTEM_FFMPEG)
-+  // 'avformat_find_stream_info' is not aware of the whitelisted codecs.
-+  // However it respects the codecs set in the format_context.
-+  // Try to force the correct codecs here at context creation.
-+  // https://ffmpeg.org/doxygen/7.0/structAVFormatContext.html#a52f39351b15890ef57cc6ff0ec9ab42d
-+  // https://ffmpeg.org/doxygen/7.0/structAVFormatContext.html#ae5e087f4623b907517c0f7dd8327387d
-+
-+  for (int i = 0; i < format_context_->nb_streams; i++) {
-+    AVCodecParameters *params = format_context_->streams[i]->codecpar;
-+    if (!params)
++#if BUILDFLAG(USE_SYSTEM_FFMPEG)
++  // Stream probing uses the first registered decoder by default. A system
++  // FFmpeg can register other implementations before the allowed one.
++  // AVFormatContext has one override for all audio streams.
++  const AVCodec* preferred = nullptr;
++  for (unsigned i = 0; i < format_context_->nb_streams; ++i) {
++    const AVCodecParameters* params = format_context_->streams[i]->codecpar;
++    if (!params || params->codec_type != AVMEDIA_TYPE_AUDIO) {
 +      continue;
-+    const AVCodec* audio_codec =
-+        FindDecoder(params->codec_id, GetAllowedAudioDecoders());
-+    if (audio_codec) {
-+      if (format_context_->audio_codec &&
-+          format_context_->audio_codec != audio_codec) {
-+        LOG(INFO) << "Conflicting codecs " << format_context_->audio_codec->name
-+                  << ", " << audio_codec->name;
-+        format_context_->audio_codec = nullptr;
-+        break;
-+      }
-+      format_context_->audio_codec = audio_codec;
 +    }
++    const AVCodec* decoder = FindAllowedAudioDecoder(params->codec_id);
++    if (!decoder || (preferred && preferred != decoder)) {
++      preferred = nullptr;
++      break;
++    }
++    preferred = decoder;
 +  }
++  format_context_->audio_codec = preferred;
 +#endif
    return true;
  }

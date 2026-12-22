@@ -11,7 +11,7 @@ COMMON = {
     "cc/paint/paint": ("paint_op_buffer",),
     "gpu/command_buffer/service/gles2_sources": ("d3d_image_backing",),
     "media/ffmpeg/ffmpeg": ("ffmpeg_common",),
-    "media/filters/filters": ("ffmpeg_demuxer",),
+    "media/filters/filters": ("ffmpeg_audio_decoder", "ffmpeg_demuxer", "ffmpeg_glue"),
     "services/webnn/public/cpp/win": ("platform_functions_win",),
     "third_party/blink/renderer/platform/character_data_generator": (
         "character_property_data_generator",
