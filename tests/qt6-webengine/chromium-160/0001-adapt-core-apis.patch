@@ -636,10 +636,18 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d6a8ff4856ecf7b6c17a3b262bb42539
  
      // Since component extension resources are included in
 diff --git a/src/core/net/cookie_monster_delegate_qt.cpp b/src/core/net/cookie_monster_delegate_qt.cpp
-index 06e063428aa151757e56bec92147ea1256646fa5..8d038594f0047b484b0799e6ac1e88b6535b78c3 100644
+index 06e063428aa151757e56bec92147ea1256646fa5..0d0ee92529789e19c7c840a79caca26e7d9d92e2 100644
 --- a/src/core/net/cookie_monster_delegate_qt.cpp
 +++ b/src/core/net/cookie_monster_delegate_qt.cpp
-@@ -38,9 +38,9 @@ public:
+@@ -5,6 +5,7 @@
+ #include "cookie_monster_delegate_qt.h"
+ 
+ #include "base/functional/bind.h"
++#include "base/logging.h"
+ #include "net/cookies/cookie_util.h"
+ #include "services/network/public/mojom/cookie_manager.mojom.h"
+ 
+@@ -38,9 +39,9 @@ public:
      CookieAccessFilter(CookieMonsterDelegateQt *delegate) : m_delegate(delegate) { }
      ~CookieAccessFilter() override = default;
  
@@ -651,7 +659,7 @@ index 06e063428aa151757e56bec92147ea1256646fa5..8d038594f0047b484b0799e6ac1e88b6
          std::move(callback).Run(allow);
      }
  
-@@ -170,13 +170,17 @@ void CookieMonsterDelegateQt::setHasFilter(bool hasFilter)
+@@ -170,13 +171,17 @@ void CookieMonsterDelegateQt::setHasFilter(bool hasFilter)
          if (!m_filterReceiver.is_bound())
              m_mojoCookieManager->SetRemoteFilter(m_filterReceiver.BindNewPipeAndPassRemote());
      } else {
@@ -1503,3 +1511,19 @@ index 21fb64ff810a7572ba9f25d1b79c96fa548df853..4db2124620e0873b58a73b08dd33cd1f
  };
  
  namespace base {
+diff --git a/src/core/renderer_host/web_channel_ipc_transport_host.h b/src/core/renderer_host/web_channel_ipc_transport_host.h
+index 643d85d6c3e6940ce6512a19bf6b12a90e94ef5b..7139fd0dd46c0f86c54b352c0fca16788c9609e4 100644
+--- a/src/core/renderer_host/web_channel_ipc_transport_host.h
++++ b/src/core/renderer_host/web_channel_ipc_transport_host.h
+@@ -7,6 +7,11 @@
+ 
+ #include "qtwebenginecoreglobal.h"
+ 
++#if defined(Q_OS_WIN)
++// Give Chromium and QUuid the platform GUID definition before either declares REFGUID.
++#include <guiddef.h>
++#endif
++
+ #include "content/public/browser/render_frame_host_receiver_set.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"

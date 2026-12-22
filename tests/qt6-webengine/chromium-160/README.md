@@ -98,6 +98,7 @@ export QT_BUILD_DIR="$QT_WORK/qt-build"
 QT_OUT="$QT_BUILD_DIR/src/core/Release/AMD64"
 CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
+python -B "$q/check_private.py" "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
 OUT_DIR="$QT_WORK/url" bash "$q/url-probe/run.sh" --prepared "$QT_SRC" "$CHROMIUM_SRC"
 OUT_DIR="$QT_WORK/mojo" bash "$q/mojo-probe/run.sh" "$CHROMIUM_SRC"
@@ -111,6 +112,14 @@ covers moc, the extension schema, Mojo interfaces and resource packs.
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. The dry run checks dependency ordering without linking.
+`check_private.py` compiles seven private sources covering cookie policy,
+the renderer, content settings and both WebChannel endpoints. It uses
+the GN compile commands, asks GCC for dependencies, and builds missing
+generated headers with Ninja. Logs and objects go in `$QT_OUT/private-check`
+so the check cannot satisfy an ordinary build with a stale object.
+Pass one or more source basenames such as `web_channel_ipc_transport_host`
+after the output directory to narrow the check.
+
 The two UCRT64 probes run from temporary directories containing only the
 test executable. They report the loaded modules and compare their file
 identities with the packages installed in the UCRT64 prefix.
