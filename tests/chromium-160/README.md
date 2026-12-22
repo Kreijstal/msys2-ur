@@ -7,6 +7,37 @@ pins this revision. The application recipes here are candidates. Keep the
 released application recipes in place until the tests below pass.
 See the [Windows build results and open work](validation.md).
 
+## Matching source forks
+
+The `mingw/160` branches carry the common MinGW port. The package applies
+the same changes to the pinned source archive. The Electron and Qt
+overlays stay in their respective recipes.
+
+| Fork | Upstream revision | Port commit | Files changed |
+| --- | --- | --- | ---: |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [cce59870](https://github.com/Kreijstal/chromium/commit/cce59870ca3280d177c5014ac073c61922aa0a15) | 1,444 |
+| [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [1e31dea6](https://github.com/Kreijstal/angle/commit/1e31dea694cc9a77691653398edf884a826714dc) | 9 |
+
+To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
+and `ANGLE_FORK` to clones containing both commits in the corresponding
+row. The temporary indexes leave both checkouts untouched.
+
+```sh
+set -e
+patches="$PWD/mingw-w64-chromium-base-c160"
+verify_port() (
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  export GIT_INDEX_FILE="$tmp/index"
+  cd "$1"
+  git read-tree "$3^"
+  git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
+  git diff-index --cached --exit-code "$3" --
+)
+verify_port "$CHROMIUM_FORK" chromium cce59870ca3280d177c5014ac073c61922aa0a15
+verify_port "$ANGLE_FORK" angle 1e31dea694cc9a77691653398edf884a826714dc
+```
+
 ## What is shared
 
 * [v8-c160](../../mingw-w64-v8-c160) builds V8 16.0.141.27 once as DLLs.
