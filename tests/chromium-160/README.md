@@ -72,6 +72,11 @@ The application recipes test the files that would ship in an isolated
 directory. Chromium exercises both renderer modes with separate profiles.
 Electron checks its Electron, Chromium and Node versions in Node mode. The
 SDK DLLs, Vulkan loader and SwiftShader come from the UCRT64 prefix.
+Both recipes install locale packs without the build metadata. Chromium
+also ships its version manifest, media engagement data and isolated web
+app key distribution. Electron installs its default app archive. Run
+`python -B tests/chromium-160/test_shared.py ApplicationStaging LinkGraph.test_application_resources`
+to check the staging rules without a full link.
 
 ## Reproduce the checks
 

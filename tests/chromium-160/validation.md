@@ -168,8 +168,7 @@ recheck detected older generator copies in all four output directories,
 then stale ANGLE defines in the running Electron and Qt builds. The 16
 generator copies differed only in PE metadata. After refreshing them,
 the check passed against Chromium, the Qt URL probe and freshly
-generated Electron and Qt graphs with the original arguments. Recheck
-the final output directories after Ninja regenerates them.
+generated Electron and Qt graphs with the original arguments.
 
 ```sh
 for app in electron qt; do
@@ -192,11 +191,29 @@ python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucr
 
 The Electron build resumed after the compiler fixes and regenerated
 its graph. The four checks below passed with SDK revisions 8 through 12, including
-the four generator executables in each graph. Qt's main build must
-repeat the check after regenerating its own output directory.
+the four generator executables in each graph.
 
 ```sh
 python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt native-qt/graph7 --qt-probe native-qt/url-out
+```
+
+On 23 December the graph check passed again against all three active
+output directories and the Qt URL probe. The reconfigured Qt response
+files matched 143,334 WebEngineCore inputs and 4,915 converter inputs.
+The Chromium graph includes the version manifest, the two MEI preload
+files and the two isolated web app key distribution files. The Electron
+graph includes `resources/default_app.asar`.
+
+The staging test failed when Chromium omitted the five data files and
+when the recipes copied locale metadata and generated inspector sources.
+After switching to explicit runtime files, the tests passed on Linux
+and UCRT64. They cover both static and dynamic ANGLE, language variants,
+missing resources and private SDK DLLs. They use small files to exercise
+the recipes before the final link.
+
+```sh
+python -B port/tests/chromium-160/test_shared.py ApplicationStaging LinkGraph.test_application_resources
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
 ```
 
 The individual compile checks produced 2 Chromium, 6 Electron and 48 Qt

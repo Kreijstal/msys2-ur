@@ -126,15 +126,22 @@ check() (
 
 _stage_browser() {
   local _out="${srcdir}/out" _dest=$1
+  # A previous build can leave metadata and private DLLs under out/.
+  test -f "${_out}/locales/en-US.pak" || return 1
   install -Dm755 "${_out}"/{chrome,chrome_proxy,chrome_pwa_launcher}.exe \
     "${_out}"/{chrome,chrome_elf,chrome_renderer,chrome_wer}.dll -t "${_dest}"
   # Static ANGLE builds produce empty DLL stubs for upstream build tools.
   if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
     install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
   fi
+  # Match chrome/installer/mini_installer/chrome.release for this build.
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
-    -t "${_dest}"
-  cp -r "${_out}/locales" "${_dest}/"
+    "${_out}/${_chromiumver}.manifest" -t "${_dest}"
+  install -Dm644 "${_out}"/locales/*.pak -t "${_dest}/locales"
+  install -Dm644 "${_out}"/MEIPreload/{manifest.json,preloaded_data.pb} \
+    -t "${_dest}/MEIPreload"
+  install -Dm644 "${_out}"/IwaKeyDistribution/{manifest.json,iwa-key-distribution.pb} \
+    -t "${_dest}/IwaKeyDistribution"
   test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
 }
 
