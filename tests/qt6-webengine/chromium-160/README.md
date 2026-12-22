@@ -108,7 +108,8 @@ checks the input files without compiling. The full build uses the usual
 Run `bash test_staging.sh` in the same directory to check the package
 layout without compiling Chromium. The test uses CMake and Ninja, stages
 files under a path containing spaces and verifies that the helper lands
-beside the Qt DLLs in `ucrt64/bin`.
+beside the Qt DLLs in `ucrt64/bin`. It also checks the dictionary tool's
+location and rejects a staged `Qt6WebEngineCore.debug`.
 
 Start from an unmodified Qt checkout and a new work directory. Install the
 matching V8 and Chromium base packages. Set CHROMIUM_INPUTS to the directory
@@ -139,6 +140,25 @@ Qt's Vulkan compositor needs Chromium's Vulkan format conversion code
 even when ANGLE already has a Vulkan backend. The test checks both
 `gpu/vulkan/buildflags.h` and `ui/gl/buildflags.h` for Vulkan support and
 verifies that the build enables Win32 Vulkan handles.
+
+### Dictionary converter
+
+The converter needs QtCore, Chromium base and Hunspell. Its CMake target
+can build before the WebEngine DLL. Run this in the UCRT64 shell after
+configuration, while no other Ninja job is using the same build directory.
+
+```sh
+ninja -C "$QT_BUILD_DIR" -j2 qwebengine_convert_dict
+(source "$q/PKGBUILD"
+ _test_dictionary "$QT_BUILD_DIR/share/qt6/bin/qwebengine_convert_dict.exe")
+```
+
+The test copies just the executable to a temporary directory, checks
+the shared base and internationalization imports, then converts a UTF-8
+word list with a suffix rule. Hunspell verifies the words and affixes
+before the test checks the binary dictionary signature.
+
+### Clipboard and extensions
 
 On Windows, Chromium's native clipboard owns `Clipboard::Create`. The
 graph check requires `clipboard_win.cc` and rejects Qt's second clipboard

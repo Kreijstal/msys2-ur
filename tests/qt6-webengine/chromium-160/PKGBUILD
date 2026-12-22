@@ -124,10 +124,10 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             '38f976011201c1c6434c2d247bf8f254d6ecc06c8f7579cf6edb35c2337a3d87'
             '821ced19a7c4eae1948bc9ff96908bd4f77fdad404bbb4ae3690e11d11e48cab'
             '755a02bb32306c2e54a70e03cbd0d5787949e40eacd29b9f219dc82d3a32562a'
-            'a45d22c18e3051848f32ef6cef32a01f768b45e4e1d2dfb482d4afa18cfdafff'
+            '6a8c3ebaa01c02b8d57dc6593ca7c062324a6b85aa168d02b0b248db63ca65ae'
             '1e3c2377bc1055675de627e87d91ba452f5e837bdccd1ed5308241a7c8047c7b'
             'b491ef65edc6af6d3ba3982e4140476d7f54e4770093be07655b615bd4e668ca'
-            '7388d27a81eb785a95eb24ed3c1226c051ff74acc6459a8274c3e61414f60c47'
+            'e0341b988a68295cb113f6efc37686d72810fd3831032a453c11b82dbb48967e'
             'f3a76e91396d878dc92dc76681d4208d9dce346e79d3bad2bdb271735b2cb422'
             'd70e76c4baba5d51b258cd049550a43eb0e537df8bd2837a324e00190ec9f87c'
             '78a1e8d1ea90d1d996b5c755b82690b487654a998c21cf174d0243a2822634c6'
@@ -283,6 +283,25 @@ build() {
   ninja -C qt-build "${_flags[@]}"
 }
 
+_test_dictionary() (
+  set -e
+  local _tmp _name
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  install -m755 "$1" "${_tmp}/qwebengine_convert_dict.exe"
+  cd "${_tmp}"
+  objdump -p qwebengine_convert_dict.exe > imports.txt
+  for _name in base base_i18n; do
+    grep -Fiq "DLL Name: ${_name}-c160.dll" imports.txt || return 1
+  done
+  # Exercise UTF-8 conversion and Hunspell's affix table. The tool reads
+  # back every word and affix before writing the binary dictionary.
+  printf 'SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n' > sample.aff
+  printf '2\napple/S\ncafé\n' > sample.dic
+  timeout 30 ./qwebengine_convert_dict.exe sample.dic sample.bdic
+  [[ $(head -c4 sample.bdic) == BDic ]]
+)
+
 check() {
   local _core=qt-build/bin/Qt6WebEngineCore.dll _name
   test -s "${_core}"
@@ -293,6 +312,7 @@ check() {
   test -s qt-build/bin/Qt6WebEngineQuick.dll
   test -s qt-build/bin/Qt6WebEngineWidgets.dll
   test -n "$(find qt-build -name QtWebEngineProcess.exe -print -quit)"
+  _test_dictionary qt-build/share/qt6/bin/qwebengine_convert_dict.exe
   bash "${srcdir}/check_profile.sh" --link qt-build
 }
 
@@ -304,6 +324,7 @@ package() {
     mv "${_dest}/share/qt6/bin/QtWebEngineProcess.exe" "${_dest}/bin/"
   fi
   test -s "${_dest}/bin/QtWebEngineProcess.exe"
+  test -s "${_dest}/share/qt6/bin/qwebengine_convert_dict.exe"
   install -Dm644 "${_qt}"/LICENSES/* "${_qt}/LICENSE.Chromium" \
     -t "${_dest}/share/licenses/${_realname}"
   if find "${_dest}" \( -iname '*.debug' -o -iname 'Qt6Pdf*.dll' \

@@ -8,7 +8,7 @@ index 6a57ef03c78da1b8caaabcf7df78462854c33f1e..1dd5e184db91cd0f08f0e63dd8b78f7c
 +Based on Chromium version:                                      160.0.8195.45
 +Patched with security patches up to Chromium version:           160.0.8195.45
 diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
-index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..f479f2555b82b47cd7a846380dbdd7c39ee5efdc 100644
+index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..833a9a715c2fd090c7925f4b48bc290920a9a22c 100644
 --- a/cmake/Functions.cmake
 +++ b/cmake/Functions.cmake
 @@ -140,7 +140,21 @@ function(add_linker_options target buildDir completeStatic)
@@ -64,7 +64,22 @@ index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..f479f2555b82b47cd7a846380dbdd7c3
          USES_TERMINAL
          VERBATIM
          COMMAND_EXPAND_LISTS
-@@ -568,37 +591,73 @@ function(add_gn_command)
+@@ -507,7 +530,13 @@ function(add_gn_build_artifacts_to_target)
+             )
+             qt_webengine_add_gn_target_to_sbom(${arg_NINJA_TARGET} ${arg_BUILDDIR}/${config}/${arch})
+             qt_webengine_add_gn_artifact_relationship_to_sbom(${arg_NINJA_TARGET} ${arg_CMAKE_TARGET})
+-            add_dependencies(run_${arg_MODULE}_NinjaDone ${target})
++            # The converter uses QtCore, Chromium base and Hunspell. Its own
++            # GN stamp supplies all generated headers and link inputs.
++            if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION AND arg_NINJA_TARGET STREQUAL "convert_dict")
++                add_dependencies(${arg_CMAKE_TARGET} ${target})
++            else()
++                add_dependencies(run_${arg_MODULE}_NinjaDone ${target})
++            endif()
+             set_property(TARGET ${arg_CMAKE_TARGET} APPEND PROPERTY LINK_DEPENDS
+                 "$<$<CONFIG:${config}>:${arg_BUILDDIR}/${config}/${arch}/${arg_NINJA_STAMP}>"
+             )
+@@ -568,37 +597,73 @@ function(add_gn_command)
      get_config_filenames(cConfigFileName cxxConfigFileName staticConfigFileName targetConfigFileName)
      set(gnArgArgFile ${arg_BUILDDIR}/args.gn)
  
@@ -229,11 +244,46 @@ index 4bd1e64b3039d7fccd47ac1c7d3e04ee3edb1299..0fd05708347c2dc5e15ab1730961e273
  qt_webengine_configure_check_for_optional_unix(opus OPUS_FOUND)
  qt_webengine_configure_check_for_optional_unix(vpx VPX_FOUND)
  qt_webengine_configure_check_for_optional_unix(libavutil FFMPEG_FOUND)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 0fe07498da9b01c7456931c66a01a63b68e9e965..62f22864ad633387a6ee5b11704136daae0b9e88 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -67,6 +67,12 @@ if(CMAKE_CROSSCOMPILING AND NOT IOS AND NOT MACOS AND NOT WIN32)
+     unset(hostOutput)
+ endif()
+ 
++if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++    # The installed QtCore enables separate debug files in downstream modules.
++    # This release build ships only runtime binaries and development files.
++    set(QT_FEATURE_separate_debug_info OFF)
++endif()
++
+ ##
+ #  MODULES
+ ##
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
-index 08da6779b453a748b65bd857ee9d99afceff8eb5..14a6e92ed3250c280a3051c9a7b24aefea632906 100644
+index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf0fda184a 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
-@@ -661,18 +661,18 @@ if(WIN32)
+@@ -13,6 +13,17 @@ endif()
+ 
+ set(buildDir "${CMAKE_CURRENT_BINARY_DIR}")
+ 
++# Both the public API and the Hunspell converter include Chromium headers.
++function(qt_webengine_shared_headers target)
++    set_target_properties(${target} PROPERTIES CXX_STANDARD 23)
++    target_include_directories(${target} PRIVATE
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party
++        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party/crubit
++    )
++    target_compile_definitions(${target} PRIVATE USING_SYSTEM_ICU=1 ABSL_CONSUME_DLL)
++endfunction()
++
+ add_subdirectory(api)
+ add_subdirectory(tools/webenginedriver)
+ add_subdirectory(tools/qwebengine_convert_dict)
+@@ -666,18 +677,18 @@ if(WIN32)
          string(TOUPPER ${config} cfg)
          add_ninja_command(
              TARGET QtWebEngineCoreSandbox
@@ -255,8 +305,31 @@ index 08da6779b453a748b65bd857ee9d99afceff8eb5..14a6e92ed3250c280a3051c9a7b24aef
          add_dependencies(run_core_NinjaDone sandboxLibrary_${config})
          add_dependencies(WebEngineCoreSandbox WebEngineCore)
      endforeach()
+@@ -689,6 +700,9 @@ endif()
+ 
+ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
+     qt_get_tool_target_name(dict_target_name qwebengine_convert_dict)
++    if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
++        qt_webengine_shared_headers(${dict_target_name})
++    endif()
+     target_include_directories(${dict_target_name} PRIVATE
+         ../3rdparty/chromium
+         ../3rdparty/chromium/third_party/boringssl/src/include
+@@ -704,8 +718,10 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
+         COMPLETE_STATIC FALSE
+         NINJA_STAMP convert_dict.stamp
+     )
+-    add_dependencies(${dict_target_name} run_core_NinjaDone)
+-    add_dependencies(${dict_target_name} WebEngineCore)
++    if(NOT (MINGW AND QTWEBENGINE_SHARED_INTEGRATION))
++        add_dependencies(${dict_target_name} run_core_NinjaDone)
++        add_dependencies(${dict_target_name} WebEngineCore)
++    endif()
+ endif()
+ 
+ ##
 diff --git a/src/core/api/CMakeLists.txt b/src/core/api/CMakeLists.txt
-index ed57aa1c8e209fcfbca504bc731b471b31709985..9b208465d34fe51e2385314a39a731a441bfcc1a 100644
+index ed57aa1c8e209fcfbca504bc731b471b31709985..b501f16438231f4d8aa776d745717518f6005163 100644
 --- a/src/core/api/CMakeLists.txt
 +++ b/src/core/api/CMakeLists.txt
 @@ -53,7 +53,6 @@ qt_internal_add_module(WebEngineCore
@@ -267,20 +340,15 @@ index ed57aa1c8e209fcfbca504bc731b471b31709985..9b208465d34fe51e2385314a39a731a4
          ../../3rdparty/chromium/third_party/perfetto/include
          ../../3rdparty/chromium/third_party/boringssl/src/include
          ../../3rdparty/chromium/base/allocator/partition_allocator/src
-@@ -79,7 +78,19 @@ if(MSVC)
+@@ -79,7 +78,14 @@ if(MSVC)
  endif()
  
  set_target_properties(WebEngineCore PROPERTIES QTWEBENGINEPROCESS_NAME ${qtWebEngineProcessName})
 -set_target_properties(WebEngineCore PROPERTIES CXX_STANDARD 20)
-+set_target_properties(WebEngineCore PROPERTIES CXX_STANDARD 23)
 +if(MINGW AND QTWEBENGINE_SHARED_INTEGRATION)
-+    target_include_directories(WebEngineCore PRIVATE
-+        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib
-+        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party
-+        ${QTWEBENGINE_SHARED_CHROMIUM}/third_party/rust-toolchain/lib/third_party/crubit
-+    )
-+    target_compile_definitions(WebEngineCore PRIVATE USING_SYSTEM_ICU=1 ABSL_CONSUME_DLL)
++    qt_webengine_shared_headers(WebEngineCore)
 +else()
++    set_target_properties(WebEngineCore PROPERTIES CXX_STANDARD 20)
 +    target_include_directories(WebEngineCore PRIVATE
 +        ../../3rdparty/chromium/third_party/icu/source/common
 +    )
@@ -288,6 +356,21 @@ index ed57aa1c8e209fcfbca504bc731b471b31709985..9b208465d34fe51e2385314a39a731a4
  # Chromium included headers are not clean
  qt_skip_warnings_are_errors(WebEngineCore)
  
+diff --git a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
+index 4d36ca004fbace5207acff7ca91636bcfcf28baa..d038ad9ba8497259c64c30217e7315839b60f81a 100644
+--- a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
++++ b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
+@@ -19,7 +19,9 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
+         qt_internal_return_unless_building_tools()
+     endif()
+     qt_skip_warnings_are_errors(${dict_target_name})
+-    add_dependencies(${dict_target_name} WebEngineCore)
++    if(NOT (MINGW AND QTWEBENGINE_SHARED_INTEGRATION))
++        add_dependencies(${dict_target_name} WebEngineCore)
++    endif()
+     qt_internal_extend_target(${dict_target_name} CONDITION WIN32
+         DEFINES WIN32_LEAN_AND_MEAN
+     )
 diff --git a/src/process/CMakeLists.txt b/src/process/CMakeLists.txt
 index 9a435a0a0e317a58bed4f9251e4cc28b528fb590..c90d49169a2e5613656fe84b1cb1548a17b12ece 100644
 --- a/src/process/CMakeLists.txt

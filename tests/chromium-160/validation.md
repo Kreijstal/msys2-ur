@@ -334,7 +334,10 @@ The staging test first reproduced an extra `msys64` directory under the
 package root. After passing the UCRT64 prefix explicitly at install time,
 `bash tests/qt6-webengine/chromium-160/test_staging.sh` passed on Linux
 and Windows. The test uses CMake and the actual package function with
-small stand-ins for the DLL and helper executable.
+small stand-ins for the DLL, helper and dictionary tool. It also rejected
+a staged `Qt6WebEngineCore.debug`. The installed QtCore enabled separate
+debug files by default. Disabling them in the MinGW integration removed
+all nine debug file installs from the generated scripts.
 
 ```sh
 python3 -B tests/qt6-webengine/chromium-160/test_response.py
@@ -348,7 +351,7 @@ Compiling the new profile test as a DLL consumer exposed an invalid
 overload. Removing the annotation allowed the consumer to compile with
 the new headers. The two affected DLL objects compiled again. A clean
 Windows CMake configuration excluded the separate Qt PDF and driver
-targets, kept WebEngine printing enabled and passed a 213-step dry run.
+targets, kept WebEngine printing enabled and passed a 210-step dry run.
 
 ```sh
 python -B port/tests/qt6-webengine/chromium-160/check_api.py native-qt/real/qt-build qwebengineframe qwebenginepage
@@ -361,6 +364,29 @@ control used Chromium 140.0.7339.264. The non-elevated Windows 11 control
 used Chromium 140.0.7339.225 and logged GPU context warnings with GPU
 acceleration disabled. Linking and running this test against the new
 WebEngine DLLs remains open.
+
+### Qt tools and plugins
+
+All 62 additional C++ objects compiled with the UCRT64 CMake rules.
+The count includes three process objects, seven Widgets objects, 23 Quick
+objects, 27 QML and Designer objects and two dictionary tool objects.
+These checks ran separately from the active WebEngineCore build.
+
+The converter initially failed on missing Crubit headers and Hunspell's
+new buffer parameter. With the same C++23 settings and include paths as
+WebEngineCore and a writable span for the output, it compiled and linked.
+The isolated link used the generated Windows resource and CMake link
+commands, the build's GN response files and 18 separately compiled
+Hunspell and converter objects. The executable imported `base-c160.dll`
+and `base_i18n-c160.dll` and passed the UTF-8 and suffix rule test.
+Removing the unnecessary WebEngineCore dependency reduced the converter
+dry run from 72 steps to 14. The other Qt DLLs still need to link.
+
+```sh
+ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
+(source port/tests/qt6-webengine/chromium-160/PKGBUILD
+ _test_dictionary native-qt/verify/qt-build/share/qt6/bin/qwebengine_convert_dict.exe)
+```
 
 ### Open release work
 
