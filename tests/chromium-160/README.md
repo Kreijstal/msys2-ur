@@ -55,7 +55,9 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
-base SDK before building the three application candidates. The last three
+base SDK before building the three application candidates. Building them
+requires at least release 2 of the 160.0.8195.45 base package for the
+common MinGW patch to Chromium's paint code. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.

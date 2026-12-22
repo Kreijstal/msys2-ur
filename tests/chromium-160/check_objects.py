@@ -7,11 +7,15 @@ import shlex
 import subprocess
 from pathlib import Path
 
+COMMON = {"cc/paint/paint": ("paint_op_buffer",)}
+
 PRODUCTS = {
     "chromium": {
+        **COMMON,
         "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
     },
     "electron": {
+        **COMMON,
         "electron/electron_app": ("electron_main_win",),
         "electron/electron_lib": (
             "node_main",
@@ -23,9 +27,12 @@ PRODUCTS = {
             "certificate_viewer_win",
             "javascript_environment",
             "electron_api_menu_views",
+            "accessibility_ui",
+            "native_window_views_win",
         ),
     },
     "qt": {
+        **COMMON,
         "components/favicon/core/core": ("favicon_handler",),
         "components/favicon/core/history_implementation": ("favicon_service_impl",),
         "ui/base/clipboard/clipboard": ("clipboard_win",),

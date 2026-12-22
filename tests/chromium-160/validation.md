@@ -111,6 +111,20 @@ python -B port/tests/chromium-160/check_objects.py qt "$out" content_browser_cli
 python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_qt print_view_manager_base_qt
 ```
 
+### Shared paint code
+
+The full Electron build exposed a GCC error in `cc/paint/paint_op_buffer.cc`.
+When the vector grew, libstdc++ tried to copy an entry holding a move-only
+image decode lock. Revision 2 of the base package ships the common patch
+that makes the entry move-only. These three UCRT64 object builds passed
+after applying the same patch to each tree.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out paint_op_buffer
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out paint_op_buffer
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" paint_op_buffer
+```
+
 ### Electron startup and graphics
 
 The shared V8 build embeds its startup data. With external startup data

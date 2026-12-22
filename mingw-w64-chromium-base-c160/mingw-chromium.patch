@@ -39206,3 +39206,35 @@ index 0087eab116892100dc26c9347bc6bf5c0239b5ac..e0c3af9701723f7362a9040c75d30ed3
  
  namespace webui_examples {
  
+diff --git a/cc/paint/paint_op_buffer.cc b/cc/paint/paint_op_buffer.cc
+index 78a6d21b8a810534177672e98e711483d6bb8361..1c4286abbcf9f9e7e410008004f3c51685afa78a 100644
+--- a/cc/paint/paint_op_buffer.cc
++++ b/cc/paint/paint_op_buffer.cc
+@@ -564,7 +564,7 @@ class ScopedSaveLayerDecodes {
+     DCHECK_GT(save_count_after, save_count_before);
+     DCHECK(!decodes.empty());
+     DCHECK(entries_.empty() || entries_.back().save_count < save_count_after);
+-    entries_.push_back({save_count_after, std::move(decodes)});
++    entries_.emplace_back(save_count_after, std::move(decodes));
+   }
+ 
+   void PopRestored() {
+@@ -575,7 +575,17 @@ class ScopedSaveLayerDecodes {
+ 
+  private:
+   struct Entry {
+-    int save_count = 0;
++    Entry(int count, absl::InlinedVector<ImageProvider::ScopedResult, 1>&& images)
++        : save_count(count), decodes(std::move(images)) {}
++
++    // ScopedResult owns a decode lock. InlinedVector declares a copy
++    // constructor even for move-only elements, so make vector growth move.
++    Entry(const Entry&) = delete;
++    Entry& operator=(const Entry&) = delete;
++    Entry(Entry&&) = default;
++    Entry& operator=(Entry&&) = default;
++
++    int save_count;
+     absl::InlinedVector<ImageProvider::ScopedResult, 1> decodes;
+   };
+ 

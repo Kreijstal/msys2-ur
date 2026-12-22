@@ -582,13 +582,24 @@
  #include "base/process/process.h"
  #include "base/task/sequenced_task_runner.h"
 +#if defined(__MINGW32__)
-+#include <windowsx.h>
++#include "base/win/windowsx_shim.h"
 +#else
  #include "base/win/atl.h"  // Must be before UIAutomationCore.h
 +#endif
  #include "base/win/scoped_handle.h"
  #include "base/win/windows_version.h"
  #include "content/public/browser/browser_accessibility_state.h"
+@@ -31,8 +35,8 @@
+ #include "ui/gfx/geometry/resize_utils.h"
+ 
+ // Must be included after other Windows headers.
+-#include <UIAutomationClient.h>
+-#include <UIAutomationCoreApi.h>
++#include <uiautomationclient.h>
++#include <uiautomationcoreapi.h>
+ 
+ namespace electron {
+ 
 --- a/electron/shell/browser/notifications/win/notification_presenter_win.cc
 +++ b/electron/shell/browser/notifications/win/notification_presenter_win.cc
 @@ -16,8 +16,11 @@
@@ -1364,3 +1375,52 @@ index ba7daaaef591757753b2234d946049d813bdd407..a890ad03330cdcd04c8c668ca0739bb9
  }
  
  // The Node startup snapshot a JavascriptEnvironment's isolate is created
+diff --git a/electron/shell/browser/ui/webui/accessibility_ui.cc b/electron/shell/browser/ui/webui/accessibility_ui.cc
+index e1435a1ed1664c3b2f009a368ac29c724776b8b5..00517946296ed388ea803ce9ad2071f25f2416db 100644
+--- a/electron/shell/browser/ui/webui/accessibility_ui.cc
++++ b/electron/shell/browser/ui/webui/accessibility_ui.cc
+@@ -43,12 +43,13 @@
+ #include "ui/accessibility/platform/ax_platform.h"
+ #include "ui/accessibility/platform/ax_platform_node.h"
+ #include "ui/accessibility/platform/ax_platform_node_delegate.h"
++#include "ui/base/buildflags.h"
+ #include "ui/base/webui/web_ui_util.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/widget/widget.h"
+ #include "ui/views/widget/widget_delegate.h"
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+ #include "ui/accessibility/platform/ax_platform_node_win.h"
+ #endif
+ 
+@@ -169,7 +170,7 @@ void SetProcessModeBools(ui::AXMode ax_mode, base::DictValue& data) {
+   data.Set(kScreenReader, ax_mode.has_mode(ui::AXMode::kScreenReader));
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+ // Sets values in `data` for the platform node counts in `counts`.
+ void SetNodeCounts(const ui::AXPlatformNodeWin::Counts& counts,
+                    base::DictValue& data) {
+@@ -322,7 +323,7 @@ void HandleAccessibilityRequestCallback(
+   }
+   data.Set(kBrowsersField, std::move(window_list));
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+   SetNodeCounts(ui::AXPlatformNodeWin::GetCounts(), data);
+ #endif
+ 
+@@ -546,9 +547,9 @@ void ElectronAccessibilityUIMessageHandler::OnUpdateDisplayTimer() {
+       content::BrowserAccessibilityState::GetInstance()->GetAccessibilityMode(),
+       data);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+   SetNodeCounts(ui::AXPlatformNodeWin::GetCounts(), data);
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+ 
+   // Compute the delta from the last transmission.
+   for (auto scan = data.begin(); scan != data.end();) {

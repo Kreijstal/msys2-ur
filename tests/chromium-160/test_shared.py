@@ -47,6 +47,7 @@ def recipe(directory):
                 printf '%s %s\n' "${sha256sums[$i]}" "${source[$i]}"
             done
             printf 'dep %s\n' "${depends[@]}"
+            printf 'build %s\n' "${makedepends[@]}"
         """,
         ],
         cwd=directory,
@@ -102,7 +103,7 @@ class SharedSources(unittest.TestCase):
                     ],
                 )
                 for digest, path in sources:
-                    if digest != "dep" and "://" not in path:
+                    if digest not in {"dep", "build"} and "://" not in path:
                         self.assertEqual(
                             hashlib.sha256((directory / path).read_bytes()).hexdigest(),
                             digest,
@@ -112,6 +113,12 @@ class SharedSources(unittest.TestCase):
                 if directory != V8:
                     self.assertIn("mingw-w64-ucrt-x86_64-v8-c160=16.0.141.27", deps)
                 if directory.parent == HERE or directory == QT:
+                    # Release 2 supplies the patch for GCC's handling of
+                    # move-only decode locks. This affects the build only.
+                    self.assertIn(
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-2",
+                        [path for kind, path in sources if kind == "build"],
+                    )
                     self.assertIn(
                         f"mingw-w64-ucrt-x86_64-chromium-base-c160={VERSION}", deps
                     )
@@ -121,7 +128,7 @@ class SharedSources(unittest.TestCase):
                     )
 
     def test_qt_only_downloads_its_own_chromium_additions(self):
-        sources = [path for kind, path in recipe(QT) if kind != "dep"]
+        sources = [path for kind, path in recipe(QT) if kind not in {"dep", "build"}]
         additions = [p for p in sources if "qt/qtwebengine-chromium/" in p]
         self.assertEqual(len(additions), 52)
         self.assertEqual(len({p.split("::")[0] for p in additions}), 52)
