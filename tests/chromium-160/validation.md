@@ -324,6 +324,20 @@ done
 bash port/tests/chromium-160/check_character_data.sh native-chromium/out native-electron/out "$out"
 ```
 
+### Blink stream validation
+
+A Linux MinGW check of `ValidateAndNormalizeHighWaterMark` failed to find
+`isnan`. The cross compiler searched the C include directory before
+libstdc++'s `math.h` wrapper. Using UCRT64's header order fixed the check.
+The unmodified Chromium file also compiled with all three UCRT64 command
+lines on Windows.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out miscellaneous_operations
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" miscellaneous_operations
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out miscellaneous_operations
+```
+
 ### Chromium WebUI resource maps
 
 A separate MinGW pass checked 549 translation units from the Chromium
