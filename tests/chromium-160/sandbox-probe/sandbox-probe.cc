@@ -11,6 +11,8 @@
 #include "base/run_loop.h"
 #include "base/task/single_thread_task_executor.h"
 #include "base/task/thread_pool/thread_pool_instance.h"
+#include "sandbox/policy/win/lpac_capability.h"
+#include "sandbox/win/src/app_container.h"
 #include "sandbox/win/src/sandbox.h"
 #include "sandbox/win/src/sandbox_factory.h"
 
@@ -32,6 +34,20 @@ int RunChild() {
   const HANDLE token = GetCurrentProcessToken();
   if (!IsTokenRestricted(token))
     return 12;
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("app-container")) {
+    DWORD container = 0;
+    DWORD size = 0;
+    PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY mitigation{};
+    if (!GetTokenInformation(token, TokenIsAppContainer, &container,
+                             sizeof(container), &size) ||
+        !container)
+      return 16;
+    if (!GetProcessMitigationPolicy(GetCurrentProcess(),
+                                    ProcessSystemCallDisablePolicy, &mitigation,
+                                    sizeof(mitigation)) ||
+        !mitigation.DisallowWin32kSystemCalls)
+      return 17;
+  }
   alignas(TOKEN_MANDATORY_LABEL)
       BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
   DWORD length = 0;
@@ -50,19 +66,38 @@ int RunChild() {
 
 int RunBroker(const base::FilePath& executable) {
   auto* broker = sandbox::SandboxFactory::GetBrokerServices();
-  if (!broker || broker->Init(std::make_unique<Delegate>()) != sandbox::SBOX_ALL_OK)
+  if (!broker ||
+      broker->Init(std::make_unique<Delegate>()) != sandbox::SBOX_ALL_OK)
     return 21;
   auto policy = broker->CreatePolicy();
   auto* config = policy->GetConfig();
-  if (config->SetJobLevel(sandbox::JobLevel::kLockdown, 0) != sandbox::SBOX_ALL_OK ||
+  if (config->SetJobLevel(sandbox::JobLevel::kLockdown, 0) !=
+          sandbox::SBOX_ALL_OK ||
       config->SetTokenLevel(sandbox::USER_RESTRICTED_SAME_ACCESS,
                             sandbox::USER_LOCKDOWN) != sandbox::SBOX_ALL_OK ||
-      config->SetIntegrityLevel(sandbox::INTEGRITY_LEVEL_LOW) != sandbox::SBOX_ALL_OK)
+      config->SetIntegrityLevel(sandbox::INTEGRITY_LEVEL_LOW) !=
+          sandbox::SBOX_ALL_OK)
     return 22;
   config->SetDelayedIntegrityLevel(sandbox::INTEGRITY_LEVEL_UNTRUSTED);
   config->SetLockdownDefaultDacl();
   base::CommandLine command(executable);
   command.AppendSwitch("sandbox-child");
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("app-container")) {
+    // Same test SID as Chromium's sandbox/win/src/app_container_test.cc.
+    constexpr wchar_t sid[] =
+        L"S-1-15-2-3251537155-1984446955-2931258699-841473695-1938553385-"
+        L"924012148-2839372144";
+    if (config->SetLowBox(sid) != sandbox::SBOX_ALL_OK)
+      return 27;
+    config->GetAppContainer()->AddImpersonationCapability(
+        sandbox::policy::kLpacChromeInstallFiles);
+    config->SetFilterEnvironment(true);
+    if (config->SetProcessMitigations(sandbox::MITIGATION_WIN32K_DISABLE) !=
+            sandbox::SBOX_ALL_OK ||
+        config->SetFakeGdiInit() != sandbox::SBOX_ALL_OK)
+      return 28;
+    command.AppendSwitch("app-container");
+  }
   base::win::ScopedProcessInformation child;
   base::RunLoop loop;
   broker->SpawnTargetAsync(
@@ -93,6 +128,8 @@ int RunBroker(const base::FilePath& executable) {
   std::printf("Child status 0x%08lx\n", status);
   if (status != 0)
     return 26;
+  if (command.HasSwitch("app-container"))
+    std::puts("PASS AppContainer and Win32k lockdown");
   std::puts("PASS restricted token, untrusted integrity and job membership");
   return 0;
 }

@@ -116,11 +116,14 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-6",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-7",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
                         f"mingw-w64-ucrt-x86_64-chromium-base-c160={VERSION}", deps
+                    )
+                    self.assertIn(
+                        "mingw-w64-ucrt-x86_64-chromium-sandbox-access-c160", deps
                     )
                     self.assertIn(
                         'source "${_integration}/prepare.sh"',
@@ -195,6 +198,49 @@ class SharedSources(unittest.TestCase):
 
 
 class ApplicationStaging(unittest.TestCase):
+    def test_sandbox_hooks(self):
+        products = {
+            HERE / "chromium": "lib/chromium/*",
+            HERE / "electron": "lib/electron/*",
+            QT: "bin/QtWebEngineProcess.exe",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for recipe_dir, trigger in products.items():
+                with self.subTest(recipe=recipe_dir):
+                    product = "qt6-webengine" if recipe_dir == QT else recipe_dir.name
+                    subprocess.run(
+                        [
+                            "bash",
+                            "-ec",
+                            """
+                            MINGW_PREFIX=/ucrt64
+                            MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
+                            source ./PKGBUILD
+                            pkgdir=$1
+                            source "$2"
+                            chromium_sandbox_hook "$_realname"
+                            """,
+                            "--",
+                            tmp,
+                            str(BASE / "prepare.sh"),
+                        ],
+                        cwd=recipe_dir,
+                        check=True,
+                    )
+                    hook = Path(tmp) / "usr/share/libalpm/hooks" / (
+                        f"mingw-w64-ucrt-x86_64-{product}-sandbox-c160.hook"
+                    )
+                    lines = hook.read_text().splitlines()
+                    self.assertIn("When = PostTransaction", lines)
+                    self.assertIn("Operation = Upgrade", lines)
+                    self.assertIn("Operation = Install", lines)
+                    self.assertIn("Target = ucrt64/bin/*.dll", lines)
+                    self.assertIn(f"Target = ucrt64/{trigger}", lines)
+                    self.assertIn(
+                        f"Exec = /ucrt64/share/chromium-base-c160/bin/sandbox-access.exe {product}",
+                        lines,
+                    )
+
     def stage(self, root, product, dest, *, success=True):
         helper = "_stage_browser" if product == "chromium" else "_stage_electron"
         result = subprocess.run(

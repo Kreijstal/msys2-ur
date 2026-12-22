@@ -17,6 +17,7 @@ url="https://www.chromium.org/Home"
 msys2_repository_url="https://chromium.googlesource.com/chromium/src"
 license=('spdx:BSD-3-Clause')
 depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
          "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
          "${MINGW_PACKAGE_PREFIX}-aom"
          "${MINGW_PACKAGE_PREFIX}-brotli"
@@ -57,7 +58,7 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
-             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-6"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-7"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
              "${MINGW_PACKAGE_PREFIX}-go"
@@ -108,8 +109,11 @@ check() (
   local _tmp
   _tmp=$(mktemp -d)
   trap 'rm -rf -- "${_tmp}"' EXIT
-  _stage_browser "${_tmp}/app"
-  cd "${_tmp}/app"
+  _stage_browser "${_tmp}/lib/chromium"
+  "${_integration}/../bin/sandbox-access.exe" "${_tmp}" chromium \
+    --stage-from "${MINGW_PREFIX}/bin"
+  export PATH="${_tmp}/bin:$PATH"
+  cd "${_tmp}/lib/chromium"
   local _mode
   for _mode in enable disable; do
     timeout 90 ./chrome.exe --headless --disable-gpu --no-first-run \
@@ -135,6 +139,8 @@ _stage_browser() {
 }
 
 package() {
+  source "${_integration}/prepare.sh"
+  chromium_sandbox_hook "${_realname}"
   _stage_browser "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/${_realname}" <<'EOF'

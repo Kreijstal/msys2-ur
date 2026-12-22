@@ -7,6 +7,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 export MINGW_PREFIX=/ucrt64 MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
 source "$recipe"
+_integration=$(realpath "$(dirname "$recipe")/../../../mingw-w64-chromium-base-c160")
 pkgdir="$PWD/packaged files"
 mkdir -p "$_qt/LICENSES"
 printf 'license\n' > "$_qt/LICENSES/LICENSE.txt"
@@ -34,7 +35,9 @@ cmp QtWebEngineProcess.exe "$dest/bin/QtWebEngineProcess.exe"
 cmp qwebengine_convert_dict.exe "$dest/share/qt6/bin/qwebengine_convert_dict.exe"
 test ! -e "$dest/share/qt6/bin/QtWebEngineProcess.exe"
 test -s "$dest/share/licenses/qt6-webengine/LICENSE.Chromium"
-test "$(find "$pkgdir" -mindepth 1 -maxdepth 1 -print)" = "$dest"
+hook="$pkgdir/usr/share/libalpm/hooks/$MINGW_PACKAGE_PREFIX-qt6-webengine-sandbox-c160.hook"
+grep -Fxq 'Target = ucrt64/bin/QtWebEngineProcess.exe' "$hook"
+test "$(find "$pkgdir" -mindepth 1 -maxdepth 1 ! -name usr -print)" = "$dest"
 # Reproduce an install from a Qt build with separate debug info enabled.
 printf 'symbols\n' > Qt6WebEngineCore.debug
 if package > debug-install.log 2>&1; then

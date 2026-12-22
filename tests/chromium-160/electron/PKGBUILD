@@ -20,6 +20,7 @@ url="https://www.electronjs.org"
 msys2_repository_url="https://github.com/electron/electron"
 license=('spdx:MIT AND BSD-3-Clause AND Apache-2.0 AND ISC AND LGPL-2.1-or-later')
 depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
          "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
          "${MINGW_PACKAGE_PREFIX}-aom"
          "${MINGW_PACKAGE_PREFIX}-brotli"
@@ -60,7 +61,7 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-zlib"
          "${MINGW_PACKAGE_PREFIX}-zstd")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
-             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-6"
+             "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-7"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
              "${MINGW_PACKAGE_PREFIX}-go"
@@ -212,6 +213,8 @@ _stage_electron() {
 }
 
 package() {
+  source "${_integration}/prepare.sh"
+  chromium_sandbox_hook "${_realname}"
   local _out="${srcdir}/out"
   _stage_electron "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"

@@ -87,8 +87,8 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 4 of the 160.0.8195.45 base package for the
-common MinGW paint, Vulkan and DirectComposition patches. The last three
+requires at least release 7 of the 160.0.8195.45 base package for the
+common MinGW fixes and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.
@@ -213,12 +213,30 @@ python -B tests/chromium-160/check_angle.py qt "$QT_OUT"
 
 ### Sandbox and live SDK checks
 
+The three application packages install separate post-transaction hooks.
+After installation or a DLL update, each hook runs the SDK's
+[`sandbox-access.exe`](../../mingw-w64-chromium-base-c160/sandbox-access.cc).
+It follows normal and delayed PE imports in the application's directory
+and UCRT64 bin directory. It grants the two Chromium install-file
+capabilities read and execute access to the selected binaries and read
+access to their resource packs. The capability IDs come from
+[Chromium's Windows installer](https://github.com/chromium/chromium/blob/c939902b6dafdbe4085a31c5703569f2efd56588/chrome/installer/setup/configure_app_container_sandbox.cc).
+The helper rejects hard-linked files and paths outside the prefix.
+It leaves existing grants in place when an application is removed.
+Avoid running it on a prefix that contains privately modified libraries.
+
+The transaction test uses its own package root and database. The sandbox
+probe and Chromium's package check use temporary copies of the imported
+DLLs. The installed applications share the actual prefix DLLs.
+
 Use a regular Windows 11 desktop session and a UCRT64 shell. The small
 broker test builds from the prepared Chromium source in a separate GN
 output directory. It checks that a child reaches its entry point and
-lowers its privileges. It also checks the child's integrity and job.
+lowers its privileges. It also checks the child's integrity and job,
+then repeats the test under AppContainer and Win32k lockdown.
 
 ```sh
+bash tests/chromium-160/test_transaction.sh
 NINJAFLAGS="-j2" bash tests/chromium-160/sandbox-probe/run.sh \
     "$chrome/chromium-160.0.8195.45" "$chrome/sandbox-out"
 ```

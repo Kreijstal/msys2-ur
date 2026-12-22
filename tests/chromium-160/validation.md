@@ -58,25 +58,30 @@ The producer commands below resumed prepared source directories. Install
 V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
-tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
-base files with zero altered files.
+tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
+base files at revision 7 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
 the D3D11On12 fix in revision 5 and the FFmpeg and sandbox fixes in
-revision 6. Every rebuild passed the four smoke tests. All six archives
+revision 6. Every rebuild passed the four smoke tests. The first six archives
 contained 6,014 payload files. The SDK manifest and all import libraries
 matched byte for byte. All 40 DLLs and four executables matched after
 excluding the PE timestamp and checksum fields. The only other changes
 were `integration/mingw-chromium.patch` in revisions 2, 4, 5 and 6 and
-`integration/mingw-angle.patch` in revision 3. The ongoing native builds
-use the first installed SDK with all these fixes applied to each tree.
+`integration/mingw-angle.patch` in revision 3.
+
+Revision 7 added `bin/sandbox-access.exe` under the SDK share directory
+and updated `integration/prepare.sh`. The archive contains 6,015 payload
+files. All previous binaries passed the same comparison. The Windows host
+started with revision 1, applied the common fixes in each prepared tree
+and upgraded the installed package to revision 7.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 6
+# Revisions 3 through 7
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -91,6 +96,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-4` | `5453dd25b6cbf71ac329e0ac52ef5b3223dcc87db966967bf14892500e460720` |
 | `chromium-base-c160 160.0.8195.45-5` | `755565b287173d173cb6e6210ddb0e1c09e191d4b83cc215d0637716eb34a9fd` |
 | `chromium-base-c160 160.0.8195.45-6` | `f0b13d603946b51f769325ec253495942ae181df75da55fc9f036e758bfb7e00` |
+| `chromium-base-c160 160.0.8195.45-7` | `deb937c3fe315070496566026f0d77112e451730ac329344799ee07d843e9df1` |
 
 ### Application inputs
 
@@ -222,6 +228,22 @@ its restricted token, untrusted integrity level and job membership, then
 exited with status zero. An elevated SSH session gave child status
 `0xc0000142` during DLL initialization. Neither result establishes
 whether a browser renderer starts with its full policy.
+
+With AppContainer enabled, the child initially exited with `0xc0000135`
+when the SDK DLLs were inaccessible. The staged test with 44 runtime files
+passed both configurations. The child verified the AppContainer token
+and the system call restriction in the second configuration.
+
+The SDK package check rejected a linked resource, preserved unrelated
+files and verified the permissions on executable and data files. A second
+pass updated zero files. The separate pacman test installed and upgraded
+a small package with the same Chromium hook. Both transactions set the
+two capability entries on the executable.
+
+```sh
+bash port/tests/chromium-160/test_transaction.sh
+NINJAFLAGS="-j1 -k 2" bash port/tests/chromium-160/sandbox-probe/run.sh native-chromium/chromium-160.0.8195.45 native-chromium/sbox-out
+```
 
 ### Electron startup and graphics
 
@@ -446,7 +468,10 @@ directory in each of the browser, renderer and GPU processes. Both
 WebGL checks passed. The older Chromium 159 control with sandboxing
 enabled started its browser and GPU, then lost the DevTools connection
 while enabling the page. No renderer result was obtained for that
-control. The three c160 applications still need their own runtime checks.
+control. A repeat with the install-file permissions fixed cleared
+Chromium's executable access error. The 159 GPU process still failed
+with `0xc0000005` and the storage utility with `0xc0000142`.
+The three c160 applications still need their own runtime checks.
 
 ### Open release work
 

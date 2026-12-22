@@ -160,3 +160,32 @@ chromium_build() (
   esac
   ninja "${jobs[@]}" -C "$out" "$target"
 )
+
+# Keep the hook with its application. Older applications in the same MSYS2
+# prefix must not be modified just because a new development SDK is installed.
+chromium_sandbox_hook() (
+  set -e
+  local product=$1 dir="${pkgdir}/usr/share/libalpm/hooks"
+  local -a paths
+  case "$product" in
+    chromium|electron) paths=("lib/$product/*") ;;
+    qt6-webengine) paths=(bin/QtWebEngineProcess.exe 'share/qt6/resources/qtwebengine*'
+                          'share/qt6/translations/qtwebengine_locales/*') ;;
+    *) echo "Unsupported sandbox application $product" >&2; exit 1 ;;
+  esac
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '[Trigger]' 'Operation = Install' 'Operation = Upgrade' 'Type = Path'
+    local file
+    for file in 'bin/*.dll' "share/chromium-base-c160/bin/sandbox-access.exe" "${paths[@]}"; do
+      printf 'Target = %s/%s\n' "${MINGW_PREFIX#/}" "$file"
+    done
+    cat <<HOOK
+
+[Action]
+Description = Granting the Chromium sandbox access to the $product runtime...
+When = PostTransaction
+Exec = ${MINGW_PREFIX}/share/chromium-base-c160/bin/sandbox-access.exe $product
+HOOK
+  } > "$dir/${MINGW_PACKAGE_PREFIX}-$product-sandbox-c160.hook"
+)

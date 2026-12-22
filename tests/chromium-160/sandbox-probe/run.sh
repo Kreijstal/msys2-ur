@@ -20,6 +20,10 @@ read -ra flags <<< "${NINJAFLAGS:--j2}"
 ninja -C "$out" "${flags[@]}" sandbox_probe
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-cp "$out/sandbox_probe.exe" "$stage/"
-cd "$stage"
+install -Dm755 "$out/sandbox_probe.exe" "$stage/lib/sandbox-probe/sandbox_probe.exe"
+"$MINGW_PREFIX/share/chromium-base-c160/bin/sandbox-access.exe" \
+    "$stage" sandbox-probe --stage-from "$MINGW_PREFIX/bin"
+export PATH="$stage/bin:$PATH"
+cd "$stage/lib/sandbox-probe"
 timeout 60 ./sandbox_probe.exe
+timeout 60 ./sandbox_probe.exe --app-container
