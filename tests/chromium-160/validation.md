@@ -531,6 +531,20 @@ python -B -u port/tests/chromium-160/check_objects.py electron native-electron/o
 ninja -C native-electron/out -j2 -k 2 obj/cc/paint/paint/paint_op_buffer.o
 ```
 
+### Electron picture-in-picture
+
+The Electron patch for automatic picture-in-picture omits Chrome's
+permission overlay in unbranded builds. GCC 16.2 rejected the remaining
+`GetOverlayView` implementation because destroying its returned
+`std::unique_ptr` required the complete `AutoPipSettingOverlayView` type.
+The Electron recipe now uses the caller's branding guard for both the
+declaration and definition. The clean source replay matched both files
+in the tested tree. The manager and the video overlay compiled on Windows.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out picture_in_picture_window_manager video_overlay_window_views
+```
+
 ### Electron MSIX and certificate viewer
 
 The two additional Electron objects below compiled with UCRT64. The

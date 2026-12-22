@@ -52,6 +52,8 @@ PRODUCTS = {
     },
     "electron": {
         **COMMON,
+        "chrome/browser/picture_in_picture/impl": ("picture_in_picture_window_manager",),
+        "chrome/browser/ui/views/overlay/impl": ("video_overlay_window_views",),
         "electron/electron_app": ("electron_main_win",),
         "electron/electron_lib": (
             "node_main",

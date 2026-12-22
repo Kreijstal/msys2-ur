@@ -72,6 +72,8 @@ def apply():
     patch("0002-electron-node-mingw.patch")
     patch("0003-electron-rolldown.patch")
     patch("0004-node-probe.patch")
+    # Follow the branding guard in Electron's AutoPipSettingsHelper patch.
+    patch("0005-picture-in-picture.patch")
     print(f"Applied {count} Electron patches and the MinGW port")
 
 
