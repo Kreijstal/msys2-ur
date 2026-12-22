@@ -59,7 +59,7 @@ and dependency resolution against the installed SDKs. The checks verified
 1 Chromium, 12 Electron and 70 Qt checksums. Each recipe also pinned the
 two Microsoft Git inputs. Both commits were present in the source cache
 for each recipe. The generated package metadata selected
-`chromium-base-c160>=160.0.8195.45-10` at build time.
+`chromium-base-c160>=160.0.8195.45-11` at build time.
 
 ```sh
 set -e
@@ -88,7 +88,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 10 with zero altered files.
+base files at revision 11 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -113,14 +113,17 @@ Comparing the 6,015 payload files to revision 7 showed the new
 `integration/mingw-chromium.patch` and only PE timestamp or checksum
 differences in the 40 DLLs and five tools. All import libraries matched.
 Revision 9 adds the split-tab fix and revision 10 extends it to saved
-groups. Comparing each of these builds to the previous revision
-gave the same result, including unchanged import libraries.
+groups. Revision 11 updates the system FFmpeg decoder lookup. Comparing
+each build to the previous revision gave the same result. For revision
+11, only the integration patch changed among the 6,015 files after
+normalizing PE timestamps and checksums. All 40 import libraries matched
+byte for byte.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 10
+# Revisions 3 through 11
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -139,6 +142,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-8` | `aa6adaaf5a97f01b93c6a6f999d6bed2b1e7631c585e6e2317e33fc9cffec2e4` |
 | `chromium-base-c160 160.0.8195.45-9` | `dfdcff467a112ccfcea1b2221aece9e81c7ebc3d0ec873bd4d90f2c8dd74f422` |
 | `chromium-base-c160 160.0.8195.45-10` | `818a85fb6d8119a18447b43f172c7b744b94da870c0bc0d08bf8048f9f2e6c4a` |
+| `chromium-base-c160 160.0.8195.45-11` | `99c8c0d323746de7608e66e9a42c9f0904e88149a7b6d0415e4a6c573951d6b1` |
 
 ### Application inputs
 
@@ -286,6 +290,30 @@ passed. These checks cover compilation only.
 python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out ffmpeg_common ffmpeg_demuxer
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" ffmpeg_common ffmpeg_demuxer
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out ffmpeg_common ffmpeg_demuxer
+```
+
+The Qt build later failed in `FFmpegGlue::OpenContext` because
+`FindDecoder` was missing. Revision 11 uses the same lookup for probing
+and decoding in all three products. The lookup accepts only audio decoders
+whose exact names appear in Chromium's allowlist. It keeps FFmpeg's own
+allowlist check enabled. Streams that need different decoders get no
+format-wide override.
+
+All nine objects compiled on Windows. The original Qt Ninja target also
+rebuilt successfully. The audio probe used each product's GN flags and
+the system FFmpeg DLLs to decode MP3 with `mp3`, Opus with `libopus`,
+FLAC with `flac` and AAC with `aac`. Each probe rejected ALAC, a video
+codec ID and an unknown ID. Each probe opened a two-track Matroska file
+through Chromium's in-memory protocol and verified that FFmpegGlue left
+both the MP3 and FLAC tracks free of any format-wide decoder override.
+Full renderer tests run separately.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" ffmpeg_glue ffmpeg_common ffmpeg_audio_decoder
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out ffmpeg_glue ffmpeg_audio_decoder ffmpeg_common
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out ffmpeg_glue ffmpeg_audio_decoder ffmpeg_common
+ninja -C "$out" -f qt.ninja -j1 -k 2 obj/media/filters/filters/ffmpeg_glue.o obj/media/filters/filters/ffmpeg_audio_decoder.o obj/media/ffmpeg/ffmpeg/ffmpeg_common.o
+python -B -u port/tests/chromium-160/check_audio.py "$out" native-electron/out native-chromium/out
 ```
 
 ### WebNN and Blink

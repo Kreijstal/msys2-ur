@@ -16,7 +16,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [98e2bd44](https://github.com/Kreijstal/chromium/commit/98e2bd446a9080aecb40e82eba4cde6f0914b338) | 1,451 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [d6215409](https://github.com/Kreijstal/chromium/commit/d6215409b59a92e60012b276bc42c5ac89788bb0) | 1,453 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -35,7 +35,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 98e2bd446a9080aecb40e82eba4cde6f0914b338
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 d6215409b59a92e60012b276bc42c5ac89788bb0
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -88,7 +88,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 10 of the 160.0.8195.45 base package for the
+requires at least release 11 of the 160.0.8195.45 base package for the
 common MinGW fixes and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
@@ -195,6 +195,19 @@ The character data check links Blink's generator from each product's
 object with the installed base and ICU libraries. It compares all three
 outputs both without a local ICU data file and with the empty placeholder
 created by an unbundled build.
+
+To exercise the system FFmpeg decoders in each prepared graph, run the
+audio check below in UCRT64. It builds each product's FFmpegGlue and decoder
+selection code with GCC link-time optimization. The probe opens a
+two-track Matroska file through Chromium's in-memory protocol and
+checks that the tracks keep their own codecs.
+The probe decodes mono MP3, Opus, FLAC and AAC samples with the installed
+DLLs. It checks that Chromium rejects ALAC even when the library supports
+it. This check requires FFmpeg with the libmp3lame and libopus encoders.
+
+```sh
+python -B tests/chromium-160/check_audio.py "$QT_OUT" "$electron/out" "$chrome/out"
+```
 
 To test the Node embedder separately in UCRT64, build the test executable
 from the Electron graph. The test links the same `libnode` source set as
