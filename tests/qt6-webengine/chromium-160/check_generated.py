@@ -87,8 +87,11 @@ def generated(inputs):
     missing = REQUIRED - targets
     if missing:
         raise ValueError(f"Missing Qt targets {sorted(missing)}")
+    # Chrome's renderer header and resource pack sit outside the Qt trees.
+    # Request every required output even on a clean build directory.
     return sorted(
-        {
+        REQUIRED
+        | {
             t
             for t in targets
             if (

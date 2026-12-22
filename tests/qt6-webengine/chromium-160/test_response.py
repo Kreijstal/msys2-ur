@@ -73,6 +73,13 @@ class Responses(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "link rule"):
             rsp.verify_toolchain(self.out)
 
+    def test_build_every_required_output(self):
+        inputs = "\n".join(check_generated.REQUIRED)
+        planned = check_generated.generated(inputs)
+        self.assertEqual(check_generated.REQUIRED.difference(planned), set())
+        with self.assertRaisesRegex(ValueError, "Missing Qt targets"):
+            check_generated.generated(inputs.replace("gen/chrome/", "other/"))
+
     def test_single_clipboard_backend(self):
         win32 = "ui/base/clipboard/clipboard_win.cc\nui/base/clipboard/clipboard_util_win.cc"
         check_generated.check_clipboard(win32)
