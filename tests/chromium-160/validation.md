@@ -294,6 +294,21 @@ done
 bash port/tests/chromium-160/check_character_data.sh native-chromium/out native-electron/out "$out"
 ```
 
+### Chromium WebUI resource maps
+
+A separate MinGW pass checked 549 translation units from the Chromium
+update and related targets. All 549 passed syntax checks, 332 with
+Chromium flags and 217 with Electron flags. The last file needed nine
+WebUI headers. GRIT generated the declarations from 253 cache outputs
+across 19 manifests. The Windows check also compiled the lookup object
+using the native GN command. The full browser build still needs to
+generate the bytecode and link the resource definitions.
+
+```sh
+python -B -u port/tests/chromium-160/check_webui.py native-chromium/chromium-160.0.8195.45 native-chromium/out
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out --syntax-only chrome_exe_main_win
+```
+
 ### Chromium split tabs and saved groups
 
 The MinGW check of `browser_commands.cc` failed on an ambiguous
@@ -492,7 +507,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 26 shared integration tests and six response file tests
+SHA-256. The 27 shared integration tests and six response file tests
 passed. The Linux cookie control passed six loopback requests
 covering allow, deny, policy disconnect and filter removal. It uses
 the top-frame origin or representative site URL for the first party.

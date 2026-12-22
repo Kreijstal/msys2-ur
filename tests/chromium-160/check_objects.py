@@ -34,8 +34,12 @@ PRODUCTS = {
             "local_tab_group_listener",
             "tab_group_sync_delegate_desktop",
         ),
-        "chrome/browser/ui/views/tabs/tab_strip_impl": ("browser_tab_strip_controller",),
-        "chrome/browser/ui/views/tabs/common/impl": ("tab_strip_collection_controller",),
+        "chrome/browser/ui/views/tabs/tab_strip_impl": (
+            "browser_tab_strip_controller",
+        ),
+        "chrome/browser/ui/views/tabs/common/impl": (
+            "tab_strip_collection_controller",
+        ),
         "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
     },
     "electron": {
@@ -210,24 +214,9 @@ def frontend_rules(out, product):
     return {name: f"obj/{group}/{name}.o" for name in names}
 
 
-def commands(out, product, sources, *, frontend=False):
-    rules = (
-        frontend_rules(out, product)
-        if frontend
-        else {
-            name: f"obj/{group}/{name}.o"
-            for group, names in PRODUCTS[product].items()
-            for name in names
-        }
-    )
-    if product == "qt" and not frontend:
-        for group, members in QT_JUMBO.items():
-            path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
-            rules.update(dict.fromkeys(members, path))
-    if bad := set(sources) - rules.keys():
-        raise ValueError(f"Unknown {product} sources {sorted(bad)}")
-    names = sources or list(rules)
-    targets = list(dict.fromkeys(rules[name] for name in names))
+def compile_rules(out, paths):
+    """Read single-object GN commands without scheduling dependencies."""
+    targets = list(dict.fromkeys(paths))
     lines = []
     for i in range(0, len(targets), 150):
         lines.extend(
@@ -255,6 +244,27 @@ def commands(out, product, sources, *, frontend=False):
         result[path] = command
     if missing := set(targets) - result.keys():
         raise ValueError(f"Missing GN compile rules for {missing}")
+    return result
+
+
+def commands(out, product, sources, *, frontend=False):
+    rules = (
+        frontend_rules(out, product)
+        if frontend
+        else {
+            name: f"obj/{group}/{name}.o"
+            for group, names in PRODUCTS[product].items()
+            for name in names
+        }
+    )
+    if product == "qt" and not frontend:
+        for group, members in QT_JUMBO.items():
+            path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
+            rules.update(dict.fromkeys(members, path))
+    if bad := set(sources) - rules.keys():
+        raise ValueError(f"Unknown {product} sources {sorted(bad)}")
+    names = sources or list(rules)
+    result = compile_rules(out, (rules[name] for name in names))
     entries = {}
     for name in names:
         path = rules[name]

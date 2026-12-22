@@ -14,6 +14,7 @@ from unittest.mock import patch
 import check_electron
 import check_graph
 import check_objects
+import check_webui
 import compare_sources
 
 HERE = Path(__file__).resolve().parent
@@ -403,6 +404,36 @@ class SourceComparison(unittest.TestCase):
         ):
             matched = compare_sources.SOURCE.fullmatch(root + "/" + relative)
             self.assertEqual(matched[1], relative)
+
+    def test_webui_cache_source_list(self):
+        manifest = "gen/web/build_code_cache_manifest.json"
+        command = (
+            "  command = python ../tools/generate_code_cache.py --util_path generator "
+            f"--out_folder gen/web/code_cache --out_manifest {manifest} "
+            "--in_files web.js sub/other.js"
+        )
+        rule = (
+            f"build {manifest} gen/web/code_cache/web.js.code_cache "
+            "gen/web/code_cache/sub/other.js.code_cache: webui"
+        )
+        grd = (
+            "  command = python ../tools/generate_grd.py --out-grd "
+            f"gen/web/code_cache_resources.grd --manifest-files {manifest}"
+        )
+        manifests, descriptors = check_webui.read_graph([command, rule, grd])
+        self.assertEqual(
+            manifests[manifest]["files"], ["web.js.code_cache", "sub/other.js.code_cache"]
+        )
+        self.assertIn(Path("gen/web/code_cache_resources.grd"), descriptors)
+        for lines in (
+            [command],
+            [rule],
+            [command, rule, rule],
+            [command, rule.replace("other.js", "different.js")],
+            [command, rule, grd.replace("gen/web/", "gen/../")],
+        ):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                check_webui.read_graph(lines)
 
     def test_isolated_compilation(self):
         target = "obj/electron/electron_lib/node_main.o"
