@@ -48,6 +48,18 @@ class CDP:
         self.socket.close()
 
 
+def module_snapshot(kernel, pid):
+    # Windows can report ERROR_BAD_LENGTH while the loader changes its module list.
+    for attempt in range(20):
+        snapshot = kernel.CreateToolhelp32Snapshot(0x8 | 0x10, int(pid))
+        if snapshot != ctypes.c_void_p(-1).value:
+            return snapshot
+        error = ctypes.get_last_error()
+        if error != 24 or attempt == 19:
+            raise ctypes.WinError(error)
+        time.sleep(0.05)
+
+
 def loaded_modules(pid):
     class Module(ctypes.Structure):
         _fields_ = [("dwSize", wintypes.DWORD), ("th32ModuleID", wintypes.DWORD),
@@ -62,9 +74,7 @@ def loaded_modules(pid):
         function.argtypes = [wintypes.HANDLE, ctypes.POINTER(Module)]
         function.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    snapshot = kernel.CreateToolhelp32Snapshot(0x8 | 0x10, int(pid))
-    if snapshot == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+    snapshot = module_snapshot(kernel, pid)
     modules = {}
     try:
         entry = Module()

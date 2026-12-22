@@ -6,6 +6,16 @@ from pathlib import Path
 
 from run_tracing import loaded_modules
 
+MEDIA_DLLS = (
+    "libaom",
+    "libdav1d",
+    "avcodec",
+    "avformat",
+    "avutil",
+    "libopus",
+    "libflac",
+)
+
 
 def verify(role, modules, system_bin, slot):
     if not re.fullmatch(r"c[0-9]+", slot):
@@ -22,18 +32,22 @@ def verify(role, modules, system_bin, slot):
         if not name.endswith(f"-{slot}.dll") or not path.samefile(expected):
             raise ValueError(f"{role} loaded {path}, expected {slot} from {system_bin}")
     if role == "renderer" and slot == "c160":
-        for codec in ("libaom", "libdav1d"):
-            matches = [
-                name for name in modules if re.fullmatch(rf"{codec}(-[0-9]+)?\.dll", name)
-            ]
-            if len(matches) != 1:
-                raise ValueError(f"Expected one renderer codec {codec}, got {matches}")
-            name = matches[0]
-            path = Path(modules[name])
-            if not path.samefile(system_bin / name):
-                raise ValueError(f"Private renderer codec {path}, expected {system_bin}")
-            print(f"Renderer loaded {path}")
+        verify_media(role, modules, system_bin)
     return len(shared)
+
+
+def verify_media(role, modules, system_bin):
+    for codec in MEDIA_DLLS:
+        matches = [
+            name for name in modules if re.fullmatch(rf"{codec}(-[0-9]+)?\.dll", name)
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {role} codec {codec}, got {matches}")
+        name = matches[0]
+        path = Path(modules[name])
+        if not path.samefile(system_bin / name):
+            raise ValueError(f"Private {role} codec {path}, expected {system_bin}")
+        print(f"{role} loaded {path}")
 
 
 def check_processes(processes, system_bin, slot):

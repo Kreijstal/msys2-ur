@@ -189,7 +189,7 @@ python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucr
 ```
 
 The Electron build resumed after the compiler fixes and regenerated
-its graph. The four checks below passed with SDK revisions 8 and 9, including
+its graph. The four checks below passed with SDK revisions 8 through 11, including
 the four generator executables in each graph. Qt's main build must
 repeat the check after regenerating its own output directory.
 
@@ -306,7 +306,9 @@ FLAC with `flac` and AAC with `aac`. Each probe rejected ALAC, a video
 codec ID and an unknown ID. Each probe opened a two-track Matroska file
 through Chromium's in-memory protocol and verified that FFmpegGlue left
 both the MP3 and FLAC tracks free of any format-wide decoder override.
-Full renderer tests run separately.
+The standalone FLAC sound handler in each product read 1,024 samples
+of the 48 kHz mono tone. Each returned a duration of 250 ms and a sample
+range of -0.125 to 0.125. Full renderer tests run separately.
 
 ```sh
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" ffmpeg_glue ffmpeg_common ffmpeg_audio_decoder
@@ -564,14 +566,17 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 27 shared integration tests and six response file tests
-passed. The Linux cookie control passed six loopback requests
+SHA-256. The 28 shared integration tests and six response file tests
+passed. The SwiftShader packaging fixture passed on both Linux and
+UCRT64. It exercises both layouts of the application recipes and checks
+the installed c160 sandbox hooks and launchers. The Linux cookie control passed six loopback requests
 covering allow, deny, policy disconnect and filter removal. It uses
 the top-frame origin or representative site URL for the first party.
 Full-path behavior needs testing against a live Qt profile.
 
 ```sh
 python3 -B tests/chromium-160/test_shared.py
+python3 -B tests/v8-chromium/test_swiftshader.py
 python3 -B mingw-w64-qt6-webengine/test_response.py
 bash tests/chromium-160/replay.sh "$SRCDEST" "$electron_work"
 bash mingw-w64-qt6-webengine/replay.sh "$SRCDEST" "$qt_work"
@@ -656,18 +661,50 @@ ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
  _test_dictionary native-qt/verify/qt-build/share/qt6/bin/qwebengine_convert_dict.exe)
 ```
 
+### Media library resolution
+
+The four small UCRT64 test executables used the library lists from the
+final GN link commands and the MinGW wrapper from each source tree.
+All seven DLLs in each process matched the installed files for avcodec,
+avformat, avutil, libaom, dav1d, Opus and FLAC. The probes check the
+library search path and call each library. They omit the application
+objects, so unresolved references in those objects remain possible.
+
+| Link rule | Library arguments | Matching DLLs |
+| --- | ---: | ---: |
+| Chromium browser | 280 | 7 |
+| Chromium renderer | 265 | 7 |
+| Electron | 277 | 7 |
+| Qt WebEngineCore | 274 | 7 |
+
+```sh
+python -B -u port/tests/chromium-160/check_media.py --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/out --electron native-electron/out --qt "$out"
+```
+
 ### Live DLL audit controls
 
-`python -B port/tests/v8-chromium/test_modules.py` passed five tests on
-Windows and Linux, including rejection of mixed versions, a copied SDK
-DLL and missing or privately copied renderer codecs. A Linux Chromium
-147 control passed WebGL 1 and 2, encoded one AV1 key frame and decoded
+`python -B port/tests/v8-chromium/test_modules.py` passed eight tests
+on Windows and Linux. They cover mixed versions, a copied SDK DLL,
+two versions of avcodec and missing or privately copied renderer codecs.
+On a repeat run, Windows returned `ERROR_BAD_LENGTH` while the probe
+enumerated DLLs. The driver now retries
+[that snapshot error](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot)
+up to 19 times with 50 ms delays. Other errors still fail immediately.
+Three consecutive runs of the four media probes then passed.
+
+A Linux Chromium 147 control passed WebGL 1 and 2, encoded one AV1 key frame and decoded
 it to RGBA `[250, 144, 57, 255]` from `[250, 144, 56, 255]`.
 The Windows Electron 38 control loaded 37 c140 DLLs from the system
 directory in each of the browser, renderer and GPU processes. Both
 WebGL checks passed. Enabling the c160 media fixture for this control
-decoded one frame with RGBA `[248, 145, 54, 255]`. The older Chromium
-159 control with sandboxing
+decoded one frame with RGBA `[248, 145, 54, 255]`. When extended to all seven
+system media libraries, the audit correctly rejected Electron 38. It
+loaded six but lacks libFLAC. Its executable has no libFLAC import.
+Both Chromium 160 DLL link commands, Electron 46 and Qt WebEngineCore
+passed the seven-library link check. Verifying DLL paths in the running
+applications requires the finished builds.
+
+The older Chromium 159 control with sandboxing
 enabled started its browser and GPU, then lost the DevTools connection
 while enabling the page. No renderer result was obtained for that
 control. A repeat with the install-file permissions fixed cleared

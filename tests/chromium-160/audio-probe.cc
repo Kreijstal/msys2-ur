@@ -1,10 +1,14 @@
-// Exercise the Chromium decoder selection and allowlist from ffmpeg_common.cc.
+// Exercise the system FFmpeg decoders and Chromium's libFLAC sound handler.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <vector>
 
+#include "media/audio/flac_audio_handler.h"
+#include "media/base/audio_bus.h"
 #include "media/ffmpeg/ffmpeg_common.h"
 #include "media/filters/in_memory_url_protocol.h"
 
@@ -77,6 +81,29 @@ static bool Check(const char* file, AVCodecID id, const char* expected) {
   return ok;
 }
 
+static bool CheckFlacSound() {
+  std::ifstream input("sample.flac", std::ios::binary);
+  std::string bytes(std::istreambuf_iterator<char>{input}, {});
+  if (bytes.empty())
+    return false;
+  media::FlacAudioHandler sound(bytes);
+  if (!sound.Initialize() || sound.GetNumChannels() != 1 ||
+      sound.GetSampleRate() != 48000 ||
+      sound.GetDuration().InMilliseconds() != 250)
+    return false;
+  auto bus = media::AudioBus::Create(1, 1024);
+  size_t frames = 0;
+  if (!sound.CopyTo(bus.get(), &frames) || frames != 1024)
+    return false;
+  const auto samples = bus->channel(0);
+  const auto [low, high] = std::minmax_element(samples.begin(), samples.end());
+  if (!(*low < -0.12f && *high > 0.12f))
+    return false;
+  std::printf("PASS Chromium libFLAC handler %zu frames, %.3f to %.3f\n",
+              frames, *low, *high);
+  return true;
+}
+
 int main() {
   av_log_set_level(AV_LOG_ERROR);
   if (media::FindAllowedAudioDecoder(AV_CODEC_ID_NONE) ||
@@ -88,5 +115,6 @@ int main() {
   ok &= Check("sample.aac", AV_CODEC_ID_AAC, "aac");
   ok &= Check("blocked.m4a", AV_CODEC_ID_ALAC, nullptr);
   ok &= Check("mixed.mka", AV_CODEC_ID_NONE, nullptr);
+  ok &= CheckFlacSound();
   return ok ? 0 : 1;
 }

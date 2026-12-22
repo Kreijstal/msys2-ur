@@ -1,4 +1,4 @@
-"""Decode audio with each product's Chromium FFmpeg glue and allowlist on UCRT64."""
+"""Exercise each product's FFmpeg allowlist and libFLAC sound handler on UCRT64."""
 
 import argparse
 import os
@@ -14,6 +14,10 @@ OBJECTS = [
     COMMON,
     GLUE,
     "obj/media/filters/filters/in_memory_url_protocol.o",
+    "obj/media/audio/audio/flac_audio_handler.o",
+    "obj/media/base/base/audio_bus.o",
+    "obj/media/base/base/audio_fifo.o",
+    "obj/media/base/base/audio_timestamp_helper.o",
     "obj/media/base/base/container_names.o",
     "obj/media/base/base/bit_reader.o",
 ]
@@ -69,8 +73,8 @@ def check(out, stage, libs):
     check_objects.prepare(out, commands)
     objects = []
     for path, command in commands.items():
-        # LTO drops unrelated video and logging functions from ffmpeg_common.
-        if path == COMMON:
+        # Drop unrelated video, vector math and device setup functions.
+        if path == COMMON or path.endswith("/audio_bus.o"):
             command += " -flto -fno-fat-lto-objects"
         obj = stage / Path(path).name
         subprocess.run(command + f' -o "{obj}"', cwd=out, check=True)
@@ -85,12 +89,15 @@ def check(out, stage, libs):
             "-fuse-linker-plugin",
             *objects,
             f"-L{libs}",
+            f"-L{libs.parent / 'v8-c160'}",
+            "-lv8_libperfetto-c160",
             "-lbase-c160",
             "-lthird_party_abseil-cpp_absl-c160",
             "-lbase_allocator_partition_allocator_src_partition_alloc_allocator_core-c160",
             "-lavformat",
             "-lavcodec",
             "-lavutil",
+            "-lFLAC",
             "-o",
             "audio.exe",
         ],
