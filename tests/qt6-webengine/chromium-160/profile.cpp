@@ -82,19 +82,6 @@ private slots:
         QVERIFY(profile.isOffTheRecord());
         QWebEnginePage page(&profile);
         QVERIFY(load(page, "/allow"));
-#ifdef Q_OS_WIN
-        if (!qEnvironmentVariableIsSet("QT_PROBE_CONTROL")) {
-            const auto bin = qEnvironmentVariable("QT_PROBE_SYSTEM_BIN");
-            const auto script = qEnvironmentVariable("QT_PROBE_DLL_CHECK");
-            QVERIFY(!bin.isEmpty() && !script.isEmpty());
-            const QStringList args = {
-                "-B", script, "--system-bin", bin, "--slot", "c160",
-                "--browser", QString::number(QCoreApplication::applicationPid()),
-                "--renderer", QString::number(page.renderProcessPid())
-            };
-            QCOMPARE(QProcess::execute(bin + "/python.exe", args), 0);
-        }
-#endif
         QVERIFY(load(page, "/read"));
         QCOMPARE(cookies.value("/read"), QByteArray("token=first"));
         profile.cookieStore()->setCookieFilter([denied](const auto &) {
@@ -111,6 +98,41 @@ private slots:
         QWebEnginePage isolated(&other);
         QVERIFY(load(isolated, "/isolated"));
         QVERIFY(cookies.contains("/isolated") && cookies.value("/isolated").isEmpty());
+    }
+
+    void media()
+    {
+        QWebEngineProfile profile;
+        QWebEnginePage page(&profile);
+        const auto fixture = qEnvironmentVariable("QT_PROBE_MEDIA");
+        QVERIFY(QFile::exists(fixture));
+        QSignalSpy loaded(&page, &QWebEnginePage::loadFinished);
+        page.load(QUrl::fromLocalFile(fixture));
+        QVERIFY(loaded.size() || loaded.wait(30000));
+        QVERIFY(loaded.last().first().toBool());
+        // runJavaScript cannot return a Promise. Report its result via the page.
+        page.runJavaScript(R"(
+            (async () => av1RoundTrip())().then(
+                result => document.title = 'frames=' + result.frames,
+                error => document.title = 'error=' + error
+            );
+        )");
+        QTRY_VERIFY_WITH_TIMEOUT(page.title().startsWith("frames=")
+                                 || page.title().startsWith("error="), 30000);
+        QCOMPARE(page.title(), QString("frames=1"));
+#ifdef Q_OS_WIN
+        if (!qEnvironmentVariableIsSet("QT_PROBE_CONTROL")) {
+            const auto bin = qEnvironmentVariable("QT_PROBE_SYSTEM_BIN");
+            const auto script = qEnvironmentVariable("QT_PROBE_DLL_CHECK");
+            QVERIFY(!bin.isEmpty() && !script.isEmpty());
+            const QStringList args = {
+                "-B", script, "--system-bin", bin, "--slot", "c160",
+                "--browser", QString::number(QCoreApplication::applicationPid()),
+                "--renderer", QString::number(page.renderProcessPid())
+            };
+            QCOMPARE(QProcess::execute(bin + "/python.exe", args), 0);
+        }
+#endif
     }
 
     void permissions()

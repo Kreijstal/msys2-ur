@@ -47,6 +47,14 @@ if [[ $mode == --link || $mode == --control ]]; then
     g++ profile.o "${libs[@]}" "${libraries[@]}" -o profile.exe
     if [[ $mode == --link ]]; then exit 0; fi
 fi
+media="$here/../../v8-chromium/browser.html"
+test -s "$media"
+export QT_PROBE_MEDIA
+if [[ ${MSYSTEM:-} == UCRT64 ]]; then
+    QT_PROBE_MEDIA=$(cygpath -am "$media")
+else
+    QT_PROBE_MEDIA=$(realpath "$media")
+fi
 if [[ $mode == --run || $mode == --installed ]]; then
     test -s "$here/../../v8-chromium/check_modules.py"
     export QT_PROBE_DLL_CHECK QT_PROBE_SYSTEM_BIN

@@ -21,6 +21,18 @@ def verify(role, modules, system_bin, slot):
         expected = system_bin / name
         if not name.endswith(f"-{slot}.dll") or not path.samefile(expected):
             raise ValueError(f"{role} loaded {path}, expected {slot} from {system_bin}")
+    if role == "renderer" and slot == "c160":
+        for codec in ("libaom", "libdav1d"):
+            matches = [
+                name for name in modules if re.fullmatch(rf"{codec}(-[0-9]+)?\.dll", name)
+            ]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one renderer codec {codec}, got {matches}")
+            name = matches[0]
+            path = Path(modules[name])
+            if not path.samefile(system_bin / name):
+                raise ValueError(f"Private renderer codec {path}, expected {system_bin}")
+            print(f"Renderer loaded {path}")
     return len(shared)
 
 

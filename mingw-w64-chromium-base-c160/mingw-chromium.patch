@@ -24670,10 +24670,18 @@ index bc4ad04b33d46260575289c12ecffcf2cc9eed6d..d0b35b4a7e79c1e0a05ca7fe0f91df6e
  
    auto handle = QueryReturnConst(IpcTag::NTCREATESECTION, params.GetBase());
 diff --git a/sandbox/win/src/win_utils.cc b/sandbox/win/src/win_utils.cc
-index fc425d23651e5c2300f897c539e9912904ffe2b0..3ec0f6e841f1eeb0bb9668772790978fdbd2ed3b 100644
+index fc425d23651e5c2300f897c539e9912904ffe2b0..4b2609d72c66c5fc5b1490428e10a46c4682efe6 100644
 --- a/sandbox/win/src/win_utils.cc
 +++ b/sandbox/win/src/win_utils.cc
-@@ -103,8 +103,8 @@ std::optional<std::wstring> GetPathFromHandle(HANDLE handle) {
+@@ -11,6 +11,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include <algorithm>
+ #include <limits>
+ #include <map>
+ #include <memory>
+@@ -103,8 +104,8 @@ std::optional<std::wstring> GetPathFromHandle(HANDLE handle) {
    OBJECT_NAME_INFORMATION* name =
        UNSAFE_TODO(reinterpret_cast<OBJECT_NAME_INFORMATION*>(buffer->data()));
    return std::wstring(
@@ -24684,7 +24692,7 @@ index fc425d23651e5c2300f897c539e9912904ffe2b0..3ec0f6e841f1eeb0bb9668772790978f
  }
  
  std::optional<std::wstring> GetTypeNameFromHandle(HANDLE handle) {
-@@ -115,8 +115,8 @@ std::optional<std::wstring> GetTypeNameFromHandle(HANDLE handle) {
+@@ -115,8 +116,8 @@ std::optional<std::wstring> GetTypeNameFromHandle(HANDLE handle) {
      return std::nullopt;
    OBJECT_TYPE_INFORMATION* name =
        UNSAFE_TODO(reinterpret_cast<OBJECT_TYPE_INFORMATION*>(buffer->data()));
@@ -24695,6 +24703,35 @@ index fc425d23651e5c2300f897c539e9912904ffe2b0..3ec0f6e841f1eeb0bb9668772790978f
  }
  
  bool CopyToChildMemory(HANDLE child,
+@@ -173,7 +174,11 @@ std::wstring FilterEnvironment(
+   std::wstring_view curr(env);
+   while (!curr.empty()) {
+     std::wstring_view key = curr.substr(0, curr.find(L'='));
+-    if (std::find(to_keep.begin(), to_keep.end(), key) != to_keep.end()) {
++    // Windows environment variable names are case-insensitive. MSYS2
++    // exports PATH in uppercase, while the broker requests Path.
++    if (std::ranges::any_of(to_keep, [key](std::wstring_view name) {
++          return base::EqualsCaseInsensitiveASCII(key, name);
++        })) {
+       result.append(curr).push_back('\0');
+     }
+     UNSAFE_BUFFERS(env += curr.size() + 1);
+diff --git a/sandbox/win/src/win_utils_unittest.cc b/sandbox/win/src/win_utils_unittest.cc
+index 3396bd4644286b21dacb6e09d8dfc9fb078c072f..2bd13533894bba589e48058427e6232dd3f1b43b 100644
+--- a/sandbox/win/src/win_utils_unittest.cc
++++ b/sandbox/win/src/win_utils_unittest.cc
+@@ -164,6 +164,11 @@ TEST(WinUtils, FilterEnvironment) {
+   res = FilterEnvironment(empty, {L"B"});
+   ExpectEnvironmentBlock({}, res);
+ 
++  // Shells may change the case of variable names. Keep the original value
++  // and do not admit unrelated variables with the same prefix.
++  res = FilterEnvironment(L"PATH=C:\\Bin\0PathExt=.EXE\0oThEr=1\0", {L"Path"});
++  ExpectEnvironmentBlock({L"PATH=C:\\Bin"}, res);
++
+   // D should be ignored, but B should still appear.
+   res = FilterEnvironment(a2b3c4, {L"B", L"D"});
+   ExpectEnvironmentBlock({L"B=3"}, res);
 diff --git a/services/data_decoder/xml/dom_builder.h b/services/data_decoder/xml/dom_builder.h
 index 6271857b1ef617fce72a93a5ec18947aec67590d..56e0b125e77202ff4f16a862f11ce87364419dd6 100644
 --- a/services/data_decoder/xml/dom_builder.h
@@ -25613,6 +25650,24 @@ index 88cf874d71dc0617dca6a109bd538d7799ec9e2a..ebaad36611e28dbbc3289c8881902df9
              .compiled_model_format = CompiledModelFormat::kFullGraph,
              .offline_compilation_support = internal::kWebGpuOfflineCompilation,
          },
+diff --git a/services/webnn/public/cpp/platform_functions_win.cc b/services/webnn/public/cpp/platform_functions_win.cc
+index 205941d3e08baa5143a3facd35afd1073525cfbf..3fbc4d0551a2cbd7e119e5dfc6d8aef53a64dddd 100644
+--- a/services/webnn/public/cpp/platform_functions_win.cc
++++ b/services/webnn/public/cpp/platform_functions_win.cc
+@@ -68,10 +68,10 @@ class PlatformFunctionsWin {
+       const wchar_t* lifetime_artifact,
+       CreatePackageDependencyOptions options) {
+     const PACKAGE_VERSION win_min_version = {
+-        .Major = min_version.major,
+-        .Minor = min_version.minor,
+-        .Build = min_version.build,
+         .Revision = min_version.revision,
++        .Build = min_version.build,
++        .Minor = min_version.minor,
++        .Major = min_version.major,
+     };
+     ScopedWcharType package_dependency_id;
+     HRESULT hr = try_create_package_dependency_proc_(
 diff --git a/services/webnn/tflite/graph_impl_litert.cc b/services/webnn/tflite/graph_impl_litert.cc
 index 9676c3e169ab7b6df2a05fe65a7c9a88e81ab301..f040298429c88cb2afebebe34087e37e16469764 100644
 --- a/services/webnn/tflite/graph_impl_litert.cc
@@ -33875,16 +33930,25 @@ index 587ac851210cfddbb6b252704e9fd14619d2dfec..41ca6cf547eeb5a1b9ac11d718cc7fcc
  namespace base {
  class TestDiscardableMemoryAllocator;
 diff --git a/third_party/blink/renderer/platform/text/character_property_data_generator.cc b/third_party/blink/renderer/platform/text/character_property_data_generator.cc
-index 72be5e0f4cc0382ac90d29ab299cb5334c467719..e0d0a507713009ac6be40270fb7f4f6caf1c40cf 100644
+index 72be5e0f4cc0382ac90d29ab299cb5334c467719..713dd9b071b4727bfdb32b1f2820337b6813e55b 100644
 --- a/third_party/blink/renderer/platform/text/character_property_data_generator.cc
 +++ b/third_party/blink/renderer/platform/text/character_property_data_generator.cc
-@@ -58,8 +58,10 @@ void InitializeIcu(const char* exec_path) {
+@@ -17,6 +17,7 @@
+ #include <array>
+ #include <cassert>
+ #include <cstring>
++#include <filesystem>
+ #include <fstream>
+ #include <iterator>
+ #include <memory>
+@@ -58,8 +59,11 @@ void InitializeIcu(const char* exec_path) {
    base::FilePath path = base::FilePath::FromUTF8Unsafe(exec_path);
    path = path.DirName().AppendASCII("icudt" U_ICUDATA_TYPE_LETTER ".dat");
  
 -  std::ifstream data_ifstream(path.value().c_str(), std::ios_base::binary);
 -  if (!data_ifstream.is_open()) {
-+  std::ifstream data_ifstream(path, std::ios_base::binary);
++  std::ifstream data_ifstream(std::filesystem::path(path.value()),
++                              std::ios_base::binary);
 +  // System ICU leaves an empty placeholder data file.
 +  if (!data_ifstream.is_open() ||
 +      data_ifstream.peek() == std::ifstream::traits_type::eof()) {
@@ -33988,6 +34052,28 @@ index 975302fa56c4ff48d6877f5a4d8c2658e5026b23..9242a96ac6fb04abb0e3938d25f34466
  // On Windows stack limits for the current thread are available in
  // the thread information block (TIB).
  // On Windows ARM64, stack limits could be retrieved by calling
+diff --git a/third_party/blink/renderer/platform/wtf/text/string_impl.cc b/third_party/blink/renderer/platform/wtf/text/string_impl.cc
+index f42b4168ecab1797a4608c6917ad8188a7347643..290c0c2aedf41700f9181665b85bc4ec10f88e7f 100644
+--- a/third_party/blink/renderer/platform/wtf/text/string_impl.cc
++++ b/third_party/blink/renderer/platform/wtf/text/string_impl.cc
+@@ -62,12 +62,14 @@ namespace blink {
+ 
+ namespace {
+ 
++// ICU 78.3 retains the 78.2 ustrcase.cpp implementation. Keep the
++// unpaired-surrogate workaround with the system ICU as well.
+ #if U_ICU_VERSION_MAJOR_NUM > 78 ||   \
+     (U_ICU_VERSION_MAJOR_NUM == 78 && \
+-     (U_ICU_VERSION_MINOR_NUM > 2 ||  \
+-      (U_ICU_VERSION_MINOR_NUM == 2 && U_ICU_VERSION_PATCHLEVEL_NUM > 0)))
++     (U_ICU_VERSION_MINOR_NUM > 3 ||  \
++      (U_ICU_VERSION_MINOR_NUM == 3 && U_ICU_VERSION_PATCHLEVEL_NUM > 0)))
+ #error \
+-    "ICU has been updated past 78.2.0. Check if ICU-23485 (_cmpFold " \
++    "ICU has been updated past 78.3.0. Check if ICU-23485 (_cmpFold " \
+     "surrogate rewind) is fixed; if so, remove the "                  \
+     "DeprecatedEqualIgnoringCase unpaired-surrogate workaround "      \
+     "(crbug.com/590586874), otherwise update this version check."
 diff --git a/third_party/blink/renderer/platform/wtf/text/string_statics.cc b/third_party/blink/renderer/platform/wtf/text/string_statics.cc
 index d416e8bfd377e5c09b6e3be4b82b50f3d66ddedd..45e3d2c7cb1b5fd2631877c1f14fa5858340d8c7 100644
 --- a/third_party/blink/renderer/platform/wtf/text/string_statics.cc

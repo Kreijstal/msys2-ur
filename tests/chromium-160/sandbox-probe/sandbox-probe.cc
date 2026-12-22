@@ -35,6 +35,12 @@ int RunChild() {
   if (!IsTokenRestricted(token))
     return 12;
   if (base::CommandLine::ForCurrentProcess()->HasSwitch("app-container")) {
+    // The loader needs the UCRT64 bin directory. The broker must still
+    // discard unrelated variables, including those starting with PATH.
+    if (!GetEnvironmentVariableW(L"Path", nullptr, 0) ||
+        GetEnvironmentVariableW(L"PATH_SANDBOX_TEST", nullptr, 0) ||
+        GetLastError() != ERROR_ENVVAR_NOT_FOUND)
+      return 18;
     DWORD container = 0;
     DWORD size = 0;
     PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY mitigation{};
@@ -91,6 +97,8 @@ int RunBroker(const base::FilePath& executable) {
       return 27;
     config->GetAppContainer()->AddImpersonationCapability(
         sandbox::policy::kLpacChromeInstallFiles);
+    if (!SetEnvironmentVariableW(L"PATH_SANDBOX_TEST", L"broker-only"))
+      return 29;
     config->SetFilterEnvironment(true);
     if (config->SetProcessMitigations(sandbox::MITIGATION_WIN32K_DISABLE) !=
             sandbox::SBOX_ALL_OK ||
@@ -129,7 +137,7 @@ int RunBroker(const base::FilePath& executable) {
   if (status != 0)
     return 26;
   if (command.HasSwitch("app-container"))
-    std::puts("PASS AppContainer and Win32k lockdown");
+    std::puts("PASS AppContainer, environment filtering and Win32k lockdown");
   std::puts("PASS restricted token, untrusted integrity and job membership");
   return 0;
 }

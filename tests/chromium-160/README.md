@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [51ab2ba0](https://github.com/Kreijstal/chromium/commit/51ab2ba0be3c78f255358311604ed1e8171aeefb) | 1,446 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [2b4039c7](https://github.com/Kreijstal/chromium/commit/2b4039c7f4a8afd92fcb8f8a811326a88274c7b4) | 1,449 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 51ab2ba0be3c78f255358311604ed1e8171aeefb
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 2b4039c7f4a8afd92fcb8f8a811326a88274c7b4
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -171,9 +171,15 @@ loaded base, allocator and Abseil modules.
 python -B tests/chromium-160/check_objects.py chromium "$chrome/out"
 python -B tests/chromium-160/check_objects.py electron "$electron/out"
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
+bash tests/chromium-160/check_character_data.sh "$chrome/out" "$electron/out" "$QT_OUT"
 ninja -C "$chrome/out" -j2 chrome_elf.dll chrome_wer.dll chrome_pwa_launcher.exe chrome_proxy.exe
 bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out"
 ```
+
+The character data check links Blink's generator from each product's
+object with the installed base and ICU libraries. It compares all three
+outputs both without a local ICU data file and with the empty placeholder
+created by an unbundled build.
 
 To test the Node embedder separately in UCRT64, build the test executable
 from the Electron graph. The test links the same `libnode` source set as
@@ -233,7 +239,9 @@ Use a regular Windows 11 desktop session and a UCRT64 shell. The small
 broker test builds from the prepared Chromium source in a separate GN
 output directory. It checks that a child reaches its entry point and
 lowers its privileges. It also checks the child's integrity and job,
-then repeats the test under AppContainer and Win32k lockdown.
+then repeats the test under AppContainer and Win32k lockdown. The second
+child must receive the DLL search path even when MSYS2 spells it `PATH`.
+The broker must filter out an unrelated variable starting with `PATH_`.
 
 ```sh
 bash tests/chromium-160/test_transaction.sh
@@ -246,7 +254,10 @@ root. The Chromium driver uses Python's `websocket-client`. Both drivers
 check the browser, renderer and GPU against the installed SDK. Qt's
 profile check runs the linked test executable against the installed
 WebEngine DLLs and helper with GPU rendering disabled. It checks the
-application and the renderer used by the first page.
+application and the renderer that decoded the video. All three applications
+use the same [local media fixture](../v8-chromium/browser.html) to encode
+and decode an AV1 key frame, then verify the decoded pixel. The c160
+renderer audit requires the installed libaom and dav1d DLLs.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slot c160

@@ -27,6 +27,10 @@ for the candidate builds. Use `--slot c159` for Chromium 159 or set
 `CHROMIUM_TEST_SLOT=c140` for Electron 38 to check the shared SDK in
 the browser, renderer and GPU. When staging the Electron application
 separately, point `CHROMIUM_TEST_BIN` at the installed Windows bin path.
+With c160 the two drivers and Qt's profile test also run the same
+WebCodecs AV1 encode/decode check. A successful decode must reproduce
+the original colour within 12 levels per channel. The renderer must
+load the prefix's libaom and dav1d DLLs.
 
 ### Electron 38
 
@@ -42,7 +46,7 @@ separately, point `CHROMIUM_TEST_BIN` at the installed Windows bin path.
 
 ### Chromium 159
 
-This test also encodes one AV1 key frame and checks the renderer's libaom
+This test encodes and decodes one AV1 key frame and checks the renderer's libaom
 path. It requires Python's `websocket-client`. The current driver keeps
 the browser sandbox enabled. The last 159 control run lost the DevTools
 connection before the page test could run.

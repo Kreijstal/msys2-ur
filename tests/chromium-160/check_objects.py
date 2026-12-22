@@ -12,6 +12,11 @@ COMMON = {
     "gpu/command_buffer/service/gles2_sources": ("d3d_image_backing",),
     "media/ffmpeg/ffmpeg": ("ffmpeg_common",),
     "media/filters/filters": ("ffmpeg_demuxer",),
+    "services/webnn/public/cpp/win": ("platform_functions_win",),
+    "third_party/blink/renderer/platform/character_data_generator": (
+        "character_property_data_generator",
+    ),
+    "third_party/blink/renderer/platform/wtf/wtf": ("string_impl",),
     "ui/gl/gl": ("direct_composition_support",),
 }
 FRONTENDS = {

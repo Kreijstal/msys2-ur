@@ -116,7 +116,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-7",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-8",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(

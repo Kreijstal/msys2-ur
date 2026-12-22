@@ -20,6 +20,10 @@ class SharedModules(unittest.TestCase):
             file = self.prefix / f"{stem}-c160.dll"
             file.write_bytes(stem.encode())
             self.modules[file.name] = str(file)
+        for name in ("libaom.dll", "libdav1d-7.dll"):
+            file = self.prefix / name
+            file.write_bytes(name.encode())
+            self.modules[name] = str(file)
         self.modules["kernel32.dll"] = str(root / "kernel32.dll")
 
     def test_all_processes(self):
@@ -45,6 +49,20 @@ class SharedModules(unittest.TestCase):
         self.modules["base-c159.dll"] = str(self.prefix / "base-c159.dll")
         with self.assertRaisesRegex(ValueError, "expected c160"):
             check_modules.verify("renderer", self.modules, self.prefix, "c160")
+
+    def test_renderer_requires_system_codecs(self):
+        for name in ("libaom.dll", "libdav1d-7.dll"):
+            with self.subTest(name=name):
+                modules = self.modules.copy()
+                del modules[name]
+                check_modules.verify("browser", modules, self.prefix, "c160")
+                with self.assertRaisesRegex(ValueError, "codec"):
+                    check_modules.verify("renderer", modules, self.prefix, "c160")
+                private = self.prefix.parent / name
+                private.write_bytes((self.prefix / name).read_bytes())
+                modules[name] = str(private)
+                with self.assertRaisesRegex(ValueError, "codec"):
+                    check_modules.verify("renderer", modules, self.prefix, "c160")
 
     def test_private_copy_with_identical_bytes(self):
         name = "base_i18n-c160.dll"

@@ -56,11 +56,14 @@ app.whenReady().then(async () => {
   console.log('Electron', process.versions.electron, 'Chromium', process.versions.chrome);
   const window = new BrowserWindow({ show: false });
   await window.loadFile(path.join(__dirname, 'browser.html'));
+  const media = process.env.CHROMIUM_TEST_SLOT === 'c160';
   const report = await window.webContents.executeJavaScript(
-    '({webgl: render("webgl"), webgl2: render("webgl2")})');
+    media ? 'probe()' : '({webgl: render("webgl"), webgl2: render("webgl2")})');
+  if (media && report.av1.frames !== 1) throw Error('AV1 round trip failed');
   console.log(JSON.stringify(report));
   checkModules(window);
   console.log('PASS Electron WebGL 1 and 2 with shared SwiftShader');
+  if (media) console.log('PASS Electron AV1 encode/decode');
   app.exit(0);
 }).catch(error => {
   console.error(error);

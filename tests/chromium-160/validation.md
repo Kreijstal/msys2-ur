@@ -59,7 +59,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 7 with zero altered files.
+base files at revision 8 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -75,13 +75,20 @@ Revision 7 added `bin/sandbox-access.exe` under the SDK share directory
 and updated `integration/prepare.sh`. The archive contains 6,015 payload
 files. All previous binaries passed the same comparison. The Windows host
 started with revision 1, applied the common fixes in each prepared tree
-and upgraded the installed package to revision 7.
+and upgraded the installed package through revision 7.
+
+Revision 8 carries the sandbox environment, WebNN and Blink changes.
+The source checks passed for all 34 base and 70 Qt inputs. The rebuilt
+package passed the four smoke checks and the runtime access tests.
+Comparing the 6,015 payload files to revision 7 showed the new
+`integration/mingw-chromium.patch` and only PE timestamp or checksum
+differences in the 40 DLLs and five tools. All import libraries matched.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 7
+# Revisions 3 through 8
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -97,6 +104,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-5` | `755565b287173d173cb6e6210ddb0e1c09e191d4b83cc215d0637716eb34a9fd` |
 | `chromium-base-c160 160.0.8195.45-6` | `f0b13d603946b51f769325ec253495942ae181df75da55fc9f036e758bfb7e00` |
 | `chromium-base-c160 160.0.8195.45-7` | `deb937c3fe315070496566026f0d77112e451730ac329344799ee07d843e9df1` |
+| `chromium-base-c160 160.0.8195.45-8` | `aa6adaaf5a97f01b93c6a6f999d6bed2b1e7631c585e6e2317e33fc9cffec2e4` |
 
 ### Application inputs
 
@@ -140,6 +148,15 @@ for app in electron qt; do
     ninja -C "$graph" -j2 cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe protoc.exe
 done
 python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/graph7 --qt native-qt/graph7 --qt-probe native-qt/url-out
+```
+
+The Electron build resumed after the compiler fixes and regenerated
+its graph. The four checks below passed with SDK revision 8, including
+the four generator executables in each graph. Qt's main build must
+repeat the check after regenerating its own output directory.
+
+```sh
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt native-qt/graph7 --qt-probe native-qt/url-out
 ```
 
 The individual compile checks produced 2 Chromium, 6 Electron and 48 Qt
@@ -237,6 +254,41 @@ python -B -u port/tests/chromium-160/check_objects.py qt "$out" ffmpeg_common ff
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out ffmpeg_common ffmpeg_demuxer
 ```
 
+### WebNN and Blink
+
+The Windows Electron compile reproduced GCC's field-order error in
+`platform_functions_win.cc`. The updated initializer follows the Windows
+`PACKAGE_VERSION` layout and assigns the same values. A separate Linux
+cross-compiler pass checked 90 changed Windows source files using MinGW
+GCC 16.2.0 and the UCRT64 headers. It selected direct C++ inputs to
+Chromium or Electron by path and included the WebNN fix. These were
+syntax checks, with one product configuration per file.
+
+The full Electron target then stopped on Blink's ICU version guard.
+The installed UCRT64 ICU package was 78.3-4. The upstream ICU
+[78.2](https://github.com/unicode-org/icu/blob/release-78.2/icu4c/source/common/ustrcase.cpp)
+and [78.3](https://github.com/unicode-org/icu/blob/release-78.3/icu4c/source/common/ustrcase.cpp)
+case comparison implementations have the same Git blob ID,
+`58b5c5ef6235e5a33c07a8f2fa0f9df2e61d327b`. Blink keeps its
+unpaired-surrogate workaround and checks again above 78.3.0.
+
+The full build also exposed a MinGW stream constructor error in Blink's
+character data generator. The generator now opens the native wide path
+through `std::filesystem::path`. All nine UCRT64 object checks passed.
+The three isolated generators linked against `base-c160.dll` and the
+installed ICU libraries. All six runs produced identical 197,608-byte
+character tables and 122,902-byte line-break headers, covering both
+missing and empty `icudtl.dat`.
+
+```sh
+for source in platform_functions_win string_impl character_property_data_generator; do
+    python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out "$source"
+    python -B -u port/tests/chromium-160/check_objects.py qt "$out" "$source"
+    python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out "$source"
+done
+bash port/tests/chromium-160/check_character_data.sh native-chromium/out native-electron/out "$out"
+```
+
 ### Windows sandbox
 
 Five allocation sites in the MinGW patch used ordinary array allocation
@@ -260,6 +312,15 @@ With AppContainer enabled, the child initially exited with `0xc0000135`
 when the SDK DLLs were inaccessible. The staged test with 44 runtime files
 passed both configurations. The child verified the AppContainer token
 and the system call restriction in the second configuration.
+
+The repeat test from MSYS2 exposed another cause of `0xc0000135`.
+With the same files, permissions and search path, the child passed with
+`Path` and failed with `PATH`. The broker dropped the uppercase spelling
+when filtering the environment. Matching the allowed names without
+regard to ASCII case fixed the MSYS2 launch. On the non-elevated Windows
+desktop the restricted child and AppContainer child both exited zero.
+The AppContainer child checked that `Path` survived, the extra
+`PATH_SANDBOX_TEST` variable was absent and Win32k lockdown was active.
 
 The SDK package check rejected a linked resource, preserved unrelated
 files and verified the permissions on executable and data files. A second
@@ -457,7 +518,8 @@ ninja -n -C native-qt/verify/qt-build -j1
 bash port/tests/qt6-webengine/chromium-160/check_profile.sh --compile native-qt/verify/qt-build
 ```
 
-Both installed controls passed all seven Qt Test entries. The Linux
+Both installed controls passed all eight Qt Test entries including
+the shared AV1 encode/decode fixture. The Linux
 control used Chromium 140.0.7339.264. The non-elevated Windows 11 control
 used Chromium 140.0.7339.225 and logged GPU context warnings with GPU
 acceleration disabled. Linking and running this test against the new
@@ -488,11 +550,16 @@ ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
 
 ### Live DLL audit controls
 
-`python -B port/tests/v8-chromium/test_modules.py` passed four tests on
-Windows and Linux, including rejection of mixed versions and a copied
-DLL. The Electron 38 control loaded 37 c140 DLLs from the system
+`python -B port/tests/v8-chromium/test_modules.py` passed five tests on
+Windows and Linux, including rejection of mixed versions, a copied SDK
+DLL and missing or privately copied renderer codecs. A Linux Chromium
+147 control passed WebGL 1 and 2, encoded one AV1 key frame and decoded
+it to RGBA `[250, 144, 57, 255]` from `[250, 144, 56, 255]`.
+The Windows Electron 38 control loaded 37 c140 DLLs from the system
 directory in each of the browser, renderer and GPU processes. Both
-WebGL checks passed. The older Chromium 159 control with sandboxing
+WebGL checks passed. Enabling the c160 media fixture for this control
+decoded one frame with RGBA `[248, 145, 54, 255]`. The older Chromium
+159 control with sandboxing
 enabled started its browser and GPU, then lost the DevTools connection
 while enabling the page. No renderer result was obtained for that
 control. A repeat with the install-file permissions fixed cleared

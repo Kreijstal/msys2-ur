@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise packaged Chromium's software WebGL and AV1 encoder on a local page."""
+"""Exercise packaged Chromium's software WebGL and AV1 codecs on a local page."""
 import argparse
 import json
 import os
@@ -30,6 +30,8 @@ def check_dlls(browser, executable, system_bin, slot):
         if not loaded or Path(loaded).resolve() != expected.resolve(strict=True):
             raise ValueError(f"GPU loaded {loaded}, expected {expected}")
         print(f"GPU loaded {loaded}")
+    if slot == "c160":
+        return  # check_processes already checked both system codecs.
     renderer = next(p for p in processes if p["type"] == "renderer")
     modules = loaded_modules(renderer["id"])
     codec = next((path for name, path in modules.items()
@@ -78,7 +80,7 @@ def exercise(executable, system_bin, profile, slot):
                 details = reply["exceptionDetails"]
                 raise ValueError(details.get("exception", {}).get("description", details["text"]))
             report = reply["result"]["value"]
-            if report["av1"] != 1 or not report["webgl"] or not report["webgl2"]:
+            if report["av1"]["frames"] != 1 or not report["webgl"] or not report["webgl2"]:
                 raise ValueError(report)
             print(json.dumps(report))
             if os.name == "nt":
@@ -107,7 +109,7 @@ def main():
     system_bin = args.system_bin or executable.parents[2] / "bin"
     with tempfile.TemporaryDirectory(prefix="chromium-test-") as profile:
         exercise(executable, system_bin, profile, args.slot)
-    print("PASS WebGL 1, WebGL 2 and AV1")
+    print("PASS WebGL 1, WebGL 2 and AV1 encode/decode")
 
 
 if __name__ == "__main__":

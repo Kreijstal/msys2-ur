@@ -20,29 +20,67 @@ function render(api) {
   return {renderer, pixel: Array.from(pixel)};
 }
 
-async function encode() {
+async function av1RoundTrip() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#fa9038';
   ctx.fillRect(0, 0, 64, 64);
-  let packets = 0;
+  const config = {codec: 'av01.0.04M.08', hardwareAcceleration: 'prefer-software'};
+  const packets = [];
   const encoder = new VideoEncoder({
-    output(chunk) { if (chunk.type === 'key' && chunk.byteLength) packets++; },
+    output(chunk) { packets.push(chunk); },
     error(error) { console.error(error); }
   });
-  encoder.configure({codec: 'av01.0.04M.08', width: 64, height: 64, bitrate: 80000,
-                     framerate: 24, hardwareAcceleration: 'prefer-software'});
-  const frame = new VideoFrame(canvas, {timestamp: 0, duration: 41667});
-  encoder.encode(frame, {keyFrame: true});
-  frame.close();
-  await encoder.flush();
-  encoder.close();
-  if (packets !== 1) throw Error('Expected one AV1 key frame, received ' + packets);
-  return packets;
+  try {
+    encoder.configure({...config, width: 64, height: 64, bitrate: 80000, framerate: 24});
+    const frame = new VideoFrame(canvas, {timestamp: 0, duration: 41667});
+    try {
+      encoder.encode(frame, {keyFrame: true});
+    } finally {
+      frame.close();
+    }
+    await encoder.flush();
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+  if (packets.length !== 1 || packets[0].type !== 'key' || !packets[0].byteLength) {
+    throw Error('Expected one non-empty AV1 key frame');
+  }
+
+  // Clear the source so a failed draw cannot pass the colour check.
+  ctx.clearRect(0, 0, 64, 64);
+  let frames = 0;
+  const decoder = new VideoDecoder({
+    output(frame) {
+      try {
+        if (frame.displayWidth === 64 && frame.displayHeight === 64) {
+          ctx.drawImage(frame, 0, 0);
+          frames++;
+        }
+      } finally {
+        frame.close();
+      }
+    },
+    error(error) { console.error(error); }
+  });
+  try {
+    decoder.configure(config);
+    decoder.decode(packets[0]);
+    await decoder.flush();
+  } finally {
+    if (decoder.state !== 'closed') decoder.close();
+  }
+  const pixel = Array.from(ctx.getImageData(32, 32, 1, 1).data);
+  // AV1 is lossy and goes through YUV conversion.
+  const expected = [250, 144, 56, 255];
+  if (frames !== 1 || pixel.some((x, i) => Math.abs(x - expected[i]) > 12)) {
+    throw Error('AV1 returned ' + frames + ' decoded frames and pixel ' + pixel);
+  }
+  return {frames, pixel};
 }
 
 async function probe() {
-  return {webgl: render('webgl'), webgl2: render('webgl2'), av1: await encode()};
+  return {webgl: render('webgl'), webgl2: render('webgl2'), av1: await av1RoundTrip()};
 }
 </script>
