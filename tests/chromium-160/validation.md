@@ -115,6 +115,33 @@ python -B port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
 python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
 ```
 
+The original graphs passed before the ANGLE path change. The revision 7
+recheck detected older generator copies in all four output directories,
+then stale ANGLE defines in the running Electron and Qt builds. The 16
+generator copies differed only in PE metadata. After refreshing them,
+the check passed against Chromium, the Qt URL probe and freshly
+generated Electron and Qt graphs with the original arguments. Recheck
+the final output directories after Ninja regenerates them.
+
+```sh
+for app in electron qt; do
+    origin=native-electron/out
+    target=//electron
+    if [[ $app == qt ]]; then
+        origin="$out"
+        target=//qtcore:QtWebEngineCore
+    fi
+    graph="native-$app/graph7"
+    mkdir -p "$graph"
+    cp "$origin/args.gn" "$graph/"
+    MSYS2_ARG_CONV_EXCL='*' gn gen "$(cygpath -am "$graph")" --threads=2 \
+        --root="$(cygpath -am "native-$app/chromium-160.0.8195.45")" \
+        --root-target="$target" --script-executable="$(cygpath -am /ucrt64/bin/python.exe)"
+    ninja -C "$graph" -j2 cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe protoc.exe
+done
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/graph7 --qt native-qt/graph7 --qt-probe native-qt/url-out
+```
+
 The individual compile checks produced 2 Chromium, 6 Electron and 48 Qt
 objects. All 56 were x86-64 COFF objects. The checks use GN compiler
 invocations and put their outputs outside the ordinary build. The Qt
@@ -368,7 +395,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 25 shared integration tests and six response file tests
+SHA-256. The 26 shared integration tests and six response file tests
 passed. The Linux cookie control passed six loopback requests
 covering allow, deny, policy disconnect and filter removal. It uses
 the top-frame origin or representative site URL for the first party.
@@ -471,6 +498,10 @@ while enabling the page. No renderer result was obtained for that
 control. A repeat with the install-file permissions fixed cleared
 Chromium's executable access error. The 159 GPU process still failed
 with `0xc0000005` and the storage utility with `0xc0000142`.
+The Qt `--installed` check ran the linked control on the Windows
+desktop with `QT_PROBE_CONTROL=1` in the parent environment. The driver
+cleared the override and correctly rejected the installed 140.0.7339.225
+runtime when the test expected 160.0.8195.45.
 The three c160 applications still need their own runtime checks.
 
 ### Open release work

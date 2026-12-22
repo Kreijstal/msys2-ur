@@ -244,8 +244,9 @@ NINJAFLAGS="-j2" bash tests/chromium-160/sandbox-probe/run.sh \
 After installing the candidates, test live processes from the repository
 root. The Chromium driver uses Python's `websocket-client`. Both drivers
 check the browser, renderer and GPU against the installed SDK. Qt's
-profile check runs against the CMake build with GPU rendering disabled.
-It checks the application and the renderer used by the first page.
+profile check runs the linked test executable against the installed
+WebEngine DLLs and helper with GPU rendering disabled. It checks the
+application and the renderer used by the first page.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slot c160
@@ -257,7 +258,7 @@ python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slo
     --user-data-dir="$(cygpath -am "$profile")" --enable-logging=stderr \
     "$(cygpath -am tests/v8-chromium/electron.cjs)"
 )
-bash tests/qt6-webengine/chromium-160/check_profile.sh --run "$qt/qt-build"
+bash tests/qt6-webengine/chromium-160/check_profile.sh --installed "$qt/qt-build"
 ```
 
 The audit requires separate processes with `base`, `ipc`,
