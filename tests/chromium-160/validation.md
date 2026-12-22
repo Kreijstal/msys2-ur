@@ -132,6 +132,12 @@ python -B -u port/tests/chromium-160/check_objects.py electron native-electron/o
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out --frontend --syntax-only chrome_exe_main_win
 ```
 
+In the separate Linux MinGW cross-check, all 364 direct Electron C++
+translation units passed with `-fsyntax-only`, including the two generated
+sources. The check used GCC 16.2, UCRT64 headers and the Electron GN
+definitions and include paths. The count excludes Chromium dependencies
+and linker inputs from other targets.
+
 ### Shared paint code
 
 The full Electron build exposed a GCC error in `cc/paint/paint_op_buffer.cc`.
@@ -263,6 +269,12 @@ mismatches, 235 generated files passed verification and all 40 public
 WebEngineCore API objects compiled. Separate MinGW syntax checks passed
 for Chromium's cookie store, URL request job, cookie manager, network
 service initialization, compositor transport factory and Blink LocalFrame.
+
+The staging test first reproduced an extra `msys64` directory under the
+package root. After passing the UCRT64 prefix explicitly at install time,
+`bash tests/qt6-webengine/chromium-160/test_staging.sh` passed on Linux
+and Windows. The test uses CMake and the actual package function with
+small stand-ins for the DLL and helper executable.
 
 ```sh
 python3 -B tests/qt6-webengine/chromium-160/test_response.py

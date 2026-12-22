@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Exercise the package function with a real CMake installation and small files.
+set -eo pipefail
+recipe=$(realpath "$(dirname "$0")/PKGBUILD")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+cd "$scratch"
+export MINGW_PREFIX=/ucrt64 MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
+source "$recipe"
+pkgdir="$PWD/packaged files"
+mkdir -p "$_qt/LICENSES"
+printf 'license\n' > "$_qt/LICENSES/LICENSE.txt"
+printf 'license\n' > "$_qt/LICENSE.Chromium"
+printf 'core\n' > Qt6WebEngineCore.dll
+printf 'helper\n' > QtWebEngineProcess.exe
+cat > CMakeLists.txt <<'EOF'
+cmake_minimum_required(VERSION 3.20)
+project(staging NONE)
+install(FILES Qt6WebEngineCore.dll DESTINATION bin)
+install(FILES QtWebEngineProcess.exe DESTINATION share/qt6/bin)
+EOF
+# The Windows configure step records the drive and MSYS2 root in the prefix.
+prefix=/msys64/ucrt64
+if command -v cygpath >/dev/null; then
+    prefix=$(cygpath -am "$MINGW_PREFIX")
+fi
+cmake -S . -B qt-build -G Ninja -DCMAKE_INSTALL_PREFIX="$prefix"
+package
+dest="$pkgdir$MINGW_PREFIX"
+cmp Qt6WebEngineCore.dll "$dest/bin/Qt6WebEngineCore.dll"
+cmp QtWebEngineProcess.exe "$dest/bin/QtWebEngineProcess.exe"
+test ! -e "$dest/share/qt6/bin/QtWebEngineProcess.exe"
+test -s "$dest/share/licenses/qt6-webengine/LICENSE.Chromium"
+test "$(find "$pkgdir" -mindepth 1 -maxdepth 1 -print)" = "$dest"
+echo 'PASS Qt WebEngine staging and helper location'

@@ -105,6 +105,11 @@ In the recipe directory, `MINGW_ARCH=ucrt64 makepkg-mingw --verifysource`
 checks the input files without compiling. The full build uses the usual
 `MINGW_ARCH=ucrt64 makepkg-mingw -s` and remains experimental.
 
+Run `bash test_staging.sh` in the same directory to check the package
+layout without compiling Chromium. The test uses CMake and Ninja, stages
+files under a path containing spaces and verifies that the helper lands
+beside the Qt DLLs in `ucrt64/bin`.
+
 Start from an unmodified Qt checkout and a new work directory. Install the
 matching V8 and Chromium base packages. Set CHROMIUM_INPUTS to the directory
 containing the pinned Chromium archive and the two Microsoft source checkouts
