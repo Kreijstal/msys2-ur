@@ -30,6 +30,12 @@ PRODUCTS = {
         **COMMON,
         "chrome/browser/ui/browser_commands_impl": ("browser_commands",),
         "chrome/browser/ui/tabs/tab_strip_impl": ("tab_strip_model",),
+        "chrome/browser/ui/tabs/saved_tab_groups/impl": (
+            "local_tab_group_listener",
+            "tab_group_sync_delegate_desktop",
+        ),
+        "chrome/browser/ui/views/tabs/tab_strip_impl": ("browser_tab_strip_controller",),
+        "chrome/browser/ui/views/tabs/common/impl": ("tab_strip_collection_controller",),
         "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
     },
     "electron": {

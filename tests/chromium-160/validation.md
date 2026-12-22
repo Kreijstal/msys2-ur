@@ -59,7 +59,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 9 with zero altered files.
+base files at revision 10 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -83,14 +83,15 @@ package passed the four smoke checks and the runtime access tests.
 Comparing the 6,015 payload files to revision 7 showed the new
 `integration/mingw-chromium.patch` and only PE timestamp or checksum
 differences in the 40 DLLs and five tools. All import libraries matched.
-Revision 9 adds the split-tab fix. The comparison against revision 8
+Revision 9 adds the split-tab fix and revision 10 extends it to saved
+groups. Comparing each of these builds to the previous revision
 gave the same result, including unchanged import libraries.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 9
+# Revisions 3 through 10
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -108,6 +109,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-7` | `deb937c3fe315070496566026f0d77112e451730ac329344799ee07d843e9df1` |
 | `chromium-base-c160 160.0.8195.45-8` | `aa6adaaf5a97f01b93c6a6f999d6bed2b1e7631c585e6e2317e33fc9cffec2e4` |
 | `chromium-base-c160 160.0.8195.45-9` | `dfdcff467a112ccfcea1b2221aece9e81c7ebc3d0ec873bd4d90f2c8dd74f422` |
+| `chromium-base-c160 160.0.8195.45-10` | `818a85fb6d8119a18447b43f172c7b744b94da870c0bc0d08bf8048f9f2e6c4a` |
 
 ### Application inputs
 
@@ -292,7 +294,7 @@ done
 bash port/tests/chromium-160/check_character_data.sh native-chromium/out native-electron/out "$out"
 ```
 
-### Chromium split tabs
+### Chromium split tabs and saved groups
 
 The MinGW check of `browser_commands.cc` failed on an ambiguous
 `AddToNewSplit({active_index}, ...)`. GCC considered both the indices
@@ -310,6 +312,17 @@ both affected Chromium objects. Running the tab UI remains open.
 
 ```sh
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out browser_commands tab_strip_model
+```
+
+The saved-group listener and two tab-strip controllers reproduced the
+same overload ambiguity in `AddToExistingGroup` and `RemoveFromGroup`.
+Revision 10 routes braced indices to the existing index overloads for
+both operations. All five callers using braced indices and the eight
+split-tab files passed the MinGW syntax check. The following Windows
+build compiled all five objects, including both saved-group sources.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out local_tab_group_listener tab_strip_model tab_strip_collection_controller browser_tab_strip_controller tab_group_sync_delegate_desktop
 ```
 
 ### Windows sandbox
