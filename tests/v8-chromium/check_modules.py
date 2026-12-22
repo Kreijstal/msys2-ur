@@ -1,0 +1,50 @@
+"""Verify the shared UCRT64 SDK in live Chromium, Electron and Qt processes."""
+
+import argparse
+import re
+from pathlib import Path
+
+from run_tracing import loaded_modules
+
+
+def verify(role, modules, system_bin, slot):
+    if not re.fullmatch(r"c[0-9]+", slot):
+        raise ValueError(f"Invalid Chromium slot {slot!r}")
+    required = {
+        f"{lib}-{slot}.dll" for lib in ("base", "ipc", "mojo_core_embedder", "libv8")
+    }
+    shared = {name for name in modules if re.search(r"-c[0-9]+\.dll$", name)}
+    if missing := required - shared:
+        raise ValueError(f"{role} missing {sorted(missing)}")
+    for name in sorted(shared):
+        path = Path(modules[name])
+        expected = system_bin / name
+        if not name.endswith(f"-{slot}.dll") or not path.samefile(expected):
+            raise ValueError(f"{role} loaded {path}, expected {slot} from {system_bin}")
+    return len(shared)
+
+
+def check_processes(processes, system_bin, slot):
+    if len(set(processes.values())) != len(processes) or min(processes.values()) <= 0:
+        raise ValueError(f"Expected separate live processes, got {processes}")
+    for role, pid in processes.items():
+        count = verify(role, loaded_modules(pid), system_bin, slot)
+        print(f"PASS {role} PID {pid} loaded {count} {slot} DLLs from {system_bin}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--system-bin", type=Path, required=True)
+    parser.add_argument("--slot", required=True)
+    parser.add_argument("--browser", type=int, required=True)
+    parser.add_argument("--renderer", type=int, required=True)
+    parser.add_argument("--gpu", type=int)
+    args = parser.parse_args()
+    processes = {"browser": args.browser, "renderer": args.renderer}
+    if args.gpu is not None:
+        processes["GPU"] = args.gpu
+    check_processes(processes, args.system_bin, args.slot)
+
+
+if __name__ == "__main__":
+    main()

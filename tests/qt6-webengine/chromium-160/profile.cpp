@@ -1,6 +1,7 @@
 // Public API checks with real pages, a loopback origin and disposable profiles.
-#include <QFile>
 #include <QApplication>
+#include <QFile>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -81,6 +82,19 @@ private slots:
         QVERIFY(profile.isOffTheRecord());
         QWebEnginePage page(&profile);
         QVERIFY(load(page, "/allow"));
+#ifdef Q_OS_WIN
+        if (!qEnvironmentVariableIsSet("QT_PROBE_CONTROL")) {
+            const auto bin = qEnvironmentVariable("QT_PROBE_SYSTEM_BIN");
+            const auto script = qEnvironmentVariable("QT_PROBE_DLL_CHECK");
+            QVERIFY(!bin.isEmpty() && !script.isEmpty());
+            const QStringList args = {
+                "-B", script, "--system-bin", bin, "--slot", "c160",
+                "--browser", QString::number(QCoreApplication::applicationPid()),
+                "--renderer", QString::number(page.renderProcessPid())
+            };
+            QCOMPARE(QProcess::execute(bin + "/python.exe", args), 0);
+        }
+#endif
         QVERIFY(load(page, "/read"));
         QCOMPARE(cookies.value("/read"), QByteArray("token=first"));
         profile.cookieStore()->setCookieFilter([denied](const auto &) {

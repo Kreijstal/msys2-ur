@@ -213,6 +213,9 @@ and creates its own HTTP server on loopback. It checks network cookie
 allow, block and filter removal, isolation across private profiles,
 notification permission persistence and reset, find results, consecutive
 PDF jobs to memory and disk and WebChannel in two JavaScript worlds.
+Run `--run` from the repository copy of the script. It uses UCRT64 Python
+and [the DLL audit](../../v8-chromium/check_modules.py) to check the
+application and first page's renderer against the installed c160 SDK.
 
 ```sh
 bash "$q/check_profile.sh" --compile "$QT_BUILD_DIR"

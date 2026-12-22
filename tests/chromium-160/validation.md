@@ -62,21 +62,21 @@ tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
 base files with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
-fix in revision 3, the DirectComposition declaration in revision 4
-and the D3D11On12 fix in revision 5.
-Every rebuild passed the four smoke tests. All five archives
+fix in revision 3, the DirectComposition declaration in revision 4,
+the D3D11On12 fix in revision 5 and the FFmpeg and sandbox fixes in
+revision 6. Every rebuild passed the four smoke tests. All six archives
 contained 6,014 payload files. The SDK manifest and all import libraries
 matched byte for byte. All 40 DLLs and four executables matched after
 excluding the PE timestamp and checksum fields. The only other changes
-were `integration/mingw-chromium.patch` in revisions 2, 4 and 5 and
+were `integration/mingw-chromium.patch` in revisions 2, 4, 5 and 6 and
 `integration/mingw-angle.patch` in revision 3. The ongoing native builds
-use the first installed SDK with all four fixes applied to each tree.
+use the first installed SDK with all these fixes applied to each tree.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 5
+# Revisions 3 through 6
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -90,6 +90,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-3` | `e13b9192ce791a6812133e061d23f8e5b733f7d697a5f42c14801a3c55b92921` |
 | `chromium-base-c160 160.0.8195.45-4` | `5453dd25b6cbf71ac329e0ac52ef5b3223dcc87db966967bf14892500e460720` |
 | `chromium-base-c160 160.0.8195.45-5` | `755565b287173d173cb6e6210ddb0e1c09e191d4b83cc215d0637716eb34a9fd` |
+| `chromium-base-c160 160.0.8195.45-6` | `f0b13d603946b51f769325ec253495942ae181df75da55fc9f036e758bfb7e00` |
 
 ### Application inputs
 
@@ -189,6 +190,38 @@ python -B -u port/tests/chromium-160/check_objects.py electron native-electron/o
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" d3d_image_backing
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out d3d_image_backing
 ```
+
+### System FFmpeg
+
+The installed libavcodec 63.1.102 headers lack `AV_CODEC_ID_AV2`.
+The shared code queries the linked FFmpeg library for its AV2 descriptor.
+An absent descriptor leaves the codec unsupported. All six object builds
+passed. These checks cover compilation only.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out ffmpeg_common ffmpeg_demuxer
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" ffmpeg_common ffmpeg_demuxer
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out ffmpeg_common ffmpeg_demuxer
+```
+
+### Windows sandbox
+
+Five allocation sites in the MinGW patch used ordinary array allocation
+with Chromium's NT deallocators. Revision 6 pairs each allocation with
+its corresponding deallocator. The Electron launcher no longer forces
+`--no-sandbox`. The updated launcher compiled and the clean source replay
+confirmed that the override was absent.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out electron_main_win
+```
+
+A standalone broker linked against the Chromium 160 sandbox objects
+started a child on the unelevated Windows 11 desktop. The child verified
+its restricted token, untrusted integrity level and job membership, then
+exited with status zero. An elevated SSH session gave child status
+`0xc0000142` during DLL initialization. Neither result establishes
+whether a browser renderer starts with its full policy.
 
 ### Electron startup and graphics
 
@@ -403,6 +436,17 @@ ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
 (source port/tests/qt6-webengine/chromium-160/PKGBUILD
  _test_dictionary native-qt/verify/qt-build/share/qt6/bin/qwebengine_convert_dict.exe)
 ```
+
+### Live DLL audit controls
+
+`python -B port/tests/v8-chromium/test_modules.py` passed four tests on
+Windows and Linux, including rejection of mixed versions and a copied
+DLL. The Electron 38 control loaded 37 c140 DLLs from the system
+directory in each of the browser, renderer and GPU processes. Both
+WebGL checks passed. The older Chromium 159 control with sandboxing
+enabled started its browser and GPU, then lost the DevTools connection
+while enabling the page. No renderer result was obtained for that
+control. The three c160 applications still need their own runtime checks.
 
 ### Open release work
 

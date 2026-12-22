@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [e2c31055](https://github.com/Kreijstal/chromium/commit/e2c31055175219a6d2222b390c161954f5cef93a) | 1,444 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [51ab2ba0](https://github.com/Kreijstal/chromium/commit/51ab2ba0be3c78f255358311604ed1e8171aeefb) | 1,446 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 e2c31055175219a6d2222b390c161954f5cef93a
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 51ab2ba0be3c78f255358311604ed1e8171aeefb
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -210,6 +210,42 @@ python -B tests/chromium-160/check_angle.py chromium "$chrome/out"
 python -B tests/chromium-160/check_angle.py electron "$electron/out"
 python -B tests/chromium-160/check_angle.py qt "$QT_OUT"
 ```
+
+### Sandbox and live SDK checks
+
+Use a regular Windows 11 desktop session and a UCRT64 shell. The small
+broker test builds from the prepared Chromium source in a separate GN
+output directory. It checks that a child reaches its entry point and
+lowers its privileges. It also checks the child's integrity and job.
+
+```sh
+NINJAFLAGS="-j2" bash tests/chromium-160/sandbox-probe/run.sh \
+    "$chrome/chromium-160.0.8195.45" "$chrome/sandbox-out"
+```
+
+After installing the candidates, test live processes from the repository
+root. The Chromium driver uses Python's `websocket-client`. Both drivers
+check the browser, renderer and GPU against the installed SDK. Qt's
+profile check runs against the CMake build with GPU rendering disabled.
+It checks the application and the renderer used by the first page.
+
+```sh
+python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slot c160
+(
+  profile=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$profile"' EXIT
+  unset ELECTRON_RUN_AS_NODE
+  CHROMIUM_TEST_SLOT=c160 /ucrt64/lib/electron/electron.exe \
+    --user-data-dir="$(cygpath -am "$profile")" --enable-logging=stderr \
+    "$(cygpath -am tests/v8-chromium/electron.cjs)"
+)
+bash tests/qt6-webengine/chromium-160/check_profile.sh --run "$qt/qt-build"
+```
+
+The audit requires separate processes with `base`, `ipc`,
+`mojo_core_embedder` and `libv8` DLLs for c160. Every loaded DLL with a
+Chromium version suffix must resolve to the installed file. A private
+copy fails even if the bytes match.
 
 ## Validation boundaries
 

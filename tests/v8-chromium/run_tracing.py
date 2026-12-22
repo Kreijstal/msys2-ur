@@ -2,20 +2,20 @@
 """Check V8 GC tracing and loaded DLL identity through real content_shell CDP."""
 import argparse
 import ctypes
-from ctypes import wintypes
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import time
 import urllib.request
-
-import websocket
+from ctypes import wintypes
+from pathlib import Path
 
 
 class CDP:
     def __init__(self, url):
+        import websocket
+
         self.socket = websocket.create_connection(url, timeout=120, suppress_origin=True)
         self.sequence = 0
         self.events = []
@@ -73,7 +73,10 @@ def loaded_modules(pid):
         if not success:
             raise ctypes.WinError(ctypes.get_last_error())
         while success:
-            modules[entry.szModule.lower()] = entry.szExePath
+            name = entry.szModule.lower()
+            if name in modules and modules[name] != entry.szExePath:
+                raise ValueError(f"{pid} loaded two copies of {name}")
+            modules[name] = entry.szExePath
             success = kernel.Module32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel.CloseHandle(snapshot)

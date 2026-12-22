@@ -22,6 +22,11 @@ desktop session. The Windows Vulkan loader can ignore driver selection in
 an elevated process. Both tests select software WebGL only for a local test
 page, clear external Vulkan driver overrides, verify WebGL 1 and 2 pixel
 readback, and check the paths of both DLLs in the GPU process.
+See the [Chromium 160 instructions](../chromium-160/README.md#sandbox-and-live-sdk-checks)
+for the candidate builds. Use `--slot c159` for Chromium 159 or set
+`CHROMIUM_TEST_SLOT=c140` for Electron 38 to check the shared SDK in
+the browser, renderer and GPU. When staging the Electron application
+separately, point `CHROMIUM_TEST_BIN` at the installed Windows bin path.
 
 ### Electron 38
 
@@ -38,7 +43,9 @@ readback, and check the paths of both DLLs in the GPU process.
 ### Chromium 159
 
 This test also encodes one AV1 key frame and checks the renderer's libaom
-path. It requires Python's `websocket-client`.
+path. It requires Python's `websocket-client`. The current driver keeps
+the browser sandbox enabled. The last 159 control run lost the DevTools
+connection before the page test could run.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe

@@ -22694,6 +22694,68 @@ index 27b569104d9c13db8c3ef1da866ab1f776f99552..98fb73ff3e67e652825a74e57887a889
 +#endif
 +
  #endif  // MEDIA_CDM_WIN_MEDIA_FOUNDATION_CDM_H_
+diff --git a/media/ffmpeg/ffmpeg_common.cc b/media/ffmpeg/ffmpeg_common.cc
+index e178a079ab740a7bccf9eb5d6ae73c94c7250fca..420874fa7ac87c54fbb1ebdf00dd798121c27240 100644
+--- a/media/ffmpeg/ffmpeg_common.cc
++++ b/media/ffmpeg/ffmpeg_common.cc
+@@ -242,9 +242,11 @@ static VideoCodec CodecIDToVideoCodec(AVCodecID codec_id) {
+       return VideoCodec::kVP9;
+     case AV_CODEC_ID_AV1:
+       return VideoCodec::kAV1;
+-    case AV_CODEC_ID_AV2:
+-      return VideoCodec::kAV2;
+     default:
++      if (codec_id != AV_CODEC_ID_NONE &&
++          codec_id == VideoCodecToCodecID(VideoCodec::kAV2)) {
++        return VideoCodec::kAV2;
++      }
+       DVLOG(1) << "Unknown video CodecID: " << codec_id;
+   }
+   return VideoCodec::kUnknown;
+@@ -268,8 +270,11 @@ AVCodecID VideoCodecToCodecID(VideoCodec video_codec) {
+       return AV_CODEC_ID_VP9;
+     case VideoCodec::kAV1:
+       return AV_CODEC_ID_AV1;
+-    case VideoCodec::kAV2:
+-      return AV_CODEC_ID_AV2;
++    case VideoCodec::kAV2: {
++      // System FFmpeg may predate AV2. Use the linked library's ID.
++      const AVCodecDescriptor* av2 = avcodec_descriptor_get_by_name("av2");
++      return av2 ? av2->id : AV_CODEC_ID_NONE;
++    }
+     default:
+       DVLOG(1) << "Unknown VideoCodec: " << video_codec;
+   }
+@@ -357,6 +362,7 @@ SampleFormat AVSampleFormatToSampleFormat(AVSampleFormat sample_format,
+         case AV_CODEC_ID_PCM_F32LE:
+           return kSampleFormatF32;
+         default:
++          break;
+       }
+       DVLOG(1) << "Unknown AVSampleFormat: " << sample_format;
+   }
+@@ -797,7 +803,7 @@ bool AVStreamToVideoDecoderConfig(const AVStream* stream,
+     // TODO(hubbe): Skip this inference for all codecs.
+     if (codec_context->codec_id != AV_CODEC_ID_VP9 &&
+         codec_context->codec_id != AV_CODEC_ID_AV1 &&
+-        codec_context->codec_id != AV_CODEC_ID_AV2) {
++        codec != VideoCodec::kAV2) {
+       // Otherwise, assume that SD video is usually Rec.601, and HD is usually
+       // Rec.709.
+       color_space = (natural_size.height() < 720) ? VideoColorSpace::REC601()
+diff --git a/media/ffmpeg/ffmpeg_common_unittest.cc b/media/ffmpeg/ffmpeg_common_unittest.cc
+index 9471dc8d12f8f319a93bc37d918e8a1486596f11..2d9ae604ee5535378d5dc0b00859a1f049abefd7 100644
+--- a/media/ffmpeg/ffmpeg_common_unittest.cc
++++ b/media/ffmpeg/ffmpeg_common_unittest.cc
+@@ -447,7 +447,7 @@ ScopedAVFormatContext CreateAv2TestFormatContext(
+   ScopedAVFormatContext format_context(avformat_alloc_context());
+   AVStream* stream = avformat_new_stream(format_context.get(), nullptr);
+   stream->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+-  stream->codecpar->codec_id = AV_CODEC_ID_AV2;
++  stream->codecpar->codec_id = VideoCodecToCodecID(VideoCodec::kAV2);
+   stream->codecpar->codec_tag = codec_tag;
+   stream->codecpar->format = AV_PIX_FMT_YUV420P10LE;
+   stream->codecpar->width = width;
 diff --git a/media/filters/BUILD.gn b/media/filters/BUILD.gn
 index dd70020466d9b4b5548f880383309619dc8e7c4f..6f86d78c88e4f7e3bcf45bbdfbd145a3bce50193 100644
 --- a/media/filters/BUILD.gn
@@ -22708,10 +22770,10 @@ index dd70020466d9b4b5548f880383309619dc8e7c4f..6f86d78c88e4f7e3bcf45bbdfbd145a3
        "win/media_foundation_audio_decoder.cc",
        "win/media_foundation_audio_decoder.h",
 diff --git a/media/filters/ffmpeg_demuxer.cc b/media/filters/ffmpeg_demuxer.cc
-index b789aa4d8e1c0c93cfaca0d9ffe8c1c5c990526b..12bd7e8fe07f922d5cbebc9eed1e8930b7053e2a 100644
+index b789aa4d8e1c0c93cfaca0d9ffe8c1c5c990526b..b0a429f9dfb96683c32562926591dd8903150d0c 100644
 --- a/media/filters/ffmpeg_demuxer.cc
 +++ b/media/filters/ffmpeg_demuxer.cc
-@@ -118,6 +118,7 @@ static base::TimeDelta ExtractStartTime(AVStream* stream) {
+@@ -118,18 +118,20 @@ static base::TimeDelta ExtractStartTime(AVStream* stream) {
    if (stream->start_time != kNoFFmpegTimestamp)
      start_time = ConvertFromTimeBase(stream->time_base, stream->start_time);
  
@@ -22719,7 +22781,13 @@ index b789aa4d8e1c0c93cfaca0d9ffe8c1c5c990526b..12bd7e8fe07f922d5cbebc9eed1e8930
    // Next try to use the first DTS value, for codecs where we know PTS == DTS
    // (excludes all H26x codecs and AV2). The start time must be returned in PTS.
    if (av_stream_get_first_dts(stream) != kNoFFmpegTimestamp &&
-@@ -130,6 +131,7 @@ static base::TimeDelta ExtractStartTime(AVStream* stream) {
+       stream->codecpar->codec_id != AV_CODEC_ID_HEVC &&
+       stream->codecpar->codec_id != AV_CODEC_ID_H264 &&
+       stream->codecpar->codec_id != AV_CODEC_ID_MPEG4 &&
+-      stream->codecpar->codec_id != AV_CODEC_ID_AV2) {
++      stream->codecpar->codec_id != VideoCodecToCodecID(VideoCodec::kAV2)) {
+     const base::TimeDelta first_pts =
+         ConvertFromTimeBase(stream->time_base, av_stream_get_first_dts(stream));
      if (first_pts < start_time)
        start_time = first_pts;
    }
@@ -24399,7 +24467,7 @@ index 619ea1abe1dbb5daf51db99ba2a326b67a19aa42..be4c08aa7d352ab1422013dcbb3eb6b9
  
  test("sbox_integration_tests") {
 diff --git a/sandbox/win/src/interception_agent.cc b/sandbox/win/src/interception_agent.cc
-index b41f2d1e4ec6c4ec7f590ea462a775b9c764afe1..39b35a42ba5e613c452957920932ef917b8c740e 100644
+index b41f2d1e4ec6c4ec7f590ea462a775b9c764afe1..694a5a47bb21b6e5406233d8cff1c1a2c122324b 100644
 --- a/sandbox/win/src/interception_agent.cc
 +++ b/sandbox/win/src/interception_agent.cc
 @@ -43,7 +43,7 @@ InterceptionAgent* InterceptionAgent::GetInterceptionAgent() {
@@ -24407,7 +24475,7 @@ index b41f2d1e4ec6c4ec7f590ea462a775b9c764afe1..39b35a42ba5e613c452957920932ef91
      size_t array_bytes = g_interceptions->num_intercepted_dlls * sizeof(void*);
      s_singleton = reinterpret_cast<InterceptionAgent*>(
 -        new (NT_ALLOC) char[array_bytes + sizeof(InterceptionAgent)]);
-+        new char[array_bytes + sizeof(InterceptionAgent)]);
++        ::operator new(array_bytes + sizeof(InterceptionAgent), NT_ALLOC));
  
      bool success = s_singleton->Init(g_interceptions);
      if (!success) {
@@ -24416,7 +24484,7 @@ index b41f2d1e4ec6c4ec7f590ea462a775b9c764afe1..39b35a42ba5e613c452957920932ef91
                          dll_info->num_functions * sizeof(ThunkData);
    UNSAFE_TODO(dlls_[i]) = reinterpret_cast<DllInterceptionData*>(
 -      new (NT_PAGE, base_address) char[buffer_bytes]);
-+      new char[buffer_bytes]);
++      ::operator new(buffer_bytes, NT_PAGE, base_address));
  
    DCHECK_NT(UNSAFE_TODO(dlls_[i]));
    if (!UNSAFE_TODO(dlls_[i])) {
@@ -24519,7 +24587,7 @@ index e0ddbac109e1052bf5f866de77a41b82ae73d9e2..bd6a9e7a4ebe44b885dd0d12178ecdad
  typedef NTSTATUS(WINAPI* NtQueryObjectFunction)(
      IN HANDLE Handle,
 diff --git a/sandbox/win/src/sandbox_nt_util.cc b/sandbox/win/src/sandbox_nt_util.cc
-index 88c4dd87455bf803c57465a168a0426147577d08..055907bf1c64a1f735f0fa27be4efe2efd9d0dbd 100644
+index 88c4dd87455bf803c57465a168a0426147577d08..9037453834d2bed4b966cd7cf8bcac4873dd5d3e 100644
 --- a/sandbox/win/src/sandbox_nt_util.cc
 +++ b/sandbox/win/src/sandbox_nt_util.cc
 @@ -17,6 +17,7 @@
@@ -24554,29 +24622,32 @@ index 88c4dd87455bf803c57465a168a0426147577d08..055907bf1c64a1f735f0fa27be4efe2e
  
    UNICODE_STRING* out_string =
 -      reinterpret_cast<UNICODE_STRING*>(new (NT_ALLOC) char[name_bytes]);
-+      reinterpret_cast<UNICODE_STRING*>(new char[name_bytes]);
++      static_cast<UNICODE_STRING*>(::operator new(name_bytes, NT_ALLOC));
    if (!out_string)
      return nullptr;
  
-@@ -511,7 +514,7 @@ UNICODE_STRING* GetBackingFilePath(PVOID address) {
+@@ -510,8 +513,8 @@ UNICODE_STRING* GetBackingFilePath(PVOID address) {
+   SIZE_T buffer_bytes = MAX_PATH * 2;
  
    for (;;) {
-     MEMORY_SECTION_NAME* section_name = reinterpret_cast<MEMORY_SECTION_NAME*>(
+-    MEMORY_SECTION_NAME* section_name = reinterpret_cast<MEMORY_SECTION_NAME*>(
 -        new (NT_ALLOC) char[buffer_bytes]);
-+        new char[buffer_bytes]);
++    MEMORY_SECTION_NAME* section_name = static_cast<MEMORY_SECTION_NAME*>(
++        ::operator new(buffer_bytes, NT_ALLOC));
  
      if (!section_name)
        return nullptr;
-@@ -565,7 +568,7 @@ UNICODE_STRING* ExtractModuleName(const UNICODE_STRING* module_path) {
+@@ -565,7 +568,8 @@ UNICODE_STRING* ExtractModuleName(const UNICODE_STRING* module_path) {
    // Because module_path is a UNICODE_STRING, size_bytes will be small enough
    // to make the static_cast below safe.
    DCHECK_NT(UINT16_MAX > size_bytes);
 -  char* str_buffer = new (NT_ALLOC) char[size_bytes + sizeof(UNICODE_STRING)];
-+  char* str_buffer = new char[size_bytes + sizeof(UNICODE_STRING)];
++  char* str_buffer = static_cast<char*>(
++      ::operator new(size_bytes + sizeof(UNICODE_STRING), NT_ALLOC));
    if (!str_buffer)
      return nullptr;
  
-@@ -636,7 +639,7 @@ NTSTATUS AutoProtectMemory::RevertProtection() {
+@@ -636,7 +640,7 @@ NTSTATUS AutoProtectMemory::RevertProtection() {
  bool IsSupportedRenameCall(FILE_RENAME_INFORMATION* file_info,
                             DWORD length,
                             uint32_t file_info_class) {

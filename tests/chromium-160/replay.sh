@@ -40,5 +40,9 @@ if grep -Fq "shell/renderer/electron_smooth_round_rect.cc" electron/filenames.gn
     exit 1
 fi
 test -s third_party/electron_node/deps/v8/tools/tickprocessor.mjs
+if grep -Eq 'AppendSwitch\(("no-sandbox"|[^)]*kNoSandbox)\)' electron/shell/app/electron_main_win.cc; then
+    echo "The Windows launcher must preserve Electron's sandbox selection" >&2
+    exit 1
+fi
 cmp v8/system_v8/verify_sdk.py "$repo/mingw-w64-v8-c160/verify_sdk.py"
 echo "PASS shared Chromium source, Electron, Node and unbundling"

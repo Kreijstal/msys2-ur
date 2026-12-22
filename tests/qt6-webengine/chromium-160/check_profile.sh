@@ -39,6 +39,10 @@ if [[ $mode == --link || $mode == --control ]]; then
     if [[ $mode == --link ]]; then exit 0; fi
 fi
 if [[ $mode == --run ]]; then
+    test -s "$here/../../v8-chromium/check_modules.py"
+    export QT_PROBE_DLL_CHECK="$(cygpath -am "$here/../../v8-chromium/check_modules.py")"
+    export QT_PROBE_SYSTEM_BIN="$(cygpath -am "$MINGW_PREFIX/bin")"
+    unset QTWEBENGINE_DISABLE_SANDBOX
     resources="$build/src/core/Release/AMD64"
     helper="$build/share/qt6/bin/QtWebEngineProcess.exe"
     test -s "$helper"

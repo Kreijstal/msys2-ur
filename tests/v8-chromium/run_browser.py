@@ -10,11 +10,18 @@ import time
 from contextlib import closing, suppress
 from pathlib import Path
 
+from check_modules import check_processes
 from run_tracing import CDP, get_json, loaded_modules
 
 
-def check_dlls(browser, executable, system_bin):
+def check_dlls(browser, executable, system_bin, slot):
     processes = browser.call("SystemInfo.getProcessInfo")["processInfo"]
+    if slot:
+        roles = {
+            role: next(p["id"] for p in processes if p["type"] == role)
+            for role in ("browser", "renderer", "GPU")
+        }
+        check_processes(roles, system_bin, slot)
     gpu = next(p for p in processes if p["type"] == "GPU")
     modules = loaded_modules(gpu["id"])
     for name in ("vk_swiftshader.dll", "vulkan-1.dll"):
@@ -32,16 +39,16 @@ def check_dlls(browser, executable, system_bin):
     print(f"Renderer loaded {codec}")
 
 
-def exercise(executable, system_bin, profile):
+def exercise(executable, system_bin, profile, slot):
     command = [
-        str(executable), "--headless", "--no-sandbox", "--no-first-run",
+        str(executable), "--headless", "--no-first-run",
         "--no-default-browser-check", "--disable-background-networking",
         "--user-data-dir=" + profile, "--remote-debugging-port=0",
         "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
         "about:blank",
     ]
     env = os.environ.copy()
-    for key in ("VK_DRIVER_FILES", "VK_ICD_FILENAMES"):
+    for key in ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES"):
         env.pop(key, None)
     process = subprocess.Popen(command, cwd=executable.parent, env=env)
     browser = None
@@ -54,7 +61,10 @@ def exercise(executable, system_bin, profile):
             time.sleep(0.1)
         port = int(active.read_text().splitlines()[0])
         browser = CDP(get_json(port, "/json/version")["webSocketDebuggerUrl"])
-        print(browser.call("Browser.getVersion")["product"])
+        version = browser.call("Browser.getVersion")["product"]
+        print(version)
+        if slot and not version.startswith(f"Chrome/{slot[1:]}."):
+            raise ValueError(f"Expected {slot}, got {version}")
         target = next(t for t in get_json(port, "/json/list") if t["type"] == "page")
         with closing(CDP(target["webSocketDebuggerUrl"])) as page:
             page.call("Page.enable")
@@ -72,7 +82,7 @@ def exercise(executable, system_bin, profile):
                 raise ValueError(report)
             print(json.dumps(report))
             if os.name == "nt":
-                check_dlls(browser, executable, system_bin)
+                check_dlls(browser, executable, system_bin, slot)
     finally:
         if browser:
             with suppress(Exception):
@@ -89,11 +99,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--system-bin", type=Path, help="UCRT64 bin directory for staged tests")
+    parser.add_argument("--slot", help="Require a specific shared SDK, e.g. c160")
     args = parser.parse_args()
+    if args.slot and os.name != "nt":
+        parser.error("--slot checks Windows modules and requires Windows")
     executable = args.executable.resolve(strict=True)
     system_bin = args.system_bin or executable.parents[2] / "bin"
     with tempfile.TemporaryDirectory(prefix="chromium-test-") as profile:
-        exercise(executable, system_bin, profile)
+        exercise(executable, system_bin, profile, args.slot)
     print("PASS WebGL 1, WebGL 2 and AV1")
 
 
