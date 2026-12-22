@@ -1599,19 +1599,44 @@ index 57f56c8f5d2fdeeeb398ec70314344aedd659214..432acf0e12e093892cb8c607538c1b85
  #define signals StAsH_signals
  #undef StAsH_signals
 diff --git a/src/core/net/custom_url_loader_factory.cpp b/src/core/net/custom_url_loader_factory.cpp
-index c59ba55cb34103215e0bffa4dc5004f628cbf062..31f11d3adf2860fcd0883b1db5f1e49542179d18 100644
+index c59ba55cb34103215e0bffa4dc5004f628cbf062..05bf3595222255e9a7f1d26c6fae95b9794a32e1 100644
 --- a/src/core/net/custom_url_loader_factory.cpp
 +++ b/src/core/net/custom_url_loader_factory.cpp
-@@ -4,7 +4,7 @@
+@@ -3,8 +3,10 @@
+ // Qt-Security score:critical reason:network-protocol
  
  #include "custom_url_loader_factory.h"
++#include "base/numerics/safe_conversions.h"
++#include "services/network/public/cpp/http_request_headers_update_params.h"
  
 -#include "base/containers/contains.h"
 +#include <algorithm>
  #include "base/strings/stringprintf.h"
  #include "content/browser/web_contents/web_contents_impl.h"
  #include "content/public/browser/browser_task_traits.h"
-@@ -126,7 +126,7 @@ private:
+@@ -63,9 +65,7 @@ public:
+     }
+ 
+     // network::mojom::URLLoader:
+-    void FollowRedirect(const std::vector<std::string> &removed_headers,
+-                        const net::HttpRequestHeaders &modified_headers,
+-                        const net::HttpRequestHeaders &modified_cors_exempt_headers, // FIXME: do something with this?
++    void FollowRedirect(network::HttpRequestHeadersUpdateParams update,
+                         const std::optional<GURL> &new_url) override
+     {
+         // We can be asked for follow our own redirect
+@@ -80,9 +80,7 @@ public:
+         else
+             m_request.url = m_redirect;
+         m_redirect = GURL();
+-        for (const std::string &header: removed_headers)
+-            m_request.headers.RemoveHeader(header);
+-        m_request.headers.MergeFrom(modified_headers);
++        update.Apply(m_request.headers, m_request.cors_exempt_headers);
+         Start();
+     }
+     void SetPriority(net::RequestPriority priority, int32_t intra_priority_value) override { }
+@@ -126,7 +124,7 @@ private:
              if (m_isLocal) {
                  std::string fromScheme = m_request.request_initiator->GetTupleOrPrecursorTupleIfOpaque().scheme();
                  const std::vector<std::string> &localSchemes = url::GetLocalSchemes();
@@ -1620,8 +1645,22 @@ index c59ba55cb34103215e0bffa4dc5004f628cbf062..31f11d3adf2860fcd0883b1db5f1e495
                  bool hasLocalAccess = fromLocal;
                  if (const url::CustomScheme *cs = url::CustomScheme::FindScheme(fromScheme))
                      hasLocalAccess = cs->flags & (url::CustomScheme::LocalAccessAllowed | url::CustomScheme::Local);
+@@ -195,9 +193,10 @@ private:
+         DCHECK(m_taskRunner->RunsTasksInCurrentSequence());
+         if (result == MOJO_RESULT_OK) {
+             network::URLLoaderCompletionStatus status(net::OK);
+-            status.encoded_data_length = m_totalBytesRead + m_headerBytesRead;
+-            status.encoded_body_length = m_totalBytesRead;
+-            status.decoded_body_length = m_totalBytesRead;
++            const base::ByteSize body(base::checked_cast<uint64_t>(m_totalBytesRead));
++            status.encoded_data_length = body + base::ByteSize(base::checked_cast<uint64_t>(m_headerBytesRead));
++            status.encoded_body_length = body;
++            status.decoded_body_length = body;
+             m_client->OnComplete(status);
+         } else {
+             m_client->OnComplete(network::URLLoaderCompletionStatus(net::ERR_FAILED));
 diff --git a/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp b/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
-index b93c029fe25597d7a73f31bc8789ee007f562eaf..075bf0328ba104f73ff36ec692299b42b105563e 100644
+index b93c029fe25597d7a73f31bc8789ee007f562eaf..b2267eda3b648409a89104aae79e6acef381b18d 100644
 --- a/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
 +++ b/src/core/net/plugin_response_interceptor_url_loader_throttle.cpp
 @@ -9,9 +9,10 @@
@@ -1656,7 +1695,7 @@ index b93c029fe25597d7a73f31bc8789ee007f562eaf..075bf0328ba104f73ff36ec692299b42
  {}
  
  void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL &response_url,
-@@ -149,11 +152,9 @@ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL
+@@ -149,14 +152,12 @@ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL
      mojo::ScopedDataPipeConsumerHandle consumer_handle;
      CHECK_EQ(MOJO_RESULT_OK, mojo::CreateDataPipe(kFullPageMimeHandlerDataPipeSize, producer_handle, consumer_handle));
  
@@ -1670,7 +1709,11 @@ index b93c029fe25597d7a73f31bc8789ee007f562eaf..075bf0328ba104f73ff36ec692299b42
 +            base::as_byte_span(payload), MOJO_WRITE_DATA_FLAG_ALL_OR_NONE, len));
  
      network::URLLoaderCompletionStatus status(net::OK);
-     status.decoded_body_length = len;
+-    status.decoded_body_length = len;
++    status.decoded_body_length = base::ByteSize(len);
+     new_client->OnComplete(status);
+ 
+     mojo::PendingRemote<network::mojom::URLLoader> original_loader;
 @@ -189,9 +190,11 @@ void PluginResponseInterceptorURLLoaderThrottle::WillProcessResponse(const GURL
              network::mojom::RequestDestination::kDocument;
      content::GetUIThreadTaskRunner({})->PostTask(
@@ -1871,10 +1914,15 @@ index b5dbfad6c2f91ba040f379694ae1ce604fdd65b5..6f4b3205712592ec2b5124c1e09a3d74
  private:
      ProxyingRestrictedCookieManagerQt(base::WeakPtr<ProfileIODataQt> profileIoData,
 diff --git a/src/core/net/proxying_url_loader_factory_qt.cpp b/src/core/net/proxying_url_loader_factory_qt.cpp
-index 90750b890730d448c126f3fde151390711378adc..7b893a8ec206118b3b976df92f0b2adf916fd4d7 100644
+index 90750b890730d448c126f3fde151390711378adc..f66e7e60684873c612870814599b9385cfb0666a 100644
 --- a/src/core/net/proxying_url_loader_factory_qt.cpp
 +++ b/src/core/net/proxying_url_loader_factory_qt.cpp
-@@ -7,7 +7,7 @@
+@@ -3,11 +3,12 @@
+ // Qt-Security score:critical reason:network-protocol
+ 
+ #include "proxying_url_loader_factory_qt.h"
++#include "services/network/public/cpp/http_request_headers_update_params.h"
+ 
  #include <utility>
  
  #include "base/command_line.h"
@@ -1883,6 +1931,25 @@ index 90750b890730d448c126f3fde151390711378adc..7b893a8ec206118b3b976df92f0b2adf
  #include "base/functional/bind.h"
  #include "content/browser/web_contents/web_contents_impl.h"
  #include "content/public/browser/browser_thread.h"
+@@ -27,6 +28,7 @@
+ #include "web_contents_adapter.h"
+ #include "web_contents_adapter_client.h"
+ #include "web_contents_view_qt.h"
++#include <QtWebEngineCore/qwebenginesettings.h>
+ #include "net/resource_request_body_qt.h"
+ 
+ // originally based on aw_proxying_url_loader_factory.cc:
+@@ -124,9 +126,7 @@ public:
+     void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr) override;
+ 
+     // network::mojom::URLLoader
+-    void FollowRedirect(const std::vector<std::string> &removed_headers,
+-                        const net::HttpRequestHeaders &modified_headers,
+-                        const net::HttpRequestHeaders &modified_cors_exempt_headers,
++    void FollowRedirect(network::HttpRequestHeadersUpdateParams update,
+                         const std::optional<GURL> &new_url) override;
+     void SetPriority(net::RequestPriority priority, int32_t intra_priority_value) override;
+ 
 @@ -222,8 +222,8 @@ InterceptedRequest::InterceptedRequest(
          const std::vector<std::string> &localSchemes = url::GetLocalSchemes();
          const std::string fromScheme = request_.request_initiator->GetTupleOrPrecursorTupleIfOpaque().scheme();
@@ -1894,7 +1961,25 @@ index 90750b890730d448c126f3fde151390711378adc..7b893a8ec206118b3b976df92f0b2adf
          bool hasLocalAccess = false;
          local_access_ = toLocal;
          remote_access_ = !toLocal && (toScheme != "data");
-@@ -333,7 +333,7 @@ void InterceptedRequest::Restart()
+@@ -234,7 +234,16 @@ InterceptedRequest::InterceptedRequest(
+             // local schemes must have universal access, or be accessing something local and have local access.
+             // 'qrc' is universally trusted since it is has to be built into the application.
+             allow_local_ = hasLocalAccess || (fromLocal && wc && wc->GetOrCreateWebPreferences().allow_file_access_from_file_urls) || (fromScheme == "qrc");
+-            allow_remote_ = !fromLocal || (wc && wc->GetOrCreateWebPreferences().allow_remote_access_from_local_urls) || (fromScheme == "qrc");
++            // This is a Qt per-page policy. Read it on the UI thread, as
++            // we do for the page interceptor. Detached local requests fail closed.
++            allow_remote_ = !fromLocal || fromScheme == "qrc";
++            if (!allow_remote_ && wc) {
++                auto *view = static_cast<content::WebContentsImpl *>(wc)->GetView();
++                auto *client = WebContentsViewQt::from(view)->client();
++                auto *settings = client ? client->webEngineSettings() : nullptr;
++                allow_remote_ = settings && settings->testAttribute(
++                        QWebEngineSettings::LocalContentCanAccessRemoteUrls);
++            }
+         }
+     }
+ }
+@@ -333,7 +342,7 @@ void InterceptedRequest::Restart()
      if (!top_document_url.is_empty())
          firstPartyUrl = toQt(top_document_url);
      else
@@ -1903,11 +1988,34 @@ index 90750b890730d448c126f3fde151390711378adc..7b893a8ec206118b3b976df92f0b2adf
  
      QHash<QByteArray, QByteArray> headers = toQt(request_.headers);
  
+@@ -478,19 +487,16 @@ void InterceptedRequest::OnComplete(const network::URLLoaderCompletionStatus &st
+ 
+ // URLLoader methods.
+ 
+-void InterceptedRequest::FollowRedirect(const std::vector<std::string> &removed_headers,
+-                                        const net::HttpRequestHeaders &modified_headers,
+-                                        const net::HttpRequestHeaders &modified_cors_exempt_headers,
++void InterceptedRequest::FollowRedirect(network::HttpRequestHeadersUpdateParams update,
+                                         const std::optional<GURL> &new_url)
+ {
+     // On a redirect, Chromium will add User-Agent to the list of modified headers,
+     // which will erase any user-provided overrides. Remove it from the list to keep
+     // the user-supplied one for the redirect
+-    net::HttpRequestHeaders interceptedModifiedHeaders = modified_headers;
+-    interceptedModifiedHeaders.RemoveHeader("User-Agent");
++    update.modified_headers.RemoveHeader("User-Agent");
+ 
+     if (target_loader_)
+-        target_loader_->FollowRedirect(removed_headers, interceptedModifiedHeaders, modified_cors_exempt_headers, new_url);
++        target_loader_->FollowRedirect(std::move(update), new_url);
+ 
+     // If |OnURLLoaderClientError| was called then we're just waiting for the
+     // connection error handler of |proxied_loader_binding_|. Don't restart the
 diff --git a/src/core/net/system_network_context_manager.cpp b/src/core/net/system_network_context_manager.cpp
-index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea78d09e4b5 100644
+index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..8afac47a6032887ac8daa8cfcb21e59906f60e11 100644
 --- a/src/core/net/system_network_context_manager.cpp
 +++ b/src/core/net/system_network_context_manager.cpp
-@@ -17,6 +17,7 @@
+@@ -17,10 +17,13 @@
  #include "components/certificate_transparency/ct_known_logs.h"
  #include "components/network_session_configurator/common/network_switches.h"
  #include "content/public/browser/network_service_instance.h"
@@ -1915,7 +2023,13 @@ index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea7
  #include "content/public/common/content_switches.h"
  #include "crypto/sha2.h"
  #include "mojo/public/cpp/bindings/pending_remote.h"
-@@ -38,8 +39,6 @@
++#include "chrome/common/chrome_features.h"
+ #include "net/base/features.h"
++#include "services/network/public/cpp/originating_process_id.h"
+ #include "net/base/port_util.h"
+ #include "net/net_buildflags.h"
+ #include "net/ssl/ssl_cipher_suite_names.h"
+@@ -38,8 +41,6 @@
  
  #if BUILDFLAG(IS_WIN)
  #include "chrome/browser/net/chrome_mojo_proxy_resolver_win.h"
@@ -1924,7 +2038,16 @@ index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea7
  #endif
  
  ASSERT_ENUMS_MATCH(net::SecureDnsMode::kSecure, QWebEngineGlobalSettings::SecureDnsMode::SecureOnly)
-@@ -229,11 +228,6 @@ void SystemNetworkContextManager::OnNetworkServiceCreated(network::mojom::Networ
+@@ -174,7 +175,7 @@ network::mojom::URLLoaderFactory *SystemNetworkContextManager::GetURLLoaderFacto
+     }
+ 
+     network::mojom::URLLoaderFactoryParamsPtr params = network::mojom::URLLoaderFactoryParams::New();
+-    params->process_id = network::OriginatingProcess::browser();
++    params->process_id = network::OriginatingProcessId::browser();
+     params->is_orb_enabled = false;
+     params->is_trusted = true;
+ 
+@@ -229,11 +230,6 @@ void SystemNetworkContextManager::OnNetworkServiceCreated(network::mojom::Networ
      network_service->SetUpHttpAuth(CreateHttpAuthStaticParams());
      network_service->ConfigureHttpAuthPrefs(CreateHttpAuthDynamicParams());
  
@@ -1936,7 +2059,17 @@ index 9919e7a9329a6a614964c068b785d6c1a7f7b8e7..571d0ad2107cb7aab4c66b1e969b9ea7
      // Configure the Certificate Transparency logs.
      std::vector<std::pair<std::string, base::Time>> disqualified_logs =
          certificate_transparency::GetDisqualifiedLogs();
-@@ -381,7 +375,12 @@ void configureStubHostResolver(QWebEngineGlobalSettings::SecureDnsMode dnsMode,
+@@ -332,7 +328,8 @@ void SystemNetworkContextManager::ConfigureDefaultNetworkContextParams(network::
+         }
+     }
+ #if BUILDFLAG(IS_WIN)
+-    if (command_line.HasSwitch(switches::kUseSystemProxyResolver)) {
++    if (base::FeatureList::IsEnabled(features::kSystemProxyResolver)
++        && !command_line.HasSwitch(switches::kWinHttpProxyResolver)) {
+         network_context_params->system_proxy_resolver =
+                 ChromeMojoProxyResolverWin::CreateWithSelfOwnedReceiver();
+     }
+@@ -381,7 +378,12 @@ void configureStubHostResolver(QWebEngineGlobalSettings::SecureDnsMode dnsMode,
              std::optional<net::DnsOverHttpsConfig> dohConfig = dnsOverHttpsTemplates.empty()
                      ? net::DnsOverHttpsConfig()
                      : net::DnsOverHttpsConfig::FromString(dnsOverHttpsTemplates);
@@ -5405,3 +5538,193 @@ index 86adc1fc21a087047df26c32f24b271a741525d0..efacaca43724d3d9d67c4b0d864ca956
  #include "extensions/common/constants.h"
  #include "ui/base/resource/resource_bundle.h"
  
+diff --git a/src/core/visited_links_manager_qt.cpp b/src/core/visited_links_manager_qt.cpp
+index c778de6115cc29016fe5a1b2bcd7b5a952c048ce..468c4207fb2c85f86831301ca80f1e9802593d70 100644
+--- a/src/core/visited_links_manager_qt.cpp
++++ b/src/core/visited_links_manager_qt.cpp
+@@ -9,25 +9,13 @@
+ #include "profile_qt.h"
+ #include "type_conversion.h"
+ 
++#include <vector>
+ #include <base/files/file_util.h>
+ #include "components/visitedlink/browser/visitedlink_delegate.h"
+ #include "components/visitedlink/browser/visitedlink_writer.h"
+ 
+ namespace QtWebEngineCore {
+ 
+-namespace {
+-class BasicUrlIterator : public visitedlink::VisitedLinkWriter::URLIterator {
+-public:
+-    BasicUrlIterator(const QList<QUrl> &urls) : m_urls(urls) {}
+-    const GURL &NextURL() override { m_currentUrl = toGurl(m_urls.takeFirst()); return m_currentUrl; }
+-    bool HasNextURL() const override { return !m_urls.isEmpty(); }
+-private:
+-    QList<QUrl> m_urls;
+-    GURL m_currentUrl;
+-
+-};
+-} // Anonymous namespace
+-
+ // Due to the design of the visitedLink component, it seems safer to provide a
+ // basic delegate that will simply rebuild an empty visitedLink table if needed
+ // from the application history rather than crashing. This is functionality
+@@ -48,8 +36,11 @@ void VisitedLinksManagerQt::deleteAllVisitedLinkData()
+ 
+ void VisitedLinksManagerQt::deleteVisitedLinkDataForUrls(const QList<QUrl> &urlsToDelete)
+ {
+-    BasicUrlIterator iterator(urlsToDelete);
+-    m_visitedLinkWriter->DeleteURLs(&iterator);
++    std::vector<GURL> urls;
++    urls.reserve(urlsToDelete.size());
++    for (const auto &url : urlsToDelete)
++        urls.push_back(toGurl(url));
++    m_visitedLinkWriter->DeleteURLs(urls);
+ }
+ 
+ bool VisitedLinksManagerQt::containsUrl(const QUrl &url) const
+diff --git a/src/core/favicon_service_factory_qt.h b/src/core/favicon_service_factory_qt.h
+index d359716ab9c18a600a96a1540b5492211f839ded..d66152d6b46c1abcb2a622ad94986238bbee56c7 100644
+--- a/src/core/favicon_service_factory_qt.h
++++ b/src/core/favicon_service_factory_qt.h
+@@ -49,6 +49,7 @@ public:
+ 
+     void OnHistoryServiceCreated(history::HistoryService *history_service) override;
+     void Shutdown() override;
++    bool CanDeferBackendInit() const override { return false; }
+     history::CanAddURLCallback GetThreadSafeCanAddURLCallback() const override;
+     void NotifyProfileError(sql::InitStatus init_status, const std::string &diagnostics) override;
+     std::unique_ptr<history::HistoryBackendClient> CreateBackendClient() override;
+diff --git a/src/core/favicon_service_factory_qt.cpp b/src/core/favicon_service_factory_qt.cpp
+index 85130ba9b9f8c0869c821fdd8d4291fcc6ef8125..610c13a2fada1351eeaac5bd07058464ade9ffba 100644
+--- a/src/core/favicon_service_factory_qt.cpp
++++ b/src/core/favicon_service_factory_qt.cpp
+@@ -95,9 +95,8 @@ std::unique_ptr<KeyedService> HistoryServiceFactoryQt::BuildServiceInstanceForBr
+ 
+     std::unique_ptr<history::HistoryService> historyService(
+             new history::HistoryService(std::make_unique<HistoryClientQt>(), nullptr, nullptr, nullptr));
+-    if (!historyService->Init(history::HistoryDatabaseParamsForPath(context->GetPath(), version_info::Channel::DEFAULT))) {
+-        return nullptr;
+-    }
++    historyService->Init(history::HistoryDatabaseParamsForPath(
++            context->GetPath(), version_info::Channel::DEFAULT));
+     return historyService;
+ }
+ 
+diff --git a/src/core/custom_handlers/protocol_handler_registry_delegate_qt.h b/src/core/custom_handlers/protocol_handler_registry_delegate_qt.h
+index 11ecd4102f1c56ee1a62e7f8c64eaf6d503cba49..593335367d17ccb025cace1f1cc872b1eaffef92 100644
+--- a/src/core/custom_handlers/protocol_handler_registry_delegate_qt.h
++++ b/src/core/custom_handlers/protocol_handler_registry_delegate_qt.h
+@@ -28,6 +28,11 @@ public:
+ 
+     // ProtocolHandlerRegistry::Delegate:
+     void RegisterExternalHandler(const std::string &protocol) override;
++    void RegisterWithOSAsDefaultClient(const std::string &protocol,
++                                       DefaultClientCallback callback) override;
++    void CheckDefaultClientWithOS(const std::string &protocol,
++                                  DefaultClientCallback callback) override;
++    bool ShouldRemoveHandlersNotInOS() override { return false; }
+     bool IsExternalHandlerRegistered(const std::string &protocol) override;
+ };
+ 
+diff --git a/src/core/custom_handlers/protocol_handler_registry_delegate_qt.cpp b/src/core/custom_handlers/protocol_handler_registry_delegate_qt.cpp
+index 70264ccf4c8936d70b654d9b8df1feb7dff91c88..fb62fe33af15273a9d635cbc854818181b876907 100644
+--- a/src/core/custom_handlers/protocol_handler_registry_delegate_qt.cpp
++++ b/src/core/custom_handlers/protocol_handler_registry_delegate_qt.cpp
+@@ -9,6 +9,9 @@
+ 
+ #include "protocol_handler_registry_delegate_qt.h"
+ 
++#include <utility>
++#include "base/functional/callback.h"
++
+ #include "content/public/browser/child_process_security_policy.h"
+ #include "url/url_util_qt.h"
+ 
+@@ -29,6 +32,20 @@ void ProtocolHandlerRegistryDelegateQt::RegisterExternalHandler(const std::strin
+     }
+ }
+ 
++// Registrations belong to the Qt profile. They never claim the system
++// default or depend on the embedding application being the default.
++void ProtocolHandlerRegistryDelegateQt::RegisterWithOSAsDefaultClient(
++        const std::string &, DefaultClientCallback callback)
++{
++    std::move(callback).Run(false);
++}
++
++void ProtocolHandlerRegistryDelegateQt::CheckDefaultClientWithOS(
++        const std::string &, DefaultClientCallback callback)
++{
++    std::move(callback).Run(false);
++}
++
+ bool ProtocolHandlerRegistryDelegateQt::IsExternalHandlerRegistered(const std::string &protocol)
+ {
+     return url::IsHandledProtocol(protocol);
+diff --git a/src/core/net/resource_request_body_qt.h b/src/core/net/resource_request_body_qt.h
+index d22732e0108a2250f539d59392acee20e8e13370..c8ad354e53795a2c5f4b4e1fd0ba88df3d76c602 100644
+--- a/src/core/net/resource_request_body_qt.h
++++ b/src/core/net/resource_request_body_qt.h
+@@ -61,7 +61,6 @@ private:
+     void
+     readDataElementPipe(const mojo::ScopedHandleBase<mojo::DataPipeConsumerHandle> &consumerHandle,
+                         qint64 &bytesRead, qint64 maxSize, char **data);
+-    void pipeGetterOnReadComplete(int32_t status, uint64_t size);
+ };
+ 
+ } // namespace QtWebEngineCore
+diff --git a/src/core/net/resource_request_body_qt.cpp b/src/core/net/resource_request_body_qt.cpp
+index 9bf3a7889429b5f74295745ceaf69cf66d6fc919..5dc82e044947b83159401fb67b31663babf28502 100644
+--- a/src/core/net/resource_request_body_qt.cpp
++++ b/src/core/net/resource_request_body_qt.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "resource_request_body_qt.h"
+ #include "type_conversion.h"
++#include "base/functional/callback_helpers.h"
+ 
+ #include "services/network/public/cpp/resource_request_body.h"
+ #include "services/network/public/mojom/data_pipe_getter.mojom.h"
+@@ -143,10 +144,9 @@ ResourceRequestBody::getConsumerHandleFromPipeGetter(
+     mojo::ScopedHandleBase<mojo::DataPipeProducerHandle> producerHandle;
+     mojo::ScopedHandleBase<mojo::DataPipeConsumerHandle> consumerHandle;
+     mojo::CreateDataPipe(nullptr, producerHandle, consumerHandle);
+-    base::WeakPtrFactory<ResourceRequestBody> weakPtrFactory{ this };
+-    pipeGetter->Read(std::move(producerHandle),
+-                     base::BindOnce(&ResourceRequestBody::pipeGetterOnReadComplete,
+-                                    weakPtrFactory.GetWeakPtr()));
++    // The consumer reads until the producer closes the pipe. It does not
++    // use the size reported before the producer starts writing.
++    pipeGetter->Read(std::move(producerHandle), base::DoNothing());
+ 
+     return consumerHandle;
+ }
+@@ -176,6 +176,4 @@ void ResourceRequestBody::readDataElementPipe(
+     m_dataElementsIdx++;
+ }
+ 
+-void ResourceRequestBody::pipeGetterOnReadComplete(int32_t status, uint64_t size) { }
+-
+ } // namespace QtWebEngineCore
+diff --git a/src/core/web_engine_settings.cpp b/src/core/web_engine_settings.cpp
+index e3c6affc4d9115d8d8f5b9b0a3ae566bf535929f..bcb60c8b703eb251fe737b86dbaff0ae0155590a 100644
+--- a/src/core/web_engine_settings.cpp
++++ b/src/core/web_engine_settings.cpp
+@@ -387,14 +387,13 @@ void WebEngineSettings::applySettingsToWebPreferences(blink::web_pref::WebPrefer
+             testAttribute(QWebEngineSettings::JavascriptCanAccessClipboard);
+     prefs->tabs_to_links = testAttribute(QWebEngineSettings::LinksIncludedInFocusChain);
+     prefs->local_storage_enabled = testAttribute(QWebEngineSettings::LocalStorageEnabled);
+-    prefs->allow_remote_access_from_local_urls =
+-            testAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls);
++    // InterceptedRequest reads LocalContentCanAccessRemoteUrls on the UI thread.
+     prefs->spatial_navigation_enabled = testAttribute(QWebEngineSettings::SpatialNavigationEnabled);
+     prefs->allow_file_access_from_file_urls =
+             testAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls);
+     prefs->hyperlink_auditing_enabled = testAttribute(QWebEngineSettings::HyperlinkAuditingEnabled);
+     prefs->enable_scroll_animator = testAttribute(QWebEngineSettings::ScrollAnimatorEnabled);
+-    prefs->enable_error_page = testAttribute(QWebEngineSettings::ErrorPageEnabled);
++    // ContentBrowserClientQt and WebContentsDelegateQt handle ErrorPageEnabled.
+     prefs->plugins_enabled = testAttribute(QWebEngineSettings::PluginsEnabled);
+     prefs->fullscreen_supported = testAttribute(QWebEngineSettings::FullScreenSupportEnabled);
+     prefs->accelerated_2d_canvas_enabled =
