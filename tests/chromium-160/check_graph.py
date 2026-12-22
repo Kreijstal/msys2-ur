@@ -37,6 +37,26 @@ CHROME_FILES = {
 ELECTRON_FILES = {"electron.exe", "electron_wer.dll"}
 
 
+def check_angle(out, target):
+    """ANGLE uses the directory of the module containing its static code."""
+    vk = out / "obj/third_party/angle/src/common/vulkan"
+    prefix = ".." if target == "QtWebEngineCore" else r"..\.."
+    for rule, define, path in (
+        ("angle_libvulkan_loader", "ANGLE_MINGW_VULKAN_LOADER", r"bin\vulkan-1.dll"),
+        (
+            "angle_vulkan_icd",
+            "ANGLE_VK_SWIFTSHADER_ICD_JSON",
+            r"share\vulkan\icd.d\vk_swiftshader_icd.json",
+        ),
+    ):
+        flags = (vk / (rule + ".ninja")).read_text().splitlines()[0]
+        # GN quotes the C string for cmd.exe or the host's POSIX shell.
+        values = re.findall(rf'-D{define}=\\"([^"]+)\\"', flags)
+        expected = prefix + "\\" + path
+        if values not in ([expected.replace("\\", "\\" * n)] for n in (2, 4)):
+            raise ValueError(f"{target} expects {define} at {expected}, got {values}")
+
+
 def check_runtime(target, rule):
     # Inspect the launcher itself. Data dependencies such as chrome_renderer
     # never appear as imports of chrome.dll.
@@ -248,6 +268,8 @@ def main():
         check_inputs(inputs, out, args.prefix)
         rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
         linked = check_link(rule, installed)
+        if target != "qt_url_probe":
+            check_angle(out, target)
         if target == "chrome":
             launcher = out / "obj/chrome/chrome_initial.ninja"
             check_runtime(target, launcher.read_text(encoding="utf-8"))

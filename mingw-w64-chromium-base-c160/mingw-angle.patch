@@ -120,23 +120,44 @@ index f747ef7ebf96a232a1d6f8ff81f5dc858753b3f0..637de3e85bd94e22798bf653faf69369
    }
  
 diff --git a/src/common/vulkan/BUILD.gn b/src/common/vulkan/BUILD.gn
-index aaf43796a44302744954eebae99dfa30bf254cc5..f3e8ee8874468f2a9598de435501d1fb928fd35b 100644
+index aaf43796a44302744954eebae99dfa30bf254cc5..1824b38528746dc241f15ee364f2c9a90cfa404d 100644
 --- a/src/common/vulkan/BUILD.gn
 +++ b/src/common/vulkan/BUILD.gn
-@@ -76,7 +76,11 @@ if (angle_enable_vulkan || angle_build_vulkan_system_info) {
+@@ -27,7 +27,21 @@ config("angle_libvulkan_config") {
+   }
+ }
+ 
++# Resolve both files relative to the module that contains ANGLE. Chromium
++# and Electron live in lib/<app>, QtWebEngineCore lives in bin.
++if (is_mingw && !angle_use_custom_libvulkan) {
++  _mingw_prefix = "..\\\\.."
++  if (defined(is_qtwebengine) && is_qtwebengine) {
++    _mingw_prefix = ".."
++  }
++}
++
+ angle_source_set("angle_libvulkan_loader") {
++  if (is_mingw && !angle_use_custom_libvulkan) {
++    defines = [
++      "ANGLE_MINGW_VULKAN_LOADER=\"${_mingw_prefix}\\\\bin\\\\vulkan-1.dll\"",
++    ]
++  }
+   public_configs = [ ":angle_libvulkan_config" ]
+   sources = [
+     "libvulkan_loader.cpp",
+@@ -76,7 +90,10 @@ if (angle_enable_vulkan || angle_build_vulkan_system_info) {
      if (angle_enable_swiftshader) {
        import("$swiftshader_dir/src/Vulkan/vulkan.gni")
        _sws_icd = "./$swiftshader_icd_file_name"
 -      if (is_win) {
 +      if (is_mingw && !angle_use_custom_libvulkan) {
 +        # The Windows loader splits the manifest path at the last backslash.
-+        _sws_icd =
-+            "..\\\\..\\\\share\\\\vulkan\\\\icd.d\\\\$swiftshader_icd_file_name"
++        _sws_icd = "${_mingw_prefix}\\\\share\\\\vulkan\\\\icd.d\\\\$swiftshader_icd_file_name"
 +      } else if (is_win) {
          _sws_icd = ".\\\\$swiftshader_icd_file_name"
        } else if (is_fuchsia) {
          _sws_icd = "/pkg/$swiftshader_icd_file_name"
-@@ -123,7 +127,7 @@ if (angle_enable_vulkan) {
+@@ -123,7 +140,7 @@ if (angle_enable_vulkan) {
        if (!angle_use_vulkan_null_display) {
          public_deps += [ "//third_party/fuchsia-sdk/sdk/pkg/vulkan_layers:VkLayer_image_pipe_swapchain" ]
        }
@@ -146,7 +167,7 @@ index aaf43796a44302744954eebae99dfa30bf254cc5..f3e8ee8874468f2a9598de435501d1fb
          data_deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
        } else {
 diff --git a/src/common/vulkan/libvulkan_loader.cpp b/src/common/vulkan/libvulkan_loader.cpp
-index 446c545a22caa5b7c97776791f678b18b0eb31a8..0e8226b1aadacea0e8ffe5e64e1f63b1198c9d03 100644
+index 446c545a22caa5b7c97776791f678b18b0eb31a8..746ed777f5892ce34e593dda940107656bafa569 100644
 --- a/src/common/vulkan/libvulkan_loader.cpp
 +++ b/src/common/vulkan/libvulkan_loader.cpp
 @@ -18,7 +18,9 @@ namespace vk
@@ -154,8 +175,8 @@ index 446c545a22caa5b7c97776791f678b18b0eb31a8..0e8226b1aadacea0e8ffe5e64e1f63b1
  {
      constexpr const char *kLibVulkanNames[] = {
 -#if defined(ANGLE_PLATFORM_WINDOWS)
-+#if defined(__MINGW32__) && !defined(ANGLE_USE_CUSTOM_LIBVULKAN)
-+        "..\\..\\bin\\vulkan-1.dll",
++#if defined(ANGLE_MINGW_VULKAN_LOADER)
++        ANGLE_MINGW_VULKAN_LOADER,
 +#elif defined(ANGLE_PLATFORM_WINDOWS)
          "vulkan-1.dll",
  #elif defined(ANGLE_PLATFORM_APPLE)

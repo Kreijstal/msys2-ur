@@ -16,7 +16,7 @@ overlays stay in their respective recipes.
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
 | [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [cce59870](https://github.com/Kreijstal/chromium/commit/cce59870ca3280d177c5014ac073c61922aa0a15) | 1,444 |
-| [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [1e31dea6](https://github.com/Kreijstal/angle/commit/1e31dea694cc9a77691653398edf884a826714dc) | 9 |
+| [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
 and `ANGLE_FORK` to clones containing both commits in the corresponding
@@ -30,12 +30,12 @@ verify_port() (
   trap 'rm -rf -- "$tmp"' EXIT
   export GIT_INDEX_FILE="$tmp/index"
   cd "$1"
-  git read-tree "$3^"
+  git read-tree "$3"
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
-  git diff-index --cached --exit-code "$3" --
+  git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium cce59870ca3280d177c5014ac073c61922aa0a15
-verify_port "$ANGLE_FORK" angle 1e31dea694cc9a77691653398edf884a826714dc
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 cce59870ca3280d177c5014ac073c61922aa0a15
+verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
 ## What is shared
@@ -87,8 +87,8 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 2 of the 160.0.8195.45 base package for the
-common MinGW patch to Chromium's paint code. The last three
+requires at least release 3 of the 160.0.8195.45 base package for the
+common MinGW paint and module-relative Vulkan patches. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.
@@ -194,6 +194,21 @@ ninja -C "$electron/out" -j2 electron_node_probe
 (source tests/chromium-160/electron/PKGBUILD
  srcdir="$electron"
  _test_embedding)
+```
+
+### ANGLE and the Vulkan loader
+
+Run these checks in a non-elevated UCRT64 desktop session. Each uses
+the product's ANGLE objects, stages the packaged loader, manifest and
+driver in a temporary prefix with spaces in its name, creates a Vulkan
+instance and checks both loaded DLLs by file identity. ANGLE resolves
+the paths from `lib/chromium`, `lib/electron` or `bin` for Qt. The tests
+remove driver overrides from the child process environment.
+
+```sh
+python -B tests/chromium-160/check_angle.py chromium "$chrome/out"
+python -B tests/chromium-160/check_angle.py electron "$electron/out"
+python -B tests/chromium-160/check_angle.py qt "$QT_OUT"
 ```
 
 ## Validation boundaries

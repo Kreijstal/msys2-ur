@@ -62,17 +62,21 @@ tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
 base files with zero altered files.
 
 The base package was rebuilt as `160.0.8195.45-2` with the paint patch
-below. The package check passed all four smoke tests. Both archives
+and as `160.0.8195.45-3` with the ANGLE path fix below. The package
+checks passed all four smoke tests on both rebuilds. All three archives
 contained 6,014 payload files. The SDK manifest and all import libraries
 matched byte for byte. All 40 DLLs and four executables matched after
-excluding the PE timestamp and checksum fields. The only other change
-was `integration/mingw-chromium.patch`. The ongoing native builds use
-the first installed SDK with the new patch applied to all three trees.
+excluding the PE timestamp and checksum fields. The only other changes
+were `integration/mingw-chromium.patch` in revision 2 and
+`integration/mingw-angle.patch` in revision 3. The ongoing native builds
+use the first installed SDK with both patches applied to all three trees.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
+# Revision 3
+(cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 ```
@@ -81,6 +85,8 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | --- | --- |
 | `v8-c160 16.0.141.27-1` | `b7006e912e37ec83b0b29f3e054cca34b8b43515a2b5ba2d55804726e380f986` |
 | `chromium-base-c160 160.0.8195.45-1` | `af0095f8ae26d31bf239ab731273744aaed6a9285dd1c9024d718bf739b92ab8` |
+| `chromium-base-c160 160.0.8195.45-2` | `deaa9de4bdbe2580217ee24d9f0f1d3fdb0642445aed4ff1fcc207b9103969bd` |
+| `chromium-base-c160 160.0.8195.45-3` | `e13b9192ce791a6812133e061d23f8e5b733f7d697a5f42c14801a3c55b92921` |
 
 ### Application inputs
 
@@ -234,6 +240,39 @@ python -B port/tests/qt6-webengine/chromium-160/check_pump.py native-qt/qt-cmake
  _test_embedding)
 ```
 
+### Vulkan and SwiftShader
+
+The original Qt ANGLE objects looked for the driver manifest two
+directories above `bin`. The probe rejected that path before loading
+Vulkan. The fixed Qt graph resolves the manifest from one level above
+`bin`. Chromium and Electron still use two levels from `lib/<app>`.
+The generated path checks passed in all three Linux graphs and the
+three focused Windows graphs.
+
+Each Windows test used an isolated `vk-out` with the corresponding
+product's `args.gn`. The normal desktop runs all created a Vulkan
+instance and verified the identities of the staged loader and SwiftShader
+DLLs. In the elevated SSH session the same checks found the manifest
+and loaded the correct loader, but Vulkan searched the registry for
+drivers and instance creation failed. The tests cover the ANGLE loader
+objects. The full products still need GPU process tests.
+
+```sh
+# Run in a non-elevated UCRT64 shell after exporting the build variables above.
+for app in qt electron chromium; do
+    src="native-$app/chromium-160.0.8195.45"
+    vk="native-$app/vk-out"
+    args="native-$app/out/args.gn"
+    if [[ $app == qt ]]; then args="$out/args.gn"; fi
+    mkdir -p "$vk"
+    cp "$args" "$vk/args.gn"
+    MSYS2_ARG_CONV_EXCL='*' gn gen "$vk" --threads=2 --root="$src" \
+        --root-target=//third_party/angle/src/common/vulkan:angle_vulkan_icd \
+        --script-executable="$(cygpath -am /ucrt64/bin/python.exe)"
+    python -B port/tests/chromium-160/check_angle.py "$app" "$vk"
+done
+```
+
 ### Linux controls
 
 Run these at the repository root with clean inputs and a new output
@@ -242,7 +281,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 22 shared integration tests and three response file tests
+SHA-256. The 25 shared integration tests and six response file tests
 passed. The Linux cookie control passed six loopback requests
 covering allow, deny, policy disconnect and filter removal. It uses
 the top-frame origin or representative site URL for the first party.

@@ -113,10 +113,10 @@ class SharedSources(unittest.TestCase):
                 if directory != V8:
                     self.assertIn("mingw-w64-ucrt-x86_64-v8-c160=16.0.141.27", deps)
                 if directory.parent == HERE or directory == QT:
-                    # Release 2 supplies the patch for GCC's handling of
-                    # move-only decode locks. This affects the build only.
+                    # The integration patches include GCC's move-only lock
+                    # fix and the module-relative ANGLE paths for Qt.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-2",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-3",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -421,6 +421,43 @@ class SourceComparison(unittest.TestCase):
 
 
 class LinkGraph(unittest.TestCase):
+    def test_module_relative_vulkan_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            vk = out / "obj/third_party/angle/src/common/vulkan"
+            vk.mkdir(parents=True)
+            for target in ("chrome", "electron", "QtWebEngineCore"):
+                levels = 1 if target == "QtWebEngineCore" else 2
+                for escapes in (2, 4):
+                    sep = "\\" * escapes
+                    for rule, name, suffix in (
+                        (
+                            "angle_libvulkan_loader",
+                            "ANGLE_MINGW_VULKAN_LOADER",
+                            "bin/vulkan-1.dll",
+                        ),
+                        (
+                            "angle_vulkan_icd",
+                            "ANGLE_VK_SWIFTSHADER_ICD_JSON",
+                            "share/vulkan/icd.d/vk_swiftshader_icd.json",
+                        ),
+                    ):
+                        path = sep.join([".."] * levels + suffix.split("/"))
+                        (vk / (rule + ".ninja")).write_text(
+                            rf"defines = -D{name}=\"{path}\""
+                        )
+                    check_graph.check_angle(out, target)
+                    wrong = "chrome" if levels == 1 else "QtWebEngineCore"
+                    with self.assertRaisesRegex(
+                        ValueError, "ANGLE_MINGW_VULKAN_LOADER"
+                    ):
+                        check_graph.check_angle(out, wrong)
+                    (vk / "angle_vulkan_icd.ninja").write_text("defines = ")
+                    with self.assertRaisesRegex(
+                        ValueError, "ANGLE_VK_SWIFTSHADER_ICD_JSON"
+                    ):
+                        check_graph.check_angle(out, target)
+
     def test_runtime_edge(self):
         helpers = " ".join(
             "./" + path + (".TOC" if path.endswith(".dll") else "")
