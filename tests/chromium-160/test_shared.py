@@ -313,6 +313,42 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_discover_frontend(self):
+        group = "electron/electron_lib"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rule = out / f"obj/{group}.ninja"
+            rule.parent.mkdir(parents=True)
+            rule.write_text(
+                f"build obj/{group}/main.o: cxx ../src/main.cc || deps\n"
+                f"build obj/{group}/fuses.o: cxx gen/electron/fuses.cc | inputs\n"
+                f"build obj/{group}/helper.o: cc ../src/helper.c\n"
+                "build obj/other/main.o: cxx ../other/main.cc\n"
+            )
+            self.assertEqual(
+                check_objects.frontend_rules(out, "electron"),
+                {name: f"obj/{group}/{name}.o" for name in ("main", "fuses")},
+            )
+            rule.write_text("build all: phony\n")
+            with self.assertRaisesRegex(ValueError, "No C\\+\\+"):
+                check_objects.frontend_rules(out, "electron")
+
+    def test_prepare_generated_sources(self):
+        entries = {
+            "fuses": "g++ -DQT -c gen/electron/fuses.cc",
+            "other": "g++ -DQT -c ../src/other.cc",
+        }
+        with (
+            patch.object(check_objects, "generated_headers", return_value=set()),
+            patch.object(check_objects.subprocess, "run") as run,
+        ):
+            run.return_value.stdout = ""
+            check_objects.prepare(Path("out"), entries)
+            first = run.call_args_list[0].args[0]
+            self.assertEqual(first[:3], ["ninja", "-C", "out"])
+            self.assertEqual(first[-1], "gen/electron/fuses.cc")
+            self.assertEqual(len(run.call_args_list), 3)
+
     def test_qt_makepkg_layout(self):
         relative = "url/url_util.cc"
         for root in (

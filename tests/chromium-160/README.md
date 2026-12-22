@@ -119,6 +119,19 @@ sources may still include different headers or use different compiler flags.
 
 The frontend checks compile selected sources from the original Ninja
 rules into a separate directory. Append source basenames to narrow a run.
+Use `--frontend` to discover the direct C++ compile rules for
+`chrome_initial`, `electron_lib` or `QtWebEngineCore` in the active graph.
+The check generates missing sources and headers and includes moc files.
+Add `--syntax-only` for a compiler check without object generation.
+Diagnostics go to `syntax-check` under the output directory. Object builds
+use `private-check`. Both modes exit with an error on any failed source.
+
+```sh
+python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --frontend --syntax-only
+python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --frontend --syntax-only
+python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --frontend --syntax-only
+```
+
 The early browser test links a small executable against the actual
 `chrome_elf` import library, passes it a temporary profile and verifies the
 loaded base, allocator and Abseil modules.

@@ -8,6 +8,11 @@ import subprocess
 from pathlib import Path
 
 COMMON = {"cc/paint/paint": ("paint_op_buffer",)}
+FRONTENDS = {
+    "chromium": "chrome/chrome_initial",
+    "electron": "electron/electron_lib",
+    "qt": "qtcore/QtWebEngineCore",
+}
 
 PRODUCTS = {
     "chromium": {
@@ -174,13 +179,29 @@ def jumbo_command(command, lines, name):
     return f"{prefix} -c {candidates[0]}"
 
 
-def commands(out, product, sources):
-    rules = {
-        name: f"obj/{group}/{name}.o"
-        for group, names in PRODUCTS[product].items()
-        for name in names
-    }
-    if product == "qt":
+def frontend_rules(out, product):
+    """Discover the direct C++ compile edges, including generated sources."""
+    group = FRONTENDS[product]
+    rule = (out / f"obj/{group}.ninja").read_text(encoding="utf-8")
+    names = re.findall(
+        rf"^build obj/{re.escape(group)}/([^ /]+)\.o: cxx ", rule, re.MULTILINE
+    )
+    if not names:
+        raise ValueError(f"No C++ compile edges in {group}")
+    return {name: f"obj/{group}/{name}.o" for name in names}
+
+
+def commands(out, product, sources, *, frontend=False):
+    rules = (
+        frontend_rules(out, product)
+        if frontend
+        else {
+            name: f"obj/{group}/{name}.o"
+            for group, names in PRODUCTS[product].items()
+            for name in names
+        }
+    )
+    if product == "qt" and not frontend:
         for group, members in QT_JUMBO.items():
             path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
             rules.update(dict.fromkeys(members, path))
@@ -188,9 +209,22 @@ def commands(out, product, sources):
         raise ValueError(f"Unknown {product} sources {sorted(bad)}")
     names = sources or list(rules)
     targets = list(dict.fromkeys(rules[name] for name in names))
-    lines = subprocess.check_output(
-        ["ninja", "-C", str(out), "-t", "commands", "-s", *targets], text=True
-    ).splitlines()
+    lines = []
+    for i in range(0, len(targets), 150):
+        lines.extend(
+            subprocess.check_output(
+                [
+                    "ninja",
+                    "-C",
+                    str(out),
+                    "-t",
+                    "commands",
+                    "-s",
+                    *targets[i : i + 150],
+                ],
+                text=True,
+            ).splitlines()
+        )
     result = {}
     for line in lines:
         command, marker, path = line.rpartition(" -o ")
@@ -246,8 +280,19 @@ def missing(deps, headers, command):
 
 
 def prepare(out, entries):
-    headers = generated_headers(out)
     flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
+    # -MM -MG can find missing includes only after the source itself
+    # exists. Ask GN for the moc and Electron-generated sources first.
+    generated_sources = sorted(
+        source
+        for command in entries.values()
+        if (source := command.rpartition(" -c ")[2]).startswith("gen/")
+    )
+    if generated_sources:
+        subprocess.run(
+            ["ninja", "-C", str(out), *flags, *generated_sources], check=True
+        )
+    headers = generated_headers(out)
     generated = set()
     pending = entries
     while pending:
@@ -285,17 +330,32 @@ def main():
     parser.add_argument("product", choices=PRODUCTS)
     parser.add_argument("out", type=Path, help="GN output directory on UCRT64")
     parser.add_argument("sources", nargs="*", help="Optional source basenames")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--frontend",
+        action="store_true",
+        help="Select every C++ source in the frontend target",
+    )
+    parser.add_argument(
+        "--syntax-only",
+        action="store_true",
+        help="Check C++ without generating objects",
+    )
+    args = parser.parse_intermixed_args()
     out = args.out.resolve()
-    dest = out / "private-check"
+    dest = out / ("syntax-check" if args.syntax_only else "private-check")
     dest.mkdir(exist_ok=True)
-    entries = commands(out, args.product, args.sources)
+    entries = commands(out, args.product, args.sources, frontend=args.frontend)
     prepare(out, entries)
     failed = []
     for name, command in entries.items():
         with (dest / f"{name}.log").open("w") as log:
             result = subprocess.run(
-                command + f" -o private-check/{name}.o",
+                command
+                + (
+                    " -fsyntax-only"
+                    if args.syntax_only
+                    else f" -o private-check/{name}.o"
+                ),
                 check=False,
                 cwd=out,
                 stdout=log,
@@ -304,9 +364,13 @@ def main():
         if result.returncode:
             failed.append(name)
         print(name, result.returncode, flush=True)
+    mode = "syntax checks" if args.syntax_only else "objects"
     if failed:
-        raise SystemExit(f"Failed {failed}, see {dest}")
-    print(f"PASS {len(entries)} {args.product} frontend objects")
+        raise SystemExit(
+            f"Failed {len(failed)}/{len(entries)} {args.product} frontend {mode}: "
+            f"{failed}, see {dest}"
+        )
+    print(f"PASS {len(entries)} {args.product} frontend {mode}")
 
 
 if __name__ == "__main__":

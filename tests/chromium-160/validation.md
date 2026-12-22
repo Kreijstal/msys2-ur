@@ -61,6 +61,14 @@ passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
 base files with zero altered files.
 
+The base package was rebuilt as `160.0.8195.45-2` with the paint patch
+below. The package check passed all four smoke tests. Both archives
+contained 6,014 payload files. The SDK manifest and all import libraries
+matched byte for byte. All 40 DLLs and four executables matched after
+excluding the PE timestamp and checksum fields. The only other change
+was `integration/mingw-chromium.patch`. The ongoing native builds use
+the first installed SDK with the new patch applied to all three trees.
+
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
@@ -111,6 +119,19 @@ python -B port/tests/chromium-160/check_objects.py qt "$out" content_browser_cli
 python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_qt print_view_manager_base_qt
 ```
 
+### Frontend source discovery
+
+The Ninja command check found 4 direct C++ compile edges in
+`chrome_initial`, 364 in `electron_lib` and 164 in Qt's `QtWebEngineCore`
+target. This includes two generated Electron sources and twelve generated
+Qt sources. The following three focused syntax checks passed on UCRT64.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --frontend --syntax-only moc_authentication_dialog_controller
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out --frontend --syntax-only fuses
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out --frontend --syntax-only chrome_exe_main_win
+```
+
 ### Shared paint code
 
 The full Electron build exposed a GCC error in `cc/paint/paint_op_buffer.cc`.
@@ -141,6 +162,17 @@ In the static ANGLE configuration, Chromium emits dummy EGL and GLES
 DLLs. The staging test initially found both in Electron's package.
 After the recipe change, `python3 -B tests/chromium-160/test_shared.py ApplicationStaging`
 passed for both applications with static and dynamic ANGLE.
+
+Windows also compiled the accessibility page and Win32 window hooks.
+Electron now guards the Windows platform node counters with Chromium's
+`HAS_NATIVE_ACCESSIBILITY` flag. The shared build disables the native
+accessibility backend. The window hooks use Chromium's `windowsx_shim.h`
+to keep Win32 macros from expanding C++ method names.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out accessibility_ui native_window_views_win
+ninja -C native-electron/out -j2 -k 2 obj/cc/paint/paint/paint_op_buffer.o
+```
 
 ### Electron MSIX and certificate viewer
 
@@ -225,6 +257,12 @@ the profile adapter, favicon and autofill code, media controls and the
 WebContents adapter. The Windows graph selects Chromium's clipboard and
 enables Vulkan for the compositor. The clean source replay matched all
 132 Qt and 61 Chromium files compared with the checked trees.
+
+On the regenerated Win32 graph, the SDK input gate reported zero
+mismatches, 235 generated files passed verification and all 40 public
+WebEngineCore API objects compiled. Separate MinGW syntax checks passed
+for Chromium's cookie store, URL request job, cookie manager, network
+service initialization, compositor transport factory and Blink LocalFrame.
 
 ```sh
 python3 -B tests/qt6-webengine/chromium-160/test_response.py
