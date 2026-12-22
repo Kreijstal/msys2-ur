@@ -7437,6 +7437,49 @@ index 0f953f7d98db4a94beddd50b62561b2181c5f53b..8d996e0a46fb4943df0d9b81f7244604
  }
  
  void ProfileLaunchObserver::AddLaunchedInternal(Profile* profile) {
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+index c8c2b057b154e7c31cb04b627750198084647c0c..a795c82ebb4922117919d79229033ba4077f7e1b 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -2302,6 +2302,13 @@ void TabStripModel::ReverseTabsInSplit(split_tabs::SplitTabId split_id) {
+                      first_tab->IsPinned(), false);
+ }
+ 
++split_tabs::SplitTabId TabStripModel::AddToNewSplit(
++    std::initializer_list<int> indices,
++    split_tabs::SplitTabVisualData visual_data,
++    split_tabs::SplitTabCreatedSource source) {
++  return AddToNewSplit(std::vector<int>(indices), std::move(visual_data), source);
++}
++
+ split_tabs::SplitTabId TabStripModel::AddToNewSplit(
+     std::vector<int> indices,
+     split_tabs::SplitTabVisualData visual_data,
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.h b/chrome/browser/ui/tabs/tab_strip_model.h
+index 1cc76e0201b5c90bfe98b4fba7f539810922d44e..fc305ded2618298b5b84bc508807a071e9cc6dc9 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.h
++++ b/chrome/browser/ui/tabs/tab_strip_model.h
+@@ -8,6 +8,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include <initializer_list>
+ #include <iterator>
+ #include <map>
+ #include <memory>
+@@ -689,6 +690,12 @@ class TabStripModel {
+   // Create a new split view with the first entry in `indices` or `tabs` (or
+   // the active tab if there is only one element) as the pivot and add the rest
+   // of the tabs to it. Reorders the tabs so they are contiguous.
++  // With GCC a single braced index can also match the size constructor
++  // of vector<TabHandle>. Route braced indices to the index overload.
++  split_tabs::SplitTabId AddToNewSplit(
++      std::initializer_list<int> indices,
++      split_tabs::SplitTabVisualData visual_data,
++      split_tabs::SplitTabCreatedSource source);
+   split_tabs::SplitTabId AddToNewSplit(
+       std::vector<int> indices,
+       split_tabs::SplitTabVisualData visual_data,
 diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
 index 02afcf24ad5e6a63f4023c95b61c1fea04e7dd29..13a938b68c1011eb7d6eaa7de45752e1696f738f 100644
 --- a/chrome/browser/ui/ui_features.cc

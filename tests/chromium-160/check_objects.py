@@ -28,6 +28,8 @@ FRONTENDS = {
 PRODUCTS = {
     "chromium": {
         **COMMON,
+        "chrome/browser/ui/browser_commands_impl": ("browser_commands",),
+        "chrome/browser/ui/tabs/tab_strip_impl": ("tab_strip_model",),
         "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
     },
     "electron": {
