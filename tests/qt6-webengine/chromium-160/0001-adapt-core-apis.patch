@@ -500,7 +500,7 @@ index 867196659ddbe4160ad401edc0ef8cc2dc0027e7..427145bb950f016d157ceab75f761f9d
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
-index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa787e9f965 100644
+index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..0376bb8de55fbe7e29bc51623b1b185b6571d247 100644
 --- a/src/core/configure/BUILD.root.gn.in
 +++ b/src/core/configure/BUILD.root.gn.in
 @@ -82,6 +82,7 @@ config("QtWebEngineCore_config") {
@@ -584,15 +584,16 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa7
      "//chrome/common/chrome_switches.h",
      "//chrome/common/pref_names.h",
      "//chrome/common/url_constants.h",
-@@ -454,6 +449,7 @@ source_set("qtwebengine_sources") {
+@@ -454,6 +449,8 @@ source_set("qtwebengine_sources") {
        "//chrome/app:generated_resources",
        "//chrome/browser/extensions/api:api_registration",
        "//chrome/browser/resources:component_extension_resources_grit",
++      "//chrome/renderer/resources:resources_grit",
 +      "//chrome/common/extensions:extensions",
        "//chrome/common/extensions/api:api",
        "//chrome/common/extensions/api:extensions_features",
        "//components/crx_file",
-@@ -470,22 +466,18 @@ source_set("qtwebengine_sources") {
+@@ -470,22 +467,18 @@ source_set("qtwebengine_sources") {
        "//extensions/renderer",
        "//extensions:extensions_resources",
        "//extensions/strings",
@@ -619,7 +620,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa7
        "//extensions/browser/zipfile_installer.cc",
        "//extensions/browser/zipfile_installer.h",
      ]
-@@ -518,7 +510,6 @@ source_set("qtwebengine_sources") {
+@@ -518,7 +511,6 @@ source_set("qtwebengine_sources") {
    if (enable_spellcheck) {
      deps += [
        ":qtwebengine_spellcheck_sources",
@@ -627,7 +628,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa7
        "//third_party/hunspell",
      ]
    }
-@@ -645,7 +636,6 @@ repack("qtwebengine_repack_resources") {
+@@ -645,7 +637,6 @@ repack("qtwebengine_repack_resources") {
      "$root_gen_dir/components/dev_ui_components_resources.pak",
      "$root_gen_dir/components/ukm_resources.pak",
      "$root_gen_dir/components/user_actions_ui_resources.pak",
@@ -635,7 +636,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa7
      "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
      "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
      "$root_gen_dir/content/content_resources.pak",
-@@ -680,7 +670,6 @@ repack("qtwebengine_repack_resources") {
+@@ -680,7 +671,6 @@ repack("qtwebengine_repack_resources") {
       "//components/resources:dev_ui_components_resources_grit",
       "//components/ukm/debug:resources",
       "//components/webui/user_actions/resources",
@@ -643,16 +644,23 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa7
       "//content/browser/resources/gpu:resources",
       "//content/browser/resources/histograms:resources_grit",
       "//content/browser/resources/indexed_db:resources",
-@@ -707,7 +696,7 @@ repack("qtwebengine_repack_resources") {
+@@ -702,12 +692,14 @@ repack("qtwebengine_repack_resources") {
+     sources += [
+       "$root_gen_dir/qtwebengine/browser/extensions/resources/extensions_ui_qt_resources.pak",
+       "$root_gen_dir/chrome/component_extension_resources.pak",
++      "$root_gen_dir/chrome/renderer_resources_resources.pak",
+       "$root_gen_dir/extensions/extensions_renderer_resources.pak",
+       "$root_gen_dir/extensions/extensions_resources.pak",
      ]
      deps += [
        "//chrome/browser/resources:component_extension_resources_grit",
 -      "//extensions:extensions_renderer_resources_grit",
++      "//chrome/renderer/resources:resources_grit",
 +      "//extensions/renderer/resources:extensions_renderer_resources",
        "//extensions:extensions_resources_grd_grit",
        "//qtwebengine/browser/extensions/resources:resources_grit"
      ]
-@@ -853,7 +842,7 @@ if (enable_extensions) {
+@@ -853,7 +845,7 @@ if (enable_extensions) {
  
  if (enable_spellcheck) {
    shared_library("convert_dict") {
@@ -1213,7 +1221,7 @@ index a80d4573ae0904cc1a3cb92df22d29412b4ea78f..feab009d1fb68ff72ce1d696eceb0fcc
  #include "chrome/browser/media/webrtc/desktop_capturer_wrapper.h"
  #include "chrome/browser/media/webrtc/native_desktop_media_list.h"
 diff --git a/src/core/extensions/component_extension_resource_manager_qt.cpp b/src/core/extensions/component_extension_resource_manager_qt.cpp
-index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c70c59a02c 100644
+index c3c9743d6e10b6de6825b8652b558df15f767c5a..351ec132cd3ad48782b10ec38d6d1312fa03c3fb 100644
 --- a/src/core/extensions/component_extension_resource_manager_qt.cpp
 +++ b/src/core/extensions/component_extension_resource_manager_qt.cpp
 @@ -8,9 +8,9 @@
@@ -1236,7 +1244,17 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c7
              || !resources_dir.AppendRelativePath(directory_path, &relative_path)) {
          return false;
      }
-@@ -85,7 +85,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+@@ -68,7 +68,8 @@ bool ComponentExtensionResourceManagerQt::IsComponentExtensionResource(const bas
+     return false;
+ }
+ 
+-const ui::TemplateReplacements *ComponentExtensionResourceManagerQt::GetTemplateReplacementsForExtension(const std::string &extension_id) const
++const ui::TemplateReplacements *ComponentExtensionResourceManagerQt::GetTemplateReplacementsForExtension(
++        const ExtensionId &extension_id, content::BrowserContext *) const
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+     auto it = template_replacements_.find(extension_id);
+@@ -85,7 +86,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
          resource_path = resource_path.NormalizePathSeparators();
  
          if (!gen_folder_path.IsParent(resource_path)) {
@@ -1245,7 +1263,7 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c7
              path_to_resource_id_[resource_path] = entries[i].id;
          } else {
              // If the resource is a generated file, strip the generated folder's path,
-@@ -94,7 +94,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
+@@ -94,7 +95,7 @@ void ComponentExtensionResourceManagerQt::AddComponentResourceEntries(const webu
              base::FilePath effective_path =
              base::FilePath().AppendASCII(resource_path.AsUTF8Unsafe().substr(
                      gen_folder_path.value().length()));
@@ -1255,7 +1273,7 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c7
          }
      }
 diff --git a/src/core/extensions/extension_system_qt.cpp b/src/core/extensions/extension_system_qt.cpp
-index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfbac830ef5 100644
+index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b5b057cb62f01963d837d72b78df23b71d0ba42f 100644
 --- a/src/core/extensions/extension_system_qt.cpp
 +++ b/src/core/extensions/extension_system_qt.cpp
 @@ -7,6 +7,7 @@
@@ -1266,7 +1284,17 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
  
  #include "extension_manager.h"
  
-@@ -55,7 +56,7 @@
+@@ -18,6 +19,9 @@
+ #include "base/command_line.h"
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "extensions/browser/extension_file_task_runner.h"
++#include "extensions/browser/install/crx_install_error.h"
+ #include "base/json/json_string_value_serializer.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/memory/weak_ptr.h"
+@@ -55,7 +59,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/mime_types_handler.h"
@@ -1275,7 +1303,7 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
  #include "net/base/mime_util.h"
  #include "pdf/buildflags.h"
  #include "qtwebengine/grit/qt_webengine_resources.h"
-@@ -175,7 +176,7 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
+@@ -175,7 +179,7 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
      // Register plugins included with the extension.
      // Implementation based on PluginManager::OnExtensionLoaded.
      bool plugins_changed = false;
@@ -1284,7 +1312,7 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
      if (handler && handler->HasPlugin()) {
          plugins_changed = true;
          content::WebPluginInfo info;
-@@ -183,12 +184,11 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
+@@ -183,12 +187,11 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
          info.name = base::UTF8ToUTF16(extension->name());
          info.path = handler->GetPluginPath();
          info.background_color = handler->GetBackgroundColor();
@@ -1300,7 +1328,29 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
                  mime_type_info.file_extensions.push_back(
                          base::FilePath(file_extension).AsUTF8Unsafe());
              }
-@@ -316,7 +316,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+@@ -219,6 +222,21 @@ ServiceWorkerManager *ExtensionSystemQt::service_worker_manager()
+     return service_worker_manager_.get();
+ }
+ 
++void ExtensionSystemQt::InstallUpdate(const ExtensionId &, const std::string &,
++                                      const base::FilePath &unpackedDir, bool,
++                                      InstallUpdateCallback callback)
++{
++    // Qt manages its own unpacked extensions. There is no Chrome update
++    // service, but Chromium transfers ownership of this temporary directory.
++    GetExtensionFileTaskRunner()->PostTask(
++            FROM_HERE, base::BindOnce([](const base::FilePath &path) {
++                if (!base::DeletePathRecursively(path))
++                    LOG(WARNING) << "Could not remove temporary CRX directory";
++            }, unpackedDir));
++    std::move(callback).Run(CrxInstallError(CrxInstallErrorType::DECLINED,
++                                           CrxInstallErrorDetail::INSTALL_NOT_ENABLED));
++}
++
+ ExtensionService *ExtensionSystemQt::extension_service()
+ {
+     return nullptr;
+@@ -316,7 +334,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
              auto pdfManifestDict = ParseManifest(pdf_manifest);
              CHECK(pdfManifestDict);
              base::FilePath path;
@@ -1309,7 +1359,7 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
              path = path.Append(base::FilePath(FILE_PATH_LITERAL("pdf")));
              LoadExtension(*pdfManifestDict, path);
          }
-@@ -328,7 +328,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+@@ -328,7 +346,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
              auto hangoutManifestDict = ParseManifest(hangout_manifest);
              CHECK(hangoutManifestDict);
              base::FilePath path;
@@ -1318,7 +1368,7 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
              path = path.Append(base::FilePath(FILE_PATH_LITERAL("hangout_services")));
              LoadExtension(*hangoutManifestDict, path);
          }
-@@ -344,11 +344,6 @@ void ExtensionSystemQt::InitForRegularProfile(bool extensions_enabled)
+@@ -344,11 +362,6 @@ void ExtensionSystemQt::InitForRegularProfile(bool extensions_enabled)
      Init(extensions_enabled);
  }
  
@@ -1331,9 +1381,84 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfb
  {
      return ready_.is_signaled();
 diff --git a/src/core/extensions/extensions_browser_client_qt.cpp b/src/core/extensions/extensions_browser_client_qt.cpp
-index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d7abb559ed51877dff799f3dddcc006bc7a38380 100644
+index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..0dae386ee8ab6a16457a4f97d11f3ce4e7a372a1 100644
 --- a/src/core/extensions/extensions_browser_client_qt.cpp
 +++ b/src/core/extensions/extensions_browser_client_qt.cpp
+@@ -8,6 +8,7 @@
+ // found in the LICENSE file.
+ 
+ #include "extensions_browser_client_qt.h"
++#include "services/network/public/cpp/http_request_headers_update_params.h"
+ 
+ #include <utility>
+ 
+@@ -46,7 +47,6 @@
+ #include "extension_system_factory_qt.h"
+ #include "extension_web_contents_observer_qt.h"
+ #include "extensions_api_client_qt.h"
+-#include "extensions_browser_client_qt.h"
+ #include "extension_host_delegate_qt.h"
+ #include "web_engine_library_info.h"
+ 
+@@ -71,13 +71,14 @@ void DetermineCharset(const std::string &mime_type,
+     }
+ }
+ 
+-scoped_refptr<base::RefCountedMemory> GetResource(int resource_id, const std::string &extension_id)
++scoped_refptr<base::RefCountedMemory> GetResource(int resource_id, const std::string &extension_id,
++                                                content::BrowserContext *context)
+ {
+     const ui::ResourceBundle &rb = ui::ResourceBundle::GetSharedInstance();
+     scoped_refptr<base::RefCountedMemory> bytes = rb.LoadDataResourceBytes(resource_id);
+     auto *replacements = extensions::ExtensionsBrowserClient::Get()->GetComponentExtensionResourceManager()
+             ? extensions::ExtensionsBrowserClient::Get()->GetComponentExtensionResourceManager()->GetTemplateReplacementsForExtension(
+-                      extension_id)
++                      extension_id, context)
+             : nullptr;
+ 
+     if (replacements) {
+@@ -98,19 +99,18 @@ public:
+                                mojo::PendingReceiver<network::mojom::URLLoader> loader,
+                                mojo::PendingRemote<network::mojom::URLLoaderClient> client_info,
+                                const base::FilePath &filename, int resource_id,
+-                               scoped_refptr<net::HttpResponseHeaders> headers)
++                               scoped_refptr<net::HttpResponseHeaders> headers,
++                               content::BrowserContext *context)
+     {
+         // Owns itself. Will live as long as its URLLoader and URLLoaderClientPtr
+         // bindings are alive - essentially until either the client gives up or all
+         // file data has been sent to it.
+         auto *bundle_loader = new ResourceBundleFileLoader(std::move(headers));
+-        bundle_loader->Start(request, std::move(loader), std::move(client_info), filename, resource_id);
++        bundle_loader->Start(request, std::move(loader), std::move(client_info), filename, resource_id, context);
+     }
+ 
+     // mojom::URLLoader implementation:
+-    void FollowRedirect(const std::vector<std::string> &removed_headers,
+-                        const net::HttpRequestHeaders &modified_headers,
+-                        const net::HttpRequestHeaders &modified_cors_exempt_headers,
++    void FollowRedirect(network::HttpRequestHeadersUpdateParams,
+                         const std::optional<GURL> &new_url) override
+     {
+         NOTREACHED() << "No redirects for local file loads.";
+@@ -129,7 +129,7 @@ private:
+     void Start(const network::ResourceRequest &request,
+                mojo::PendingReceiver<network::mojom::URLLoader> loader,
+                mojo::PendingRemote<network::mojom::URLLoaderClient> client_info_remote,
+-               const base::FilePath &filename, int resource_id)
++               const base::FilePath &filename, int resource_id, content::BrowserContext *context)
+     {
+         client_.Bind(std::move(client_info_remote));
+         receiver_.Bind(std::move(loader));
+@@ -137,7 +137,7 @@ private:
+                 &ResourceBundleFileLoader::OnReceiverError, base::Unretained(this)));
+         client_.set_disconnect_handler(base::BindOnce(
+                 &ResourceBundleFileLoader::OnMojoDisconnect, base::Unretained(this)));
+-        auto data = GetResource(resource_id, std::string(request.url.host()));
++        auto data = GetResource(resource_id, std::string(request.url.host()), context);
+ 
+         std::string *read_mime_type = new std::string;
+         base::ThreadPool::PostTaskAndReplyWithResult(
 @@ -306,6 +306,12 @@ content::BrowserContext* ExtensionsBrowserClientQt::GetContextRedirectedToOrigin
      return context;
  }
@@ -1375,7 +1500,7 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d7abb559ed51877dff799f3dddcc006b
          return base::FilePath();
  
      // Since component extension resources are included in
-@@ -378,7 +396,8 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+@@ -378,17 +396,18 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
                                                                 const base::FilePath &resource_relative_path,
                                                                 int resource_id,
                                                                 scoped_refptr<net::HttpResponseHeaders> headers,
@@ -1384,8 +1509,11 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d7abb559ed51877dff799f3dddcc006b
 +                                        content::BrowserContext *browser_context)
  {
      ResourceBundleFileLoader::CreateAndStart(request, std::move(loader), std::move(client), resource_relative_path,
-                                              resource_id, headers);
-@@ -388,7 +407,7 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+-                                             resource_id, headers);
++                                             resource_id, headers, browser_context);
+ }
+ 
+ 
  bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::ResourceRequest &request,
                                                                 network::mojom::RequestDestination destination,
                                                                 ui::PageTransition page_transition,
@@ -3826,10 +3954,20 @@ index 69903d0fcd9faa108136b1f4222296f4b295b635..bef3454254061285185570fbc5e8edb0
          const blink::mojom::PermissionDescriptorPtr &permission,
          const url::Origin &requesting_origin,
 diff --git a/src/core/extensions/extension_system_qt.h b/src/core/extensions/extension_system_qt.h
-index 5658a039aac1d74d832ef2fffe305a35c89e635e..dda137b2de331b4f9da3e7c433985a665b277967 100644
+index 5658a039aac1d74d832ef2fffe305a35c89e635e..7fdef89f5ce620cb3d1679ddab162b2657008ade 100644
 --- a/src/core/extensions/extension_system_qt.h
 +++ b/src/core/extensions/extension_system_qt.h
-@@ -70,7 +70,6 @@ public:
+@@ -59,6 +59,9 @@ public:
+     // ExtensionSystem implementation:
+     void InitForRegularProfile(bool extensions_enabled) override;
+     ExtensionService *extension_service() override;
++    void InstallUpdate(const ExtensionId &id, const std::string &key,
++                       const base::FilePath &unpackedDir, bool immediately,
++                       InstallUpdateCallback callback) override;
+     ManagementPolicy *management_policy() override;
+     ServiceWorkerManager *service_worker_manager() override;
+     UserScriptManager *user_script_manager() override;
+@@ -70,7 +73,6 @@ public:
      AppSorting *app_sorting() override;
  
      ContentVerifier *content_verifier() override;
@@ -3923,10 +4061,36 @@ index 8e075526b3ce645e8affd72a7d82894e7a19a252..bddb62e3cf93adb85911a9e3b806e6de
                                        const content::MediaStreamRequest &request,
                                        content::MediaResponseCallback callback) override;
 diff --git a/src/core/web_contents_delegate_qt.cpp b/src/core/web_contents_delegate_qt.cpp
-index 68bacbbe005b5894bf97091e471199468ab8de34..a2a329d15795909138793e9b9af7ba7ea4596921 100644
+index 68bacbbe005b5894bf97091e471199468ab8de34..e1d2b8c2e5423f29acbeb1bac0dcaf8c17971b39 100644
 --- a/src/core/web_contents_delegate_qt.cpp
 +++ b/src/core/web_contents_delegate_qt.cpp
-@@ -578,7 +578,7 @@ void WebContentsDelegateQt::DidFinishLoad(content::RenderFrameHost* render_frame
+@@ -102,7 +102,7 @@ content::WebContents *WebContentsDelegateQt::OpenURLFromTab(content::WebContents
+     content::WebContents *target = source;
+     content::SiteInstance *target_site_instance = params.source_site_instance.get();
+     content::Referrer referrer = params.referrer;
+-    if (params.disposition != WindowOpenDisposition::CURRENT_TAB) {
++    if (params.disposition != WindowOpenDisposition::kCurrentTab) {
+         QSharedPointer<WebContentsAdapter> targetAdapter = createWindow(nullptr, params.disposition, gfx::Rect(), toQt(params.url), params.user_gesture);
+         if (targetAdapter) {
+             if (targetAdapter->profile() != source->GetBrowserContext()) {
+@@ -120,7 +120,7 @@ content::WebContents *WebContentsDelegateQt::OpenURLFromTab(content::WebContents
+ 
+     content::NavigationController::LoadURLParams load_url_params(params.url);
+     load_url_params.initiator_frame_token = params.initiator_frame_token;
+-    load_url_params.initiator_process_id = params.initiator_process_id;
++    load_url_params.initiator_process_id = content::ChildProcessId::FromUnsafeValue(params.initiator_process_id);
+     load_url_params.initiator_origin = params.initiator_origin;
+     load_url_params.source_site_instance = target_site_instance;
+     load_url_params.referrer = referrer;
+@@ -136,7 +136,6 @@ content::WebContents *WebContentsDelegateQt::OpenURLFromTab(content::WebContents
+     load_url_params.override_user_agent = content::NavigationController::UA_OVERRIDE_TRUE;
+     load_url_params.href_translate = params.href_translate;
+     load_url_params.reload_type = params.reload_type;
+-    load_url_params.impression = params.impression;
+     if (params.post_data) {
+         load_url_params.load_type = content::NavigationController::LOAD_TYPE_HTTP_POST;
+         load_url_params.post_data = params.post_data;
+@@ -578,7 +577,7 @@ void WebContentsDelegateQt::DidFinishLoad(content::RenderFrameHost* render_frame
  }
  
  void WebContentsDelegateQt::WebContentsCreated(content::WebContents * /*source_contents*/,
@@ -3935,7 +4099,7 @@ index 68bacbbe005b5894bf97091e471199468ab8de34..a2a329d15795909138793e9b9af7ba7e
                                                 const std::string &/*frame_name*/,
                                                 const GURL &/*target_url*/, content::WebContents *newContents)
  {
-@@ -665,9 +665,9 @@ bool WebContentsDelegateQt::DidAddMessageToConsole(content::WebContents *source,
+@@ -665,9 +664,9 @@ bool WebContentsDelegateQt::DidAddMessageToConsole(content::WebContents *source,
      return false;
  }
  
@@ -3947,6 +4111,34 @@ index 68bacbbe005b5894bf97091e471199468ab8de34..a2a329d15795909138793e9b9af7ba7e
  }
  
  static void processMediaAccessRequest(content::WebContents *webContents,
+@@ -752,7 +751,7 @@ void WebContentsDelegateQt::RequestPointerLock(content::WebContents *web_content
+ 
+         content::PermissionRequestDescription permission_request_descriptor(
+                         content::PermissionDescriptorUtil::CreatePermissionDescriptorForPermissionType(blink::PermissionType::POINTER_LOCK),
+-                        user_gesture, rfh->GetLastCommittedOrigin().GetURL());
++                        user_gesture);
+         permissionManager->RequestPermissions(
+             rfh, permission_request_descriptor,
+             base::BindOnce([](content::WebContents *web_contents, PermissionManagerQt *manager, const std::vector<content::PermissionResult> &result)
+@@ -778,6 +777,9 @@ WebContentsDelegateQt::createWindow(std::unique_ptr<content::WebContents> new_co
+                                     WindowOpenDisposition disposition, const gfx::Rect &initial_pos, const QUrl &url,
+                                     bool user_gesture)
+ {
++    // Qt has no split-view destination. Ask the embedder for a foreground tab.
++    if (disposition == WindowOpenDisposition::kNewSplitView)
++        disposition = WindowOpenDisposition::kNewForegroundTab;
+     QSharedPointer<WebContentsAdapter> newAdapter = QSharedPointer<WebContentsAdapter>::create(std::move(new_contents));
+ 
+     return m_viewClient->adoptNewWindow(
+@@ -950,7 +952,7 @@ void WebContentsDelegateQt::ResourceLoadComplete(content::RenderFrameHost* rende
+     Q_UNUSED(request_id);
+ 
+     if (resource_load_info.request_destination == network::mojom::RequestDestination::kDocument) {
+-        m_isDocumentEmpty = (resource_load_info.raw_body_bytes == base::ByteCount(0));
++        m_isDocumentEmpty = (resource_load_info.raw_body_bytes == base::ByteSize());
+     }
+ }
+ 
 diff --git a/src/core/pref_service_adapter.h b/src/core/pref_service_adapter.h
 index ece156b7431b6dfb650105a0d2b4d3b1813d9974..23e9346a434cf29dcb0b97973c57081bdab2d822 100644
 --- a/src/core/pref_service_adapter.h
@@ -3967,7 +4159,7 @@ index ece156b7431b6dfb650105a0d2b4d3b1813d9974..23e9346a434cf29dcb0b97973c57081b
  
  class ProfileAdapter;
 diff --git a/src/core/web_contents_adapter.cpp b/src/core/web_contents_adapter.cpp
-index 2aa805cf7d145cebbce9438aa03358fd757c82e9..b2622d6b417f891a99d2b7bb71bb5c6106b1c660 100644
+index 2aa805cf7d145cebbce9438aa03358fd757c82e9..a37257a9f6701aa24304bdb566390351a35a050b 100644
 --- a/src/core/web_contents_adapter.cpp
 +++ b/src/core/web_contents_adapter.cpp
 @@ -31,10 +31,11 @@
@@ -4058,6 +4250,33 @@ index 2aa805cf7d145cebbce9438aa03358fd757c82e9..b2622d6b417f891a99d2b7bb71bb5c61
          return LifecycleState::Frozen;
  
      // Do not discard PDFs as they might contain entry that is not saved and they
+@@ -2299,16 +2284,16 @@ void WebContentsAdapter::undiscard()
+     m_adapterClient->selectionChanged();
+ }
+ 
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::UnknownDisposition, WindowOpenDisposition::UNKNOWN)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::CurrentTabDisposition, WindowOpenDisposition::CURRENT_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::SingletonTabDisposition, WindowOpenDisposition::SINGLETON_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewForegroundTabDisposition, WindowOpenDisposition::NEW_FOREGROUND_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewBackgroundTabDisposition, WindowOpenDisposition::NEW_BACKGROUND_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewPopupDisposition, WindowOpenDisposition::NEW_POPUP)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewWindowDisposition, WindowOpenDisposition::NEW_WINDOW)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::SaveToDiskDisposition, WindowOpenDisposition::SAVE_TO_DISK)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::OffTheRecordDisposition, WindowOpenDisposition::OFF_THE_RECORD)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::IgnoreActionDisposition, WindowOpenDisposition::IGNORE_ACTION)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::UnknownDisposition, WindowOpenDisposition::kUnknown)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::CurrentTabDisposition, WindowOpenDisposition::kCurrentTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::SingletonTabDisposition, WindowOpenDisposition::kSingletonTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewForegroundTabDisposition, WindowOpenDisposition::kNewForegroundTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewBackgroundTabDisposition, WindowOpenDisposition::kNewBackgroundTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewPopupDisposition, WindowOpenDisposition::kNewPopup)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::NewWindowDisposition, WindowOpenDisposition::kNewWindow)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::SaveToDiskDisposition, WindowOpenDisposition::kSaveToDisk)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::OffTheRecordDisposition, WindowOpenDisposition::kOffTheRecord)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::IgnoreActionDisposition, WindowOpenDisposition::kIgnoreAction)
+ 
+ ASSERT_ENUMS_MATCH(ReferrerPolicy::Always, network::mojom::ReferrerPolicy::kAlways)
+ ASSERT_ENUMS_MATCH(ReferrerPolicy::Default, network::mojom::ReferrerPolicy::kDefault)
 diff --git a/src/core/devtools_manager_delegate_qt.h b/src/core/devtools_manager_delegate_qt.h
 index f39de99cd3eba57f7ce7fd6a73605ac608f022cf..3eb9aa496833950d7f9d56fa08616c2ff7c8f5b0 100644
 --- a/src/core/devtools_manager_delegate_qt.h
@@ -4725,3 +4944,464 @@ index a316d2bce7c64f36d8ec91df83fe1ccbd2b250b3..f39bb117cee7ae200a7ccb5a835ae393
          }
          bool operator!=(const Shape &that) const { return !(*this == that); }
      };
+diff --git a/src/core/web_contents_adapter_client.cpp b/src/core/web_contents_adapter_client.cpp
+index 2850185497e8bb3119cc313fd96df5f687d6a3ff..84459eb27c8a542ec487e28b46c5d88bed472158 100644
+--- a/src/core/web_contents_adapter_client.cpp
++++ b/src/core/web_contents_adapter_client.cpp
+@@ -9,20 +9,21 @@
+ 
+ namespace QtWebEngineCore {
+ 
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::UnknownDisposition,             WindowOpenDisposition::UNKNOWN)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::CurrentTabDisposition,          WindowOpenDisposition::CURRENT_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SingletonTabDisposition,        WindowOpenDisposition::SINGLETON_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewForegroundTabDisposition,    WindowOpenDisposition::NEW_FOREGROUND_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewBackgroundTabDisposition,    WindowOpenDisposition::NEW_BACKGROUND_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewPopupDisposition,            WindowOpenDisposition::NEW_POPUP)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewWindowDisposition,           WindowOpenDisposition::NEW_WINDOW)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SaveToDiskDisposition,          WindowOpenDisposition::SAVE_TO_DISK)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::OffTheRecordDisposition,        WindowOpenDisposition::OFF_THE_RECORD)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::IgnoreActionDisposition,        WindowOpenDisposition::IGNORE_ACTION)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SwitchToTabDisposition,         WindowOpenDisposition::SWITCH_TO_TAB)
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewPictureInPictureDisposition, WindowOpenDisposition::NEW_PICTURE_IN_PICTURE)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::UnknownDisposition,             WindowOpenDisposition::kUnknown)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::CurrentTabDisposition,          WindowOpenDisposition::kCurrentTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SingletonTabDisposition,        WindowOpenDisposition::kSingletonTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewForegroundTabDisposition,    WindowOpenDisposition::kNewForegroundTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewBackgroundTabDisposition,    WindowOpenDisposition::kNewBackgroundTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewPopupDisposition,            WindowOpenDisposition::kNewPopup)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewWindowDisposition,           WindowOpenDisposition::kNewWindow)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SaveToDiskDisposition,          WindowOpenDisposition::kSaveToDisk)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::OffTheRecordDisposition,        WindowOpenDisposition::kOffTheRecord)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::IgnoreActionDisposition,        WindowOpenDisposition::kIgnoreAction)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::SwitchToTabDisposition,         WindowOpenDisposition::kSwitchToTab)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewPictureInPictureDisposition, WindowOpenDisposition::kNewPictureInPicture)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewSplitViewDisposition,        WindowOpenDisposition::kNewSplitView)
+ 
+-ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewPictureInPictureDisposition, WindowOpenDisposition::MAX_VALUE)
++ASSERT_ENUMS_MATCH(WebContentsAdapterClient::WindowOpenDisposition::NewSplitViewDisposition,        WindowOpenDisposition::kMaxValue)
+ 
+ ASSERT_ENUMS_MATCH(WebContentsAdapterClient::JavascriptDialogType::AlertDialog,     content::JavaScriptDialogType::JAVASCRIPT_DIALOG_TYPE_ALERT)
+ ASSERT_ENUMS_MATCH(WebContentsAdapterClient::JavascriptDialogType::ConfirmDialog,   content::JavaScriptDialogType::JAVASCRIPT_DIALOG_TYPE_CONFIRM)
+diff --git a/src/core/web_contents_adapter_client.h b/src/core/web_contents_adapter_client.h
+index 71a20f38b044dba0531738fd3dcb68dcd994c74b..7cb00cb87456aeb399d54d77ad0a0b4a9e62390c 100644
+--- a/src/core/web_contents_adapter_client.h
++++ b/src/core/web_contents_adapter_client.h
+@@ -82,6 +82,7 @@ public:
+         IgnoreActionDisposition = 9,
+         SwitchToTabDisposition = 10,
+         NewPictureInPictureDisposition = 11,
++        NewSplitViewDisposition = 12,
+     };
+ 
+     // Must match the values in javascript_dialog_type.h.
+diff --git a/src/core/net/version_ui_qt.h b/src/core/net/version_ui_qt.h
+index b974cd0b00b1cdd6581e4b2cbade8632b045e7f3..8e07566bc24e032c868a67c9d7db56518f5daa47 100644
+--- a/src/core/net/version_ui_qt.h
++++ b/src/core/net/version_ui_qt.h
+@@ -23,6 +23,7 @@
+ class VersionUIQt : public content::WebUIController
+ {
+ public:
++    static constexpr char kHost[] = "qt";
+     explicit VersionUIQt(content::WebUI *web_ui);
+     ~VersionUIQt() override;
+ 
+diff --git a/src/core/net/version_ui_qt.cpp b/src/core/net/version_ui_qt.cpp
+index 02dc5a87dbf30f8d88337297daabb323385fa5af..587fa8e4987e70d38a58895e5116a2e81298bb21 100644
+--- a/src/core/net/version_ui_qt.cpp
++++ b/src/core/net/version_ui_qt.cpp
+@@ -28,7 +28,7 @@ VersionUIQt::VersionUIQt(content::WebUI *web_ui) : content::WebUIController(web_
+ {
+     Profile *profile = Profile::FromWebUI(web_ui);
+     content::WebUIDataSource *html_source =
+-            content::WebUIDataSource::CreateAndAdd(profile, chrome::kChromeUIVersionQtHost);
++            content::WebUIDataSource::CreateAndAdd(profile, VersionUIQt::kHost);
+     html_source->OverrideContentSecurityPolicy(
+             network::mojom::CSPDirectiveName::ScriptSrc,
+             "script-src chrome://resources 'self' 'unsafe-inline';");
+diff --git a/src/core/net/webui_controller_factory_qt.cpp b/src/core/net/webui_controller_factory_qt.cpp
+index 09600199b8ba56367e924ebca30939f8aae71651..1dc59e4b3e0440944e64e2ef5a4e791b9963f942 100644
+--- a/src/core/net/webui_controller_factory_qt.cpp
++++ b/src/core/net/webui_controller_factory_qt.cpp
+@@ -103,7 +103,7 @@ WebUIFactoryFunction GetWebUIFactoryFunction(WebUI *web_ui, Profile *profile, co
+     if (url.host() == chrome::kChromeUIUsbInternalsHost)
+         return &NewWebUI<UsbInternalsUI>;
+ 
+-    if (url.host() == chrome::kChromeUIVersionQtHost)
++    if (url.host() == VersionUIQt::kHost)
+         return &NewWebUI<VersionUIQt>;
+ 
+ //    if (url.host() == chrome::kChromeUIInspectHost)
+diff --git a/src/core/devtools_frontend_qt.h b/src/core/devtools_frontend_qt.h
+index 1f1b03449d4f2447c58ec2403b5717a55508e201..5d5692e740887dfacdd210bebfa823b1c67ce4e8 100644
+--- a/src/core/devtools_frontend_qt.h
++++ b/src/core/devtools_frontend_qt.h
+@@ -57,7 +57,12 @@ private:
+     // DevToolsUIBindings::Delegate overrides
+     void ActivateWindow() override;
+     void SetEyeDropperActive(bool active) override;
+-    void OpenInNewTab(const std::string &url) override;
++    void OpenInNewTab(const std::string &url, const std::optional<std::string> &initiatorId) override;
++    // Qt embeds DevTools without Chrome's info bars, docking UI or UMA logging.
++    infobars::ContentInfoBarManager *GetInfoBarManager() override { return nullptr; }
++    int GetDockStateForLogging() override { return 0; }
++    int GetOpenedByForLogging() override { return 0; }
++    int GetClosedByForLogging() override { return 0; }
+     void InspectedContentsClosing() override;
+     void OnLoadCompleted() override;
+     content::WebContents* GetInspectedWebContents() override;
+diff --git a/src/core/devtools_frontend_qt.cpp b/src/core/devtools_frontend_qt.cpp
+index 7db1cfaaf43cecb1ce32da5399e7bf9e38f31fac..88eb6d53ffb88190e191dcd037950872f8070458 100644
+--- a/src/core/devtools_frontend_qt.cpp
++++ b/src/core/devtools_frontend_qt.cpp
+@@ -18,12 +18,19 @@
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+ #include "content/public/browser/browser_context.h"
++#include "base/unguessable_token.h"
++#include "content/public/browser/child_process_host.h"
++#include "content/public/browser/child_process_security_policy.h"
+ #include "content/public/browser/devtools_agent_host.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "url/gurl.h"
++#include "url/origin.h"
++#include "url/url_constants.h"
+ 
+ using namespace QtWebEngineCore;
+ 
+@@ -171,12 +178,53 @@ void DevToolsFrontendQt::OnLoadCompleted()
+     m_bindings->CallClientMethod("DevToolsAPI", "setUseSoftMenu", base::Value(true));
+ }
+ 
+-void DevToolsFrontendQt::OpenInNewTab(const std::string &url)
++void DevToolsFrontendQt::OpenInNewTab(const std::string &url,
++                                      const std::optional<std::string> &initiatorId)
+ {
+-    content::OpenURLParams params(GURL(url), content::Referrer(),
+-                                  WindowOpenDisposition::NEW_FOREGROUND_TAB,
+-                                  ui::PAGE_TRANSITION_LINK, false);
++    if (!m_inspectedContents)
++        return;
+ 
++    // As in DevToolsWindow, only a frame of the inspected page or a worker
++    // in the same profile can supply the initiator of an inspected link.
++    using Frame = content::RenderFrameHost;
++    using Agent = content::DevToolsAgentHost;
++    Frame *frame = nullptr;
++    url::Origin origin;
++    int process = content::ChildProcessHost::kInvalidUniqueID;
++    if (initiatorId && !initiatorId->empty()) {
++        if (auto token = base::UnguessableToken::DeserializeFromString(*initiatorId)) {
++            m_inspectedContents->GetPrimaryMainFrame()->ForEachRenderFrameHostWithAction(
++                    [&](Frame *candidate) {
++                        if (candidate->GetDevToolsFrameToken() != *token)
++                            return Frame::FrameIterationAction::kContinue;
++                        frame = candidate;
++                        return Frame::FrameIterationAction::kStop;
++                    });
++        }
++        if (frame) {
++            process = frame->GetProcess()->GetDeprecatedID();
++            origin = frame->GetLastCommittedOrigin();
++        } else if (auto worker = Agent::GetForId(*initiatorId);
++                   worker && worker->GetBrowserContext() == m_inspectedContents->GetBrowserContext()) {
++            const auto type = worker->GetType();
++            if (type == Agent::kTypeDedicatedWorker || type == Agent::kTypeSharedWorker
++                || type == Agent::kTypeServiceWorker || type == Agent::kTypeWorklet)
++                origin = url::Origin::Create(worker->GetURL());
++        }
++    }
++
++    GURL target(url);
++    if (!content::ChildProcessSecurityPolicy::GetInstance()->CanRequestURL(process, target))
++        target = GURL(url::kAboutBlankURL);
++    auto params = content::OpenURLParams::CreateBrowserInitiated(
++            target, WindowOpenDisposition::kNewForegroundTab, ui::PAGE_TRANSITION_LINK);
++    // Keep an opaque origin for unknown senders so this remains cross-site.
++    params.initiator_origin = origin;
++    if (frame) {
++        params.initiator_frame_token = frame->GetFrameToken();
++        params.initiator_process_id = process;
++        params.source_site_instance = frame->GetSiteInstance();
++    }
+     m_inspectedContents->OpenURL(params, base::DoNothing());
+ }
+ 
+diff --git a/src/core/extensions/extension_loader.h b/src/core/extensions/extension_loader.h
+index 34d3c5c39cfc357601903e1c8df93ff21fd87b59..02ffa07e8bd7be9a1fed6d044c267e3001d8791c 100644
+--- a/src/core/extensions/extension_loader.h
++++ b/src/core/extensions/extension_loader.h
+@@ -73,6 +73,9 @@ private:
+     void ShowExtensionDisabledError(const extensions::Extension *extension, bool is_remote_install) override { }
+     bool CanEnableExtension(const extensions::Extension *extension) override { return true; }
+     bool CanDisableExtension(const extensions::Extension *extension) override { return true; }
++    void OnExtensionInstalled(const extensions::Extension *extension,
++                              const syncer::StringOrdinal &ordinal, int flags,
++                              base::DictValue rulesetPrefs) override;
+     void OnAddNewOrUpdatedExtension(const extensions::Extension *extension) override { }
+     void UpdateExternalExtensionAlert() override {}
+     void GrantActivePermissions(const extensions::Extension *extension) override { }
+diff --git a/src/core/extensions/extension_loader.cpp b/src/core/extensions/extension_loader.cpp
+index 761fe4ded76a6cc34fae1fcbe79c44f0ce78a14a..5f6fccf52efd1fa189d44c10879910a38d4926e3 100644
+--- a/src/core/extensions/extension_loader.cpp
++++ b/src/core/extensions/extension_loader.cpp
+@@ -17,6 +17,7 @@
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_registry_observer.h"
++#include "extensions/browser/unloaded_extension_reason.h"
+ #include "extensions/common/file_util.h"
+ 
+ using namespace extensions;
+@@ -107,6 +108,14 @@ void ExtensionLoader::loadExtensionFinished(const LoadingInfo &loadingInfo)
+     m_manager->onExtensionLoaded(extension.get());
+ }
+ 
++void ExtensionLoader::OnExtensionInstalled(const Extension *extension,
++                                           const syncer::StringOrdinal &ordinal, int flags,
++                                           base::DictValue rulesetPrefs)
++{
++    m_extensionRegistrar->AddNewOrUpdatedExtension(extension, flags, ordinal, std::string(),
++                                                  std::move(rulesetPrefs));
++}
++
+ void ExtensionLoader::unloadExtension(const std::string &id)
+ {
+     m_extensionRegistrar->RemoveExtension(id, UnloadedExtensionReason::UNINSTALL);
+diff --git a/src/core/extensions/extension_manager.cpp b/src/core/extensions/extension_manager.cpp
+index b7ce987edeab941fe518fef22d11cb9923f5d434..fd25ec4e05ec4f80c571fe330b64ce126749c286 100644
+--- a/src/core/extensions/extension_manager.cpp
++++ b/src/core/extensions/extension_manager.cpp
+@@ -15,6 +15,7 @@
+ #include "type_conversion.h"
+ 
+ #include "base/functional/callback.h"
++#include "extensions/common/manifest_handlers/description_info.h"
+ #include "content/public/browser/browser_context.h"
+ #include "extensions/browser/extension_action.h"
+ #include "extensions/browser/extension_action_manager.h"
+@@ -31,7 +32,7 @@ createWebEngineExtensionData(ExtensionManager *manager, scoped_refptr<const Exte
+     QWebEngineExtensionInfoPrivate::ExtensionData data{
+         .id = extension->id(),
+         .name = toQt(extension->name()),
+-        .description = toQt(extension->description()),
++        .description = toQt(extensions::DescriptionInfo::GetDescription(*extension)),
+         .path = toQt(extension->path()),
+         .error = toQt(error),
+         .actionPopupUrl = manager->actionPopupUrl(extension->id())
+diff --git a/src/core/extensions/unpacked_extension_installer.cpp b/src/core/extensions/unpacked_extension_installer.cpp
+index 97fcf87754b516f2c8fa342dc42acd2e1090c62c..944ccdd861eade64dfa0657f554742460a0c0f46 100644
+--- a/src/core/extensions/unpacked_extension_installer.cpp
++++ b/src/core/extensions/unpacked_extension_installer.cpp
+@@ -43,7 +43,7 @@ bool generateDirNameOnFileThread(const base::FilePath &baseDir,
+         newName.append(base::AsWString(base::NumberToString16(base::GetCurrentProcId())));
+         newName.push_back('_');
+         newName.append(base::AsWString(
+-                base::NumberToString16(base::RandInt(0, std::numeric_limits<int32_t>::max()))));
++                base::NumberToString16(base::RandIntInclusive(0, std::numeric_limits<int32_t>::max()))));
+ #else
+         // based on 'CreateTemporaryDirInDir' in chromium/base/file_util_posix.cc
+         newName.append(generateRandomString(6));
+diff --git a/src/core/common/extensions/extensions_api_provider_qt.h b/src/core/common/extensions/extensions_api_provider_qt.h
+index 7270039e5e80114c49fa2ad5f993e48378cf39bb..ee90abcd4edaac0c4b6caf9afaac58a90793a573 100644
+--- a/src/core/common/extensions/extensions_api_provider_qt.h
++++ b/src/core/common/extensions/extensions_api_provider_qt.h
+@@ -6,6 +6,7 @@
+ #define EXTENSIONS_API_PROVIDER_QT_H
+ 
+ #include "extensions/common/extensions_api_provider.h"
++#include "extensions/common/features/feature_provider.h"
+ 
+ namespace extensions {
+ 
+@@ -14,17 +15,16 @@ class ExtensionsAPIProviderQt : public ExtensionsAPIProvider
+ public:
+     ExtensionsAPIProviderQt();
+ 
+-    void RegisterManifestHandlers() override;
+-    void AddAPIFeatures(FeatureProvider *provider) override;
++    void RegisterManifestHandlers(ManifestHandlerRegistry *) override;
++    StaticFeatureTable GetAPIFeatures() const override;
+     void AddAPIJSONSources(JSONFeatureProviderSource* json_source) override;
+-    void AddPermissionFeatures(FeatureProvider* provider) override;
++    StaticFeatureTable GetPermissionFeatures() const override;
+ 
+     bool IsAPISchemaGenerated(const std::string& name) override;
+     std::string_view GetAPISchema(const std::string &name) override;
+ 
+-    // Adds feature definitions to the given |provider| of the specified type.
+-    void AddManifestFeatures(FeatureProvider* provider) override { }
+-    void AddBehaviorFeatures(FeatureProvider* provider) override { }
++    StaticFeatureTable GetManifestFeatures() const override { return {}; }
++    StaticFeatureTable GetBehaviorFeatures() const override { return {}; }
+ 
+     // Registers permissions for any associated API features.
+     void RegisterPermissions(PermissionsInfo* permissions_info) override;
+diff --git a/src/core/common/extensions/extensions_api_provider_qt.cpp b/src/core/common/extensions/extensions_api_provider_qt.cpp
+index e479e20df6372d295895ceb2314de7412c1c01ad..828de9f1e049c7381e1679163e2b616579c2e47d 100644
+--- a/src/core/common/extensions/extensions_api_provider_qt.cpp
++++ b/src/core/common/extensions/extensions_api_provider_qt.cpp
+@@ -8,22 +8,13 @@
+ #include "chrome/common/extensions/api/generated_schemas.h"
+ #include "chrome/grit/common_resources.h"
+ 
+-#include "extensions/common/api/api_features.h"
+-#include "extensions/common/api/behavior_features.h"
+ #include "extensions/common/api/generated_schemas.h"
+-#include "extensions/common/api/manifest_features.h"
+-#include "extensions/common/api/permission_features.h"
+-#include "extensions/common/common_manifest_handlers.h"
+-#include "extensions/common/features/feature_provider.h"
+ #include "extensions/common/features/json_feature_provider_source.h"
+ #include "extensions/common/permissions/permissions_info.h"
+-#include "extensions/grit/extensions_resources.h"
+ #include "qtwebengine/common/extensions/api/generated_schemas.h"
+ 
+-#include "qt_api_features.h"
+-//#include "qt_behavior_features.h"
+-#include "qt_permission_features.h"
+-//#include "qt_manifest_features.h"
++#include "qtcore/qt_api_features.h"
++#include "qtcore/qt_permission_features.h"
+ 
+ 
+ namespace extensions {
+@@ -32,13 +23,13 @@ ExtensionsAPIProviderQt::ExtensionsAPIProviderQt()
+ {
+ }
+ 
+-void ExtensionsAPIProviderQt::RegisterManifestHandlers()
++void ExtensionsAPIProviderQt::RegisterManifestHandlers(ManifestHandlerRegistry *)
+ {
+ }
+ 
+-void ExtensionsAPIProviderQt::AddAPIFeatures(FeatureProvider *provider)
++StaticFeatureTable ExtensionsAPIProviderQt::GetAPIFeatures() const
+ {
+-    AddQtAPIFeatures(provider);
++    return AddQtAPIFeatures();
+ }
+ 
+ void ExtensionsAPIProviderQt::AddAPIJSONSources(JSONFeatureProviderSource *json_source)
+@@ -46,9 +37,9 @@ void ExtensionsAPIProviderQt::AddAPIJSONSources(JSONFeatureProviderSource *json_
+     json_source->LoadJSON(IDR_CHROME_EXTENSION_API_FEATURES);
+ }
+ 
+-void ExtensionsAPIProviderQt::AddPermissionFeatures(FeatureProvider *provider)
++StaticFeatureTable ExtensionsAPIProviderQt::GetPermissionFeatures() const
+ {
+-    AddQtPermissionFeatures(provider);
++    return AddQtPermissionFeatures();
+ }
+ 
+ bool ExtensionsAPIProviderQt::IsAPISchemaGenerated(const std::string &name)
+diff --git a/src/core/extensions/api/management_api_delegate_qt.h b/src/core/extensions/api/management_api_delegate_qt.h
+index e97a4fac7417df6e0b9106e477fd4a30d24c0b07..a4090058145ad21fa1c13c5afbaa24dd1cdd1a80 100644
+--- a/src/core/extensions/api/management_api_delegate_qt.h
++++ b/src/core/extensions/api/management_api_delegate_qt.h
+@@ -67,10 +67,6 @@ public:
+                     bool grayscale) const override;
+     GURL GetEffectiveUpdateURL(const Extension &extension,
+                                content::BrowserContext *context) const override;
+-    void
+-    ShowMv2DeprecationReEnableDialog(content::BrowserContext *context,
+-                                     content::WebContents *web_contents, const Extension &extension,
+-                                     base::OnceCallback<void(bool)> done_callback) const override;
+ };
+ 
+ } // namespace extensions
+diff --git a/src/core/extensions/api/management_api_delegate_qt.cpp b/src/core/extensions/api/management_api_delegate_qt.cpp
+index adcde9a3318e0f720d6fe9f4dc74fe5ffe8fccf6..6ea8ad820bcf396af150679cac00ca9133580c96 100644
+--- a/src/core/extensions/api/management_api_delegate_qt.cpp
++++ b/src/core/extensions/api/management_api_delegate_qt.cpp
+@@ -122,10 +122,4 @@ GURL ManagementAPIDelegateQt::GetEffectiveUpdateURL(const Extension &extension,
+     return GURL();
+ }
+ 
+-void ManagementAPIDelegateQt::ShowMv2DeprecationReEnableDialog(
+-        content::BrowserContext *context, content::WebContents *web_contents,
+-        const Extension &extension, base::OnceCallback<void(bool)> done_callback) const
+-{
+-}
+-
+ } // namespace extensions
+diff --git a/src/core/extensions/component_extension_resource_manager_qt.h b/src/core/extensions/component_extension_resource_manager_qt.h
+index 93c25eb323fd90e3030f7ac4ab8ae7f67f2fe9ee..974be42a309ccad528f0863506a341ce0274fb2a 100644
+--- a/src/core/extensions/component_extension_resource_manager_qt.h
++++ b/src/core/extensions/component_extension_resource_manager_qt.h
+@@ -27,7 +27,8 @@ public:
+     bool IsComponentExtensionResource(const base::FilePath &extension_path,
+                                       const base::FilePath &resource_path,
+                                       int *resource_id) const override;
+-    const ui::TemplateReplacements *GetTemplateReplacementsForExtension(const std::string &extension_id) const override;
++    const ui::TemplateReplacements *GetTemplateReplacementsForExtension(
++        const ExtensionId &extension_id, content::BrowserContext *) const override;
+ 
+ private:
+     void AddComponentResourceEntries(const webui::ResourcePath *entries, size_t size);
+diff --git a/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp b/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
+index 2ca1348ad38f43b78c3cd43131dfefd85f1de348..93e9ae0764ccdfbdbd24314c75f233b2b2595004 100644
+--- a/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
++++ b/src/core/renderer/extensions/extensions_renderer_api_provider_qt.cpp
+@@ -4,15 +4,19 @@
+ 
+ #include "extensions_renderer_api_provider_qt.h"
+ 
+-#include "chrome/grit/renderer_resources.h"
++#include "base/containers/fixed_flat_map.h"
++#include "chrome/grit/renderer_resources_resources.h"
+ #include "extensions/renderer/resource_bundle_source_map.h"
+ 
+ namespace extensions {
+ 
+ void ExtensionsRendererAPIProviderQt::PopulateSourceMap(ResourceBundleSourceMap *source_map) const
+ {
+-    source_map->RegisterSource("webrtcDesktopCapturePrivate",
+-                               IDR_WEBRTC_DESKTOP_CAPTURE_PRIVATE_CUSTOM_BINDINGS_JS);
++    static constexpr auto bindings = base::MakeFixedFlatMap<std::string_view, int>({
++        { "webrtcDesktopCapturePrivate",
++          IDR_RENDERER_RESOURCES_EXTENSIONS_WEBRTC_DESKTOP_CAPTURE_PRIVATE_CUSTOM_BINDINGS_JS },
++    });
++    source_map->RegisterSources(bindings);
+ }
+ 
+ } // namespace extensions
+diff --git a/src/core/extensions/pdf_iframe_navigation_throttle_qt.cpp b/src/core/extensions/pdf_iframe_navigation_throttle_qt.cpp
+index ba32af24e9436104811513d0787ab8a5a8268ab7..218295fb27400146feda8f657d71535cfa109df4 100644
+--- a/src/core/extensions/pdf_iframe_navigation_throttle_qt.cpp
++++ b/src/core/extensions/pdf_iframe_navigation_throttle_qt.cpp
+@@ -65,16 +65,7 @@ WEB_CONTENTS_USER_DATA_KEY_IMPL(PdfWebContentsLifetimeHelper);
+ 
+ bool IsPDFPluginEnabled(content::NavigationHandle *navigation_handle)
+ {
+-    content::WebContents *web_contents = navigation_handle->GetWebContents();
+-    Q_ASSERT(web_contents);
+-
+-    if (web_contents->IsInnerWebContentsForGuest())
+-        web_contents = web_contents->GetOuterWebContents();
+-
+-    int process_id = web_contents->GetPrimaryMainFrame()->GetProcess()->GetDeprecatedID();
+-    int routing_id = web_contents->GetPrimaryMainFrame()->GetRoutingID();
+     return content::PluginService::GetInstance()->HasPlugin(
+-            process_id, routing_id,
+             navigation_handle->GetWebContents()->GetBrowserContext(),
+             navigation_handle->GetURL(), pdf::kPDFMimeType);
+ }
+diff --git a/src/core/printing/pdf_stream_delegate_qt.cpp b/src/core/printing/pdf_stream_delegate_qt.cpp
+index 86adc1fc21a087047df26c32f24b271a741525d0..efacaca43724d3d9d67c4b0d864ca956b2488cfb 100644
+--- a/src/core/printing/pdf_stream_delegate_qt.cpp
++++ b/src/core/printing/pdf_stream_delegate_qt.cpp
+@@ -11,6 +11,7 @@
+ #include "content/public/browser/document_user_data.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "extensions/browser/guest_view/mime_handler_view/mime_handler_view_guest.h"
++#include "extensions/browser/mime_handler/stream_container.h"
+ #include "extensions/common/constants.h"
+ #include "ui/base/resource/resource_bundle.h"
+ 

@@ -134,6 +134,15 @@ Qt's Vulkan compositor needs Chromium's Vulkan format conversion code
 even when ANGLE already has a Vulkan backend. The test checks both
 `gpu/vulkan/buildflags.h` and `ui/gl/buildflags.h` for Vulkan support and
 verifies that the build enables Win32 Vulkan handles.
+The extension checks require Qt's API and permission tables and Chrome's
+renderer bindings resource pack. Qt includes the pack for the WebRTC
+desktop capture binding. Qt manages local unpacked extensions. An attempt
+to use Chrome's CRX update service returns `INSTALL_NOT_ENABLED` and queues
+cleanup of the updater's temporary directory.
+
+Qt maps a Chromium split-view request to a foreground tab. DevTools
+attributes links to the originating frame or a worker in the same profile.
+An unresolved target gets an opaque origin.
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. The dry run checks dependency ordering without linking.

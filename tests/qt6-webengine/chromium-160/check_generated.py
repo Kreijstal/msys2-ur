@@ -6,7 +6,12 @@ import shlex
 import subprocess
 from pathlib import Path
 
+FEATURE_TABLES = {"qtcore/qt_api_features.h", "qtcore/qt_permission_features.h"}
+EXTENSION_HEADERS = FEATURE_TABLES | {"chrome/grit/renderer_resources_resources.h"}
+
 REQUIRED = {
+    *(f"gen/{path}" for path in EXTENSION_HEADERS),
+    "gen/chrome/renderer_resources_resources.pak",
     "gen/qtwebengine/qt_webengine_resources.pak",
     "gen/qtwebengine/browser/extensions/resources/extensions_ui_qt_resources.pak",
     "gen/qtwebengine/browser/qtwebchannel.mojom.h",
