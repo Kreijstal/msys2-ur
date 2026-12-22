@@ -1,0 +1,28 @@
+--- a/electron/build/bundle/bundle.mjs
++++ b/electron/build/bundle/bundle.mjs
+@@ -11,15 +11,22 @@
+ //
+ // Type checking is not done here; see typecheck.mjs.
+ 
+-import { rolldown } from 'rolldown';
+-
+ import * as fs from 'node:fs';
+-import { builtinModules } from 'node:module';
++import { builtinModules, createRequire } from 'node:module';
+ import * as path from 'node:path';
+ import { parseArgs } from 'node:util';
+ 
+ import { targets } from './targets.mjs';
+ 
++// MinGW Node selects a GNU binding that Rolldown 1.2.8 doesn't publish.
++// Load the Node-API binding from this workspace's immutable Yarn install.
++if (process.platform === 'win32' && process.arch === 'x64') {
++  const localRequire = createRequire(import.meta.url);
++  process.env.NAPI_RS_NATIVE_LIBRARY_PATH =
++    localRequire.resolve('@rolldown/binding-win32-x64-msvc');
++}
++const { rolldown } = await import('rolldown');
++
+ const electronRoot = path.resolve(import.meta.dirname, '..', '..');
+ const libDir = path.resolve(electronRoot, 'lib');
+ 

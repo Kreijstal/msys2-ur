@@ -9,17 +9,23 @@ are independent inputs. Only the Qt additions from the 152 branch and
 two verified URL patches are imported. The process does not use a Qt
 Chromium tarball or the old Qt third-party object package.
 
-The [source candidate](PKGBUILD) downloads the frontend, 48 pinned
+The [source candidate](PKGBUILD) downloads the frontend, 50 pinned
 integration files, two URL patches and the same Chromium source archive
 used by the other products. Use a shared makepkg source cache. The
 development snapshot keeps Qt's own module version. The Chromium metadata
-in the patched frontend reports 160.0.8195.45.
+in the patched frontend reports 160.0.8195.45. Qt supplies a small
+replacement for Chromium's Profile class. The Qt build overlays its
+header and implementation before applying the 160 API changes. The
+profile and extension permission sources compile in their Chromium
+targets only. The shared SDK and the other two applications keep their
+original source files.
 
 ## Prepare the sources
 
 Use disposable checkouts. The integration scripts patch the source in place.
 For a filtered qtwebengine-chromium repository the following export only
-needs the blobs for Qt's own directory and extension feature file.
+needs the blobs for Qt's own directory, extension feature file and two
+profile files.
 
 ```sh
 q="$PWD/tests/qt6-webengine/chromium-160"
@@ -31,7 +37,19 @@ python3 -B "$q/check.py" --qt "$QT_SRC" --chromium "$CHROMIUM_SRC"
 
 The Python check applies the frontend patch in a temporary directory,
 checks include paths and compiles the first-party cookie and service
-worker overrides against extracted Chromium declarations.
+worker overrides against extracted Chromium declarations. It also runs
+Qt's certificate exception policy using two synthetic fingerprints and
+Chromium's actual error codes.
+
+To replay all source stages on Linux from an existing makepkg source
+cache, run the following command with a new work directory. It needs
+the Chromium, Qt and Crubit archives, the 50 pinned Qt files, both URL
+patches, GNU patch, Git, bsdtar, Python, CMake and Qt 6 Core. It stops
+after generating the preliminary Qt GN file and unbundling the engine.
+
+```sh
+bash tests/qt6-webengine/chromium-160/replay.sh "$SRCDEST" "$work"
+```
 
 ## Linux control tests
 
@@ -75,7 +93,9 @@ an in-memory cookie store and a test policy over Mojo. Six requests check
 reads and writes, loss of the policy connection and explicit policy
 removal. The request job derives the first party from the top-frame
 origin or the representative site URL. A running Qt profile must still
-verify that origin information and exercise the browser-side policy.
+verify the first-party information available to the policy. A top-frame
+origin does not preserve the page's full path. The browser test must
+also exercise policy removal, disconnection and profile teardown.
 
 ## Windows UCRT64
 
@@ -98,7 +118,7 @@ export QT_BUILD_DIR="$QT_WORK/qt-build"
 QT_OUT="$QT_BUILD_DIR/src/core/Release/AMD64"
 CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
-python -B "$q/check_private.py" "$QT_OUT"
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
 OUT_DIR="$QT_WORK/url" bash "$q/url-probe/run.sh" --prepared "$QT_SRC" "$CHROMIUM_SRC"
 OUT_DIR="$QT_WORK/mojo" bash "$q/mojo-probe/run.sh" "$CHROMIUM_SRC"
@@ -112,13 +132,17 @@ covers moc, the extension schema, Mojo interfaces and resource packs.
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. The dry run checks dependency ordering without linking.
-`check_private.py` compiles seven private sources covering cookie policy,
-the renderer, content settings and both WebChannel endpoints. It uses
+`check_objects.py` compiles selected private sources covering cookie policy,
+profiles, the renderer, script injection, touch selection, frame metadata,
+printing, content settings and both WebChannel endpoints. It uses
 the GN compile commands, asks GCC for dependencies, and builds missing
 generated headers with Ninja. Logs and objects go in `$QT_OUT/private-check`
 so the check cannot satisfy an ordinary build with a stale object.
 Pass one or more source basenames such as `web_channel_ipc_transport_host`
-after the output directory to narrow the check.
+after the output directory to narrow the check. For a Chromium source
+in a jumbo group, the test verifies the merge inputs and compiles the
+individual file with that group's flags. The ordinary build must still
+check for conflicts within the merged translation units.
 
 The two UCRT64 probes run from temporary directories containing only the
 test executable. They report the loaded modules and compare their file
@@ -138,3 +162,6 @@ identities with the packages installed in the UCRT64 prefix.
 * Test main-frame and isolated-world WebChannel dispatch, subframe
   rejection, custom schemes, cookies, service workers, WebGL, extensions,
   PDF, profile persistence, Bluetooth permissions and shutdown on Windows.
+* Check the native color chooser, find results, drag operations, programmatic
+  filesystem access and profile resets. Test consecutive PDF jobs to memory
+  and disk, navigation while printing and renderer disconnection.

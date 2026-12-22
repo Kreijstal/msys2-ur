@@ -20,6 +20,68 @@ def declaration(header, name):
     return match[0]
 
 
+def check_cert_policy(core, chrome, out, compiler):
+    """Run Qt's policy with deterministic fingerprints and real net error codes."""
+    header = (core / "net/ssl_host_state_delegate_qt.h").read_text()
+    source = (core / "net/ssl_host_state_delegate_qt.cpp").read_text()
+    policy = header[
+        header.index("class CertPolicy") : header.index("class SSLHostStateDelegateQt")
+    ]
+    methods = source[
+        source.index("CertPolicy::CertPolicy()") : source.index(
+            "SSLHostStateDelegateQt::SSLHostStateDelegateQt()"
+        )
+    ]
+    test = (
+        """
+#include <array>
+#include <cassert>
+#include <map>
+#include <set>
+#include <utility>
+namespace net {
+enum Error {
+#define NET_ERROR(label, value) ERR_##label = value,
+#include "net/base/net_error_list.h"
+#undef NET_ERROR
+};
+using SHA256HashValue = std::array<unsigned char, 32>;
+struct X509Certificate {
+    SHA256HashValue fingerprint;
+    SHA256HashValue CalculateChainFingerprint256() const { return fingerprint; }
+};
+}
+"""
+        + policy
+        + methods
+        + """
+int main() {
+    net::X509Certificate a{{1}}, b{{2}};
+    CertPolicy policy;
+    assert(!policy.HasAllowException());
+    policy.Allow(a, net::ERR_CERT_DATE_INVALID);
+    assert(policy.HasAllowException());
+    assert(policy.Check(a, net::ERR_CERT_DATE_INVALID));
+    assert(!policy.Check(b, net::ERR_CERT_DATE_INVALID));
+    assert(!policy.Check(a, net::ERR_CERT_AUTHORITY_INVALID));
+    policy.Allow(a, net::ERR_CERT_AUTHORITY_INVALID);
+    assert(policy.Check(a, net::ERR_CERT_AUTHORITY_INVALID));
+    assert(policy.Check(a, net::ERR_CERT_DATE_INVALID));
+    assert(!policy.Check(a, net::ERR_CERT_COMMON_NAME_INVALID));
+}
+"""
+    )
+    exe = out / "cert_policy"
+    subprocess.run(
+        [compiler, "-std=c++20", "-I", chrome, "-x", "c++", "-", "-o", exe],
+        input=test,
+        text=True,
+        check=True,
+    )
+    subprocess.run([exe], check=True)
+    print("PASS Qt certificate exceptions match the chain fingerprint and net error")
+
+
 def check(qt, chrome, out, compiler):
     version = dict(
         line.split("=") for line in (chrome / "chrome/VERSION").read_text().splitlines()
@@ -49,6 +111,7 @@ def check(qt, chrome, out, compiler):
                 raise ValueError(f"New include {header} missing in {filename}")
     print(f"PASS patch applied to {len(files)} Qt files and added headers exist")
     core = out / "src/core"
+    check_cert_policy(core, chrome, out, compiler)
     public = chrome / "content/public"
     browser = "ShouldTreatAsFirstPartyWhenTopLevel"
     workers = [

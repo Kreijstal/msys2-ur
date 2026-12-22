@@ -24,7 +24,7 @@ for idx in 3 4 5; do
     file=$(archive "$idx")
     bsdtar -xf "$file"
 done
-cp "$repo"/tests/chromium-160/electron/{patches.py,*.patch} .
+cp "$repo"/tests/chromium-160/electron/{patches.py,*.patch,node-probe.cc} .
 file=$(archive 0)
 chromium_extract "$file" "$_src"
 chromium_patch "$_src"

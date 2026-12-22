@@ -1,0 +1,22 @@
+--- a/electron/BUILD.gn
++++ b/electron/BUILD.gn
+@@ -2525,3 +2525,19 @@
+     deps = mksnapshot_deps
+   }
+ }
++
++# Link the production libnode inputs with a test host that owns V8.
++if (is_mingw && chromium_base_sdk_gni != "" && !node_use_node_snapshot) {
++  executable("electron_node_probe") {
++    testonly = true
++    configs -= [ "//build/config/compiler:chromium_code" ]
++    configs += [ "//build/config/compiler:no_chromium_code" ]
++    sources = [ "node-probe.cc" ]
++    deps = [
++      "//build/win:default_exe_manifest",
++      "//third_party/electron_node:libnode",
++      "//third_party/electron_node:node_snapshot_stub",
++      "//third_party/zstd:compress",
++    ]
++  }
++}

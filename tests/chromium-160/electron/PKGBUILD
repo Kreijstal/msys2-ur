@@ -87,6 +87,9 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         "nan-${_nancommit}.tar.gz::https://codeload.github.com/nodejs/nan/tar.gz/${_nancommit}"
         0001-electron-accessibility.patch
         0002-electron-node-mingw.patch
+        0003-electron-rolldown.patch
+        0004-node-probe.patch
+        node-probe.cc
         patches.py
         args.gn)
 noextract=("${_archive}")
@@ -97,9 +100,12 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'b41e7fba2d7ecb25d3a6155bb6a4308023ac1df783e05ae078d3e24340235f4b'
             'e51860b9af86a461fb45064127cc931eb50580db64104f03c54d2b53180d1173'
             '2d66b44bfe647ca50ab68857017a83b8f11ec7c74b6f723cd70dc4b77e94d598'
-            'e581f38fb15af367d1137392c7b0b755dca93d30e788497793e0606ba562dfaa'
-            '0b299c3fe6bd6433a56ac2a706ca3760d5ab81627331c68dd9b48442e339941d'
-            'c043d8069ac4a250224af4d63244a0283c5cdfcc83f1a06834e9d51add8c242e')
+            '408487879799856b51c96292eba93687f15a29b93117374ae579d31b657c3747'
+            'b9b3ede818ea473a9e06796232c1abd2f0730ca83b57e3e1afabd9db581e1ab6'
+            '57f55fb1cd8e80d84884ab793b89c3f0817d182fcd5bc4b0c18d336a8b1674a9'
+            '5ea1b1b2504aff83caab03721441df87cfb2b33746556e64b5325b5f02e30cf0'
+            '110d6e20aac367f10b202fdf91367df6ce8c59c6e0e7553898087c951ace69e5'
+            'aa23763dfcb41f72a0d9c7102eaf04d1bf9dbc74c5c20879d73063da0feb1dc2')
 
 _integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
 _electron_sources() {
@@ -113,6 +119,7 @@ _electron_sources() {
     rm -rf third_party/electron_node/deps/v8
     install -Dm644 v8/tools/*.mjs -t third_party/electron_node/deps/v8/tools
     GIT_CEILING_DIRECTORIES="${srcdir}" python -B "${srcdir}/patches.py"
+    install -m644 "${srcdir}/node-probe.cc" electron/
   )
 }
 
@@ -133,20 +140,39 @@ prepare() {
 
 build() {
   source "${_integration}/prepare.sh"
-  chromium_build "${srcdir}/${_src}" "${srcdir}/out" electron "${srcdir}/args.gn"
+  local -a _flags
+  read -ra _flags <<< "${NINJAFLAGS:--j$(nproc)}"
+  chromium_configure "${srcdir}/${_src}" "${srcdir}/out" electron "${srcdir}/args.gn"
+  ninja "${_flags[@]}" -C "${srcdir}/out" electron_node_probe
+  _test_embedding
+  ninja "${_flags[@]}" -C "${srcdir}/out" electron
 }
 
-check() {
-  cd "${srcdir}/out"
-  local _ver
-  _ver="$(ELECTRON_RUN_AS_NODE=1 ./electron.exe -p process.versions.electron)"
-  [[ ${_ver} == "${_electron}" ]]
-  [[ $(ELECTRON_RUN_AS_NODE=1 ./electron.exe -p process.versions.chrome) == "${_chromiumver}" ]]
-}
+_test_embedding() (
+  set -e
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  cp "${srcdir}/out/electron_node_probe.exe" "${_tmp}/"
+  cd "${_tmp}"
+  C160_BIN="$(cygpath -am "${MINGW_PREFIX}/bin")" timeout 60 ./electron_node_probe.exe
+)
 
-package() {
-  local _out="${srcdir}/out"
-  local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
+check() (
+  set -eo pipefail
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  _stage_electron "${_tmp}/app"
+  cd "${_tmp}/app"
+  export ELECTRON_RUN_AS_NODE=1
+  [[ $(timeout 60 ./electron.exe -p process.versions.electron) == "${_electron}" ]]
+  [[ $(timeout 60 ./electron.exe -p process.versions.chrome) == "${_chromiumver}" ]]
+  [[ $(timeout 60 ./electron.exe -p process.versions.node) == "${_nodever}" ]]
+)
+
+_stage_electron() {
+  local _out="${srcdir}/out" _dest=$1
   install -Dm755 "${_out}"/{electron.exe,electron_wer.dll} -t "${_dest}"
   # ANGLE loads the shared Vulkan loader and SwiftShader ICD from this prefix.
   install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
@@ -154,7 +180,12 @@ package() {
     -t "${_dest}"
   printf '%s' "${_electron}" > "${_dest}/version"
   cp -r "${_out}/locales" "${_out}/resources" "${_dest}/"
+  test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
+}
 
+package() {
+  local _out="${srcdir}/out"
+  _stage_electron "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/${_realname}" <<'EOF'
 #!/usr/bin/env bash

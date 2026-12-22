@@ -1,0 +1,242 @@
+"""Compile individual frontend sources using each product's MinGW GN rules."""
+
+import argparse
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+PRODUCTS = {
+    "chromium": {
+        "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
+    },
+    "electron": {
+        "electron/electron_app": ("electron_main_win",),
+        "electron/electron_lib": (
+            "node_main",
+            "electron_bindings",
+            "node_bindings",
+            "node_service",
+            "electron_main_delegate",
+        ),
+    },
+    "qt": {
+        "cc/cc": ("render_frame_metadata", "layer_tree_host_impl"),
+        "cc/mojom/shared_mojom_traits": ("render_frame_metadata_mojom_traits",),
+        "extensions/common/common": ("url_pattern",),
+        "components/user_prefs/user_prefs": ("user_prefs",),
+        "content/public/browser/browser_sources": ("web_contents_delegate",),
+        "chrome/browser/profiles/profile": (
+            "profile",
+            "profile_selections",
+            "profile_keyed_service_factory",
+            "refcounted_profile_keyed_service_factory",
+        ),
+        "qtcore/QtWebEngineCore": (
+            "cookie_monster_delegate_qt",
+            "proxying_restricted_cookie_manager_qt",
+            "render_configuration",
+            "render_frame_observer_qt",
+            "web_channel_ipc_transport",
+            "web_channel_ipc_transport_host",
+            "web_engine_page_render_frame",
+            "content_settings_observer_qt",
+            "web_engine_page_host",
+            "user_resource_controller",
+            "user_resource_controller_host",
+            "content_renderer_client_qt",
+            "content_settings_manager_qt",
+            "delegated_frame_host_client_qt",
+            "render_widget_host_view_qt",
+            "profile_io_data_qt",
+            "profile_qt",
+            "ssl_host_state_delegate_qt",
+            "file_system_access_permission_context_qt",
+            "permission_manager_qt",
+            "extension_system_qt",
+            "pdf_document_helper_client_qt",
+            "print_view_manager_base_qt",
+            "print_view_manager_qt",
+            "content_browser_client_qt",
+            "color_chooser_qt",
+            "touch_selection_controller_client_qt",
+            "touch_selection_menu_controller",
+            "content_client_qt",
+            "content_main_delegate_qt",
+        ),
+    },
+}
+
+
+QT_JUMBO = {
+    "services/network/network_service": ("network_context", "cookie_manager"),
+    "content/browser/browser": (
+        "storage_partition_impl",
+        "http_error_navigation_throttle",
+        "web_contents_impl",
+    ),
+    "third_party/blink/renderer/core/core": (
+        "color_chooser_ui_controller",
+        "chrome_client_impl",
+    ),
+    "third_party/blink/renderer/platform/platform": (
+        "render_frame_metadata_observer_impl",
+    ),
+}
+
+
+def jumbo_command(command, lines, name):
+    # Use the target's flags, but compile a single member of the merge action.
+    prefix, _, merged = command.rpartition(" -c ")
+    if not prefix or not merged.endswith("_jumbo_1.cc"):
+        raise ValueError(f"Unexpected jumbo compile rule for {name}")
+    candidates = [
+        path
+        for line in lines
+        if line.startswith(f"build {merged} ") and "__jumbo_merge_" in line
+        for path in line.partition(" | ")[2].split()
+        if path.endswith(f"/{name}.cc")
+    ]
+    if len(candidates) != 1:
+        raise ValueError(f"Missing or ambiguous jumbo input for {name}")
+    return f"{prefix} -c {candidates[0]}"
+
+
+def commands(out, product, sources):
+    rules = {
+        name: f"obj/{group}/{name}.o"
+        for group, names in PRODUCTS[product].items()
+        for name in names
+    }
+    if product == "qt":
+        for group, members in QT_JUMBO.items():
+            path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
+            rules.update(dict.fromkeys(members, path))
+    if bad := set(sources) - rules.keys():
+        raise ValueError(f"Unknown {product} sources {sorted(bad)}")
+    names = sources or list(rules)
+    targets = list(dict.fromkeys(rules[name] for name in names))
+    lines = subprocess.check_output(
+        ["ninja", "-C", str(out), "-t", "commands", "-s", *targets], text=True
+    ).splitlines()
+    result = {}
+    for line in lines:
+        command, marker, path = line.rpartition(" -o ")
+        if not marker or path not in targets or " -c " not in command:
+            raise ValueError(f"Unrecognized GN rule {line[-180:]}")
+        command, count = re.subn(rf" -MD -MF {re.escape(path)}\.d ", " ", command)
+        if count != 1 or path in result:
+            raise ValueError(f"Unexpected depfile or duplicate object for {path}")
+        result[path] = command
+    if missing := set(targets) - result.keys():
+        raise ValueError(f"Missing GN compile rules for {missing}")
+    entries = {}
+    for name in names:
+        path = rules[name]
+        command = result[path]
+        if path.endswith("_jumbo_1.o"):
+            with (out / "toolchain.ninja").open(encoding="utf-8") as lines:
+                command = jumbo_command(command, lines, name)
+        entries[name] = command
+    return entries
+
+
+def generated_headers(out):
+    with subprocess.Popen(
+        ["ninja", "-C", str(out), "-t", "targets", "all"],
+        text=True,
+        stdout=subprocess.PIPE,
+    ) as ninja:
+        headers = {
+            line.split(": ", 1)[0]
+            for line in ninja.stdout
+            if line.startswith("gen/") and (".h:" in line or ".inc:" in line)
+        }
+        if ninja.wait():
+            raise ValueError("Cannot enumerate GN outputs")
+    return headers
+
+
+def missing(deps, headers, command):
+    # -MG lists absent includes by spelling. Only request known Ninja
+    # outputs under the target's actual include directories, in search order.
+    roots = re.findall(r"(?:^| )-I(gen(?:/[^ ]+)?)(?= |$)", command)
+    needed = set()
+    for name in deps.replace("\\\n", " ").split():
+        if name.startswith(("../", "gen/")) or not name.endswith((".h", ".inc")):
+            continue
+        for root in roots:
+            candidate = root.rstrip("/") + "/" + name
+            if candidate in headers:
+                needed.add(candidate)
+                break
+    return needed
+
+
+def prepare(out, entries):
+    headers = generated_headers(out)
+    flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
+    generated = set()
+    pending = entries
+    while pending:
+        batch, retry = set(), {}
+        for name, command in pending.items():
+            # An absent buildflag header can also cause preprocessing
+            # diagnostics. GCC still emits the dependencies it has found.
+            scan = subprocess.run(
+                command + " -MM -MG",
+                check=False,
+                cwd=out,
+                text=True,
+                capture_output=True,
+            )
+            needed = missing(scan.stdout, headers, command) - generated
+            if needed:
+                batch.update(needed)
+                retry[name] = command
+        if not batch:
+            break
+        targets = sorted(batch)
+        print(
+            f"Generating {len(targets)} dependencies for {len(retry)} files", flush=True
+        )
+        for i in range(0, len(targets), 100):
+            subprocess.run(
+                ["ninja", "-C", str(out), *flags, *targets[i : i + 100]], check=True
+            )
+        generated.update(batch)
+        pending = retry
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("product", choices=PRODUCTS)
+    parser.add_argument("out", type=Path, help="GN output directory on UCRT64")
+    parser.add_argument("sources", nargs="*", help="Optional source basenames")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    dest = out / "private-check"
+    dest.mkdir(exist_ok=True)
+    entries = commands(out, args.product, args.sources)
+    prepare(out, entries)
+    failed = []
+    for name, command in entries.items():
+        with (dest / f"{name}.log").open("w") as log:
+            result = subprocess.run(
+                command + f" -o private-check/{name}.o",
+                check=False,
+                cwd=out,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        if result.returncode:
+            failed.append(name)
+        print(name, result.returncode, flush=True)
+    if failed:
+        raise SystemExit(f"Failed {failed}, see {dest}")
+    print(f"PASS {len(entries)} {args.product} frontend objects")
+
+
+if __name__ == "__main__":
+    main()

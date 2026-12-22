@@ -103,21 +103,26 @@ build() {
 }
 
 check() (
-  local _profile
-  cd "${srcdir}/out"
-  _profile=$(mktemp -d)
-  trap 'rm -rf -- "${_profile}"' EXIT
-  set -o pipefail
-  timeout 90 ./chrome.exe --headless --disable-gpu --no-sandbox --no-first-run \
-    --no-default-browser-check --disable-background-networking \
-    --user-data-dir="$(cygpath -m "${_profile}")" \
-    --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -F '<p id="t">unbundled</p>'
+  set -eo pipefail
+  local _tmp
+  _tmp=$(mktemp -d)
+  trap 'rm -rf -- "${_tmp}"' EXIT
+  _stage_browser "${_tmp}/app"
+  cd "${_tmp}/app"
+  local _mode
+  for _mode in enable disable; do
+    timeout 90 ./chrome.exe --headless --disable-gpu --no-first-run \
+      --no-default-browser-check --disable-background-networking \
+      "--${_mode}-features=SeparateRendererBinary" \
+      --user-data-dir="$(cygpath -m "${_tmp}/profile-${_mode}")" \
+      --dump-dom 'data:text/html,<p id=t>unbundled</p>' | grep -F '<p id="t">unbundled</p>'
+  done
 )
 
-package() {
-  local _out="${srcdir}/out"
-  local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
-  install -Dm755 "${_out}"/{chrome.exe,chrome.dll,chrome_elf.dll} -t "${_dest}"
+_stage_browser() {
+  local _out="${srcdir}/out" _dest=$1
+  install -Dm755 "${_out}"/{chrome,chrome_proxy,chrome_pwa_launcher}.exe \
+    "${_out}"/{chrome,chrome_elf,chrome_renderer,chrome_wer}.dll -t "${_dest}"
   # Static ANGLE builds produce empty DLL stubs for upstream build tools.
   if ! grep -Fq 'BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() (1)' "${_out}/gen/ui/gl/buildflags.h"; then
     install -Dm755 "${_out}"/{libEGL,libGLESv2}.dll -t "${_dest}"
@@ -125,7 +130,11 @@ package() {
   install -Dm644 "${_out}"/{chrome_100_percent,chrome_200_percent,resources}.pak \
     -t "${_dest}"
   cp -r "${_out}/locales" "${_dest}/"
+  test -z "$(find "${_dest}" -iname '*-c160.dll' -print -quit)"
+}
 
+package() {
+  _stage_browser "${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
   install -d "${pkgdir}${MINGW_PREFIX}/bin"
   cat > "${pkgdir}${MINGW_PREFIX}/bin/${_realname}" <<'EOF'
 #!/usr/bin/env bash

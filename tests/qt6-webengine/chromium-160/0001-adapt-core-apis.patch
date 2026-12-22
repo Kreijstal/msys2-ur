@@ -56,10 +56,18 @@ index d59f4af7d4f96b3e8a37322bc03b7ce11821909e..a81faac478842f506636971116fcbb3b
                   scheme.d->name.data());
          return;
 diff --git a/src/core/browser_main_parts_qt.cpp b/src/core/browser_main_parts_qt.cpp
-index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5e70e0e27 100644
+index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..468dbc9d2194f5b21cdf7cfc43f23149c597d485 100644
 --- a/src/core/browser_main_parts_qt.cpp
 +++ b/src/core/browser_main_parts_qt.cpp
-@@ -32,7 +32,6 @@
+@@ -16,7 +16,6 @@
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
+ #include "base/threading/thread_restrictions.h"
+-#include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "components/performance_manager/embedder/graph_features.h"
+ #include "components/performance_manager/embedder/performance_manager_lifetime.h"
+@@ -32,7 +31,6 @@
  #include "select_file_dialog_factory_qt.h"
  #include "services/service_manager/public/cpp/connector.h"
  #include "services/service_manager/public/cpp/service.h"
@@ -67,7 +75,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
  #include "ui/display/screen.h"
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -44,7 +43,7 @@
+@@ -44,7 +42,7 @@
  #include "extensions/extension_system_factory_qt.h"
  #include "common/extensions/extensions_client_qt.h"
  
@@ -76,7 +84,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
  #include "chrome/browser/media/webrtc/webrtc_event_log_manager.h"
  #endif
  #endif // BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -60,7 +59,6 @@
+@@ -60,7 +58,6 @@
  
  #include <QDeadlineTimer>
  #include <QtGui/qtgui-config.h>
@@ -84,7 +92,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
  
  #if BUILDFLAG(IS_MAC)
  #include "base/message_loop/message_pump_apple.h"
-@@ -75,10 +73,6 @@
+@@ -75,10 +72,6 @@
  #include "desktop_screen_qt.h"
  #endif
  
@@ -95,7 +103,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
  
  namespace QtWebEngineCore {
  
-@@ -227,14 +221,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
+@@ -227,14 +220,6 @@ void BrowserMainPartsQt::PostCreateMainMessageLoop()
  {
      if (!device_event_log::IsInitialized())
          device_event_log::Initialize(0 /* default max entries */);
@@ -110,7 +118,7 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
  }
  
  int BrowserMainPartsQt::PreMainMessageLoopRun()
-@@ -255,7 +241,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
+@@ -255,7 +240,7 @@ int BrowserMainPartsQt::PreMainMessageLoopRun()
      extensions::PluginInfoHostQt::EnsureFactoryBuilt();
  #endif // BUILDFLAG(ENABLE_PLUGINS)
  
@@ -119,8 +127,29 @@ index bff9e27e74824fbaed4cc9e9677e4fcb3f5a940f..125359b00979dc82313c616dbff7e8b5
      m_webrtcEventLogManager =
              webrtc_event_logging::WebRtcEventLogManager::CreateSingletonInstance();
  #endif
+@@ -310,17 +295,13 @@ int BrowserMainPartsQt::PreCreateThreads()
+     return content::RESULT_CODE_NORMAL_EXIT;
+ }
+ 
+-static void CreatePoliciesAndDecorators(performance_manager::Graph *graph)
+-{
+-    graph->PassToGraph(FormInteractionTabHelper::CreateGraphObserver());
+-}
+-
+-void BrowserMainPartsQt::PostCreateThreads()
++int BrowserMainPartsQt::PostCreateThreads()
+ {
+     performance_manager_lifetime_ =
+         std::make_unique<performance_manager::PerformanceManagerLifetime>(
+             performance_manager::GraphFeatures::WithDefault(),
+-            base::BindOnce(&QtWebEngineCore::CreatePoliciesAndDecorators));
++            base::BindOnce([](performance_manager::Graph *) {}));
++    return content::RESULT_CODE_NORMAL_EXIT;
+ }
+ 
+ #if BUILDFLAG(IS_MAC)
 diff --git a/src/core/browser_main_parts_qt.h b/src/core/browser_main_parts_qt.h
-index a5f17d51a25b44342d84de0be98ffc680965132b..4e41a6e56f3762c2cfc9517648f4da49582da45a 100644
+index a5f17d51a25b44342d84de0be98ffc680965132b..4b196494b1d438bcd37404aa766dcf65a543f02e 100644
 --- a/src/core/browser_main_parts_qt.h
 +++ b/src/core/browser_main_parts_qt.h
 @@ -8,7 +8,7 @@
@@ -141,6 +170,15 @@ index a5f17d51a25b44342d84de0be98ffc680965132b..4e41a6e56f3762c2cfc9517648f4da49
  namespace webrtc_event_logging {
  class WebRtcEventLogManager;
  }
+@@ -49,7 +49,7 @@ public:
+     int PreMainMessageLoopRun() override;
+     void PostMainMessageLoopRun() override;
+     int PreCreateThreads() override;
+-    void PostCreateThreads() override;
++    int PostCreateThreads() override;
+ 
+ #if BUILDFLAG(IS_MAC)
+     device::GeolocationSystemPermissionManager *GetGeolocationSystemPermissionManager();
 @@ -62,7 +62,7 @@ private:
      std::unique_ptr<device::GeolocationSystemPermissionManager> m_geolocationSystemPermissionManager;
  #endif
@@ -251,7 +289,7 @@ index 867196659ddbe4160ad401edc0ef8cc2dc0027e7..427145bb950f016d157ceab75f761f9d
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
-index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b711495d1b 100644
+index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..c02cf580c0d8ec69c504cdf53b4e9fa787e9f965 100644
 --- a/src/core/configure/BUILD.root.gn.in
 +++ b/src/core/configure/BUILD.root.gn.in
 @@ -82,6 +82,7 @@ config("QtWebEngineCore_config") {
@@ -300,7 +338,12 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      data_deps += [ ":QtWebEngineCoreSandbox" ]
    }
    if (use_embedded_config) {
-@@ -319,7 +320,7 @@ source_set("qtwebengine_sources") {
+@@ -315,11 +316,12 @@ source_set("qtwebengine_sources") {
+     ":devtools_sources",
+     "//build:branding_buildflags",
+     "//build/config/chromebox_for_meetings:buildflags",
++    "//chrome/browser/profiles:profile",
+     "//chrome/browser/resources/accessibility:resources",
      "//chrome/browser/resources/device_log:resources",
      "//chrome/browser/resources/net_internals:resources",
      "//chrome/browser/resources/usb_internals:resources",
@@ -309,7 +352,20 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      "//chrome/browser/ui/webui/usb_internals:mojo_bindings",
      "//chrome/common:buildflags",
      "//chrome/common:channel_info",
-@@ -411,7 +412,6 @@ source_set("qtwebengine_sources") {
+@@ -367,12 +369,6 @@ source_set("qtwebengine_sources") {
+     "//chrome/browser/prefs/chrome_command_line_pref_store.h",
+     "//chrome/browser/profiles/incognito_helpers.cc",
+     "//chrome/browser/profiles/incognito_helpers.h",
+-    "//chrome/browser/profiles/profile_keyed_service_factory.cc",
+-    "//chrome/browser/profiles/profile_keyed_service_factory.h",
+-    "//chrome/browser/profiles/profile_selections.cc",
+-    "//chrome/browser/profiles/profile_selections.h",
+-    "//chrome/browser/profiles/profile.cc",
+-    "//chrome/browser/profiles/profile.h",
+     "//chrome/browser/push_messaging/push_messaging_app_identifier.cc",
+     "//chrome/browser/push_messaging/push_messaging_app_identifier.h",
+     "//chrome/browser/push_messaging/push_messaging_notification_manager.cc",
+@@ -411,7 +407,6 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/ui/webui/usb_internals/usb_internals_page_handler.h",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.cc",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.h",
@@ -317,7 +373,15 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      "//chrome/common/chrome_switches.h",
      "//chrome/common/pref_names.h",
      "//chrome/common/url_constants.h",
-@@ -470,14 +470,16 @@ source_set("qtwebengine_sources") {
+@@ -454,6 +449,7 @@ source_set("qtwebengine_sources") {
+       "//chrome/app:generated_resources",
+       "//chrome/browser/extensions/api:api_registration",
+       "//chrome/browser/resources:component_extension_resources_grit",
++      "//chrome/common/extensions:extensions",
+       "//chrome/common/extensions/api:api",
+       "//chrome/common/extensions/api:extensions_features",
+       "//components/crx_file",
+@@ -470,22 +466,18 @@ source_set("qtwebengine_sources") {
        "//extensions/renderer",
        "//extensions:extensions_resources",
        "//extensions/strings",
@@ -335,8 +399,16 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
 +      "//chrome/browser/extensions/api/mime_handlers/dispatch_mime_handler_event.h",
        "//chrome/browser/extensions/api/enterprise_hardware_platform/enterprise_hardware_platform_api.cc",
        "//chrome/browser/extensions/api/enterprise_hardware_platform/enterprise_hardware_platform_api.h",
-       "//chrome/common/extensions/permissions/chrome_api_permissions.cc",
-@@ -518,7 +520,6 @@ source_set("qtwebengine_sources") {
+-      "//chrome/common/extensions/permissions/chrome_api_permissions.cc",
+-      "//chrome/common/extensions/permissions/chrome_api_permissions.h",
+-      "//chrome/common/extensions/permissions/chrome_permission_message_provider.cc",
+-      "//chrome/common/extensions/permissions/chrome_permission_message_provider.h",
+-      "//chrome/common/extensions/permissions/chrome_permission_message_rules.cc",
+-      "//chrome/common/extensions/permissions/chrome_permission_message_rules.h",
+       "//extensions/browser/zipfile_installer.cc",
+       "//extensions/browser/zipfile_installer.h",
+     ]
+@@ -518,7 +510,6 @@ source_set("qtwebengine_sources") {
    if (enable_spellcheck) {
      deps += [
        ":qtwebengine_spellcheck_sources",
@@ -344,7 +416,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
        "//third_party/hunspell",
      ]
    }
-@@ -645,7 +646,6 @@ repack("qtwebengine_repack_resources") {
+@@ -645,7 +636,6 @@ repack("qtwebengine_repack_resources") {
      "$root_gen_dir/components/dev_ui_components_resources.pak",
      "$root_gen_dir/components/ukm_resources.pak",
      "$root_gen_dir/components/user_actions_ui_resources.pak",
@@ -352,7 +424,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
      "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
      "$root_gen_dir/content/content_resources.pak",
-@@ -680,7 +680,6 @@ repack("qtwebengine_repack_resources") {
+@@ -680,7 +670,6 @@ repack("qtwebengine_repack_resources") {
       "//components/resources:dev_ui_components_resources_grit",
       "//components/ukm/debug:resources",
       "//components/webui/user_actions/resources",
@@ -360,7 +432,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
       "//content/browser/resources/gpu:resources",
       "//content/browser/resources/histograms:resources_grit",
       "//content/browser/resources/indexed_db:resources",
-@@ -707,7 +706,7 @@ repack("qtwebengine_repack_resources") {
+@@ -707,7 +696,7 @@ repack("qtwebengine_repack_resources") {
      ]
      deps += [
        "//chrome/browser/resources:component_extension_resources_grit",
@@ -369,7 +441,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
        "//extensions:extensions_resources_grd_grit",
        "//qtwebengine/browser/extensions/resources:resources_grit"
      ]
-@@ -853,7 +852,7 @@ if (enable_extensions) {
+@@ -853,7 +842,7 @@ if (enable_extensions) {
  
  if (enable_spellcheck) {
    shared_library("convert_dict") {
@@ -379,18 +451,100 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..f2678b11ea8267577826e7f84bd932b7
      deps = [
        "//chrome/tools/convert_dict:lib",
 diff --git a/src/core/content_browser_client_qt.cpp b/src/core/content_browser_client_qt.cpp
-index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4abf97f03 100644
+index 8e0d96d92f0527a03eb55e2d0275468d23199062..569647e641f8897813b0111b7718487c627831e6 100644
 --- a/src/core/content_browser_client_qt.cpp
 +++ b/src/core/content_browser_client_qt.cpp
-@@ -5,7 +5,6 @@
+@@ -3,11 +3,12 @@
+ // Qt-Security score:critical reason:network-protocol
+ 
  #include "content_browser_client_qt.h"
++#include "base/i18n/icubridge/default_icu_locale.h"
++#include "base/i18n/tag_converters.h"
++#include "content/public/browser/security_principal.h"
  
  #include "base/command_line.h"
 -#include "base/containers/contains.h"
  #include "base/files/file_util.h"
- #include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
+-#include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
  #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
-@@ -749,7 +748,7 @@ bool ContentBrowserClientQt::WillCreateRestrictedCookieManager(network::mojom::R
+ #include "chrome/browser/ui/webui/usb_internals/usb_internals_page_handler.h"
+ #include "components/autofill/content/browser/content_autofill_driver_factory.h"
+@@ -343,7 +344,7 @@ void ContentBrowserClientQt::AllowCertificateError(content::WebContents *webCont
+ 
+ 
+ base::OnceClosure ContentBrowserClientQt::SelectClientCertificate(content::BrowserContext *browser_context,
+-                                                                  int process_id,
++                                                                  content::ChildProcessId process_id,
+                                                                   content::WebContents *webContents,
+                                                                   net::SSLCertRequestInfo *certRequestInfo,
+                                                                   net::ClientCertIdentityList clientCerts,
+@@ -372,9 +373,11 @@ std::unique_ptr<net::ClientCertStore> ContentBrowserClientQt::CreateClientCertSt
+     return ProfileIODataQt::FromBrowserContext(browser_context)->CreateClientCertStore();
+ }
+ 
+-std::string ContentBrowserClientQt::GetApplicationLocale()
++base::i18n::LanguageTag ContentBrowserClientQt::GetApplicationLocale()
+ {
+-    return WebEngineLibraryInfo::getApplicationLocale();
++    if (auto locale = base::i18n::GetLanguageTagFromString(WebEngineLibraryInfo::getApplicationLocale()))
++        return *locale;
++    return base::i18n::GetDefaultIcuLocale();
+ }
+ 
+ std::string ContentBrowserClientQt::GetAcceptLangs(content::BrowserContext *context)
+@@ -535,13 +538,13 @@ void ContentBrowserClientQt::RegisterBrowserInterfaceBindersForFrame(
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     map->Add<extensions::mime_handler::MimeHandlerService>(base::BindRepeating(&BindMimeHandlerService));
+     map->Add<extensions::mime_handler::BeforeUnloadControl>(base::BindRepeating(&BindBeforeUnloadControl));
+-    const GURL &site = render_frame_host->GetSiteInstance()->GetSiteURL();
++    const auto &site = render_frame_host->GetSiteInstance()->GetSecurityPrincipal();
+     if (!site.SchemeIs(extensions::kExtensionScheme))
+         return;
+     content::BrowserContext *browser_context = render_frame_host->GetProcess()->GetBrowserContext();
+     auto *extension = extensions::ExtensionRegistry::Get(browser_context)
+                         ->enabled_extensions()
+-                        .GetByID(std::string(site.host()));
++                        .GetByID(std::string(site.GetHost()));
+     if (!extension)
+         return;
+     extensions::ExtensionsBrowserClient::Get()->RegisterBrowserInterfaceBindersForFrame(map,
+@@ -562,13 +565,13 @@ void ContentBrowserClientQt::ExposeInterfacesToRenderer(service_manager::BinderR
+     }
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     associated_registry->AddInterface<extensions::mojom::EventRouter>(base::BindRepeating(
+-            &extensions::EventRouter::BindForRenderer, render_process_host->GetDeprecatedID()));
++            &extensions::EventRouter::BindForRenderer, render_process_host->GetID()));
+     // The renderer's extension dispatcher talks back to the browser through RendererHost, and
+     // some of those calls are synchronous: chrome.i18n.getMessage() blocks the calling thread on
+     // GetMessageBundle(). Without a receiver the reply never comes, so an extension that localises
+     // at the top of its service worker never finishes evaluating and never starts.
+     associated_registry->AddInterface<extensions::mojom::RendererHost>(base::BindRepeating(
+-            &extensions::RendererStartupHelper::BindForRenderer, render_process_host->GetDeprecatedID()));
++            &extensions::RendererStartupHelper::BindForRenderer, render_process_host->GetID()));
+ #else
+     Q_UNUSED(associated_registry);
+ #endif
+@@ -637,9 +640,9 @@ void ContentBrowserClientQt::RegisterAssociatedInterfaceBindersForRenderFrameHos
+     // time here. Without this a page of an extension never registers a listener, and an event
+     // such as storage.onChanged reaches its worker but never its popup.
+     associated_registry.AddInterface<extensions::mojom::EventRouter>(base::BindRepeating(
+-            &extensions::EventRouter::BindForRenderer, rfh.GetProcess()->GetDeprecatedID()));
++            &extensions::EventRouter::BindForRenderer, rfh.GetProcess()->GetID()));
+     associated_registry.AddInterface<extensions::mojom::RendererHost>(base::BindRepeating(
+-            &extensions::RendererStartupHelper::BindForRenderer, rfh.GetProcess()->GetDeprecatedID()));
++            &extensions::RendererStartupHelper::BindForRenderer, rfh.GetProcess()->GetID()));
+ #endif
+ }
+ 
+@@ -731,6 +734,7 @@ bool ContentBrowserClientQt::WillCreateRestrictedCookieManager(network::mojom::R
+         bool /*is_service_worker*/,
+         int /*process_id*/,
+         int /*routing_id*/,
++        bool prefer_bound_cookie_context,
+         mojo::PendingReceiver<network::mojom::RestrictedCookieManager> *receiver)
+ {
+     mojo::PendingReceiver<network::mojom::RestrictedCookieManager> orig_receiver = std::move(*receiver);
+@@ -749,7 +753,7 @@ bool ContentBrowserClientQt::WillCreateRestrictedCookieManager(network::mojom::R
  content::AllowServiceWorkerResult
  ContentBrowserClientQt::AllowServiceWorker(const GURL &scope,
                                             const net::SiteForCookies &site_for_cookies,
@@ -399,7 +553,7 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
                                             const blink::StorageKey & /*storage_key*/,
                                             const GURL & /*script_url*/,
                                             content::BrowserContext *context)
-@@ -759,7 +758,7 @@ ContentBrowserClientQt::AllowServiceWorker(const GURL &scope,
+@@ -759,7 +763,7 @@ ContentBrowserClientQt::AllowServiceWorker(const GURL &scope,
          return content::AllowServiceWorkerResult::No();
      // FIXME: Chrome also checks if javascript is enabled here to check if has been disabled since the service worker
      // was started.
@@ -408,7 +562,18 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
           ? content::AllowServiceWorkerResult::Yes()
           : content::AllowServiceWorkerResult::No();
  }
-@@ -910,8 +909,10 @@ ContentBrowserClientQt::CreateURLLoaderThrottles(
+@@ -878,9 +882,7 @@ public:
+     void WillRedirectRequest(net::RedirectInfo *redirect_info,
+                              const network::mojom::URLResponseHead &response_head,
+                              bool *defer,
+-                             std::vector<std::string> *to_be_removed_headers,
+-                             net::HttpRequestHeaders *modified_headers,
+-                             net::HttpRequestHeaders *modified_cors_exempt_headers) override
++                             network::HttpRequestHeadersUpdateParams *headers_update_params) override
+     {
+         TranslateUrl(&redirect_info->new_url);
+     }
+@@ -910,8 +912,10 @@ ContentBrowserClientQt::CreateURLLoaderThrottles(
      result.push_back(std::make_unique<ProtocolHandlerThrottle>(
                           ProtocolHandlerRegistryFactory::GetForBrowserContext(browser_context)));
  #if BUILDFLAG(ENABLE_EXTENSIONS)
@@ -421,7 +586,47 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
  #endif
      return result;
  }
-@@ -1084,8 +1085,10 @@ bool ContentBrowserClientQt::ShouldUseSpareRenderProcessHost(content::BrowserCon
+@@ -1018,7 +1022,7 @@ bool ContentBrowserClientQt::HasCustomSchemeHandler(content::BrowserContext *bro
+     return false;
+ }
+ 
+-bool ContentBrowserClientQt::HasErrorPage(int httpStatusCode, content::WebContents *contents)
++bool ContentBrowserClientQt::HasErrorPageForContents(int httpStatusCode, content::WebContents *contents)
+ {
+     if (contents) {
+         WebEngineSettings *settings = nullptr;
+@@ -1037,10 +1041,12 @@ std::unique_ptr<content::LoginDelegate> ContentBrowserClientQt::CreateLoginDeleg
+         const net::AuthChallengeInfo &authInfo, content::WebContents *web_contents,
+         content::BrowserContext *browser_context, const content::GlobalRequestID & /*request_id*/,
+         bool /*is_main_frame*/, bool /*is_request_for_navigation*/, const GURL &url,
+-        scoped_refptr<net::HttpResponseHeaders> /*response_headers*/, bool first_auth_attempt,
++        scoped_refptr<net::HttpResponseHeaders> /*response_headers*/, bool first_auth_attempt, bool do_not_prompt_for_login,
+         content::GuestPageHolder * /*guest_page_holder*/,
+         content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback)
+ {
++    if (do_not_prompt_for_login)
++        return nullptr;
+     auto loginDelegate = std::make_unique<LoginDelegateQt>(authInfo, web_contents, url, first_auth_attempt, std::move(auth_required_callback));
+     return loginDelegate;
+ }
+@@ -1051,13 +1057,13 @@ bool ContentBrowserClientQt::ShouldIsolateErrorPage(bool in_main_frame)
+     return false;
+ }
+ 
+-bool ContentBrowserClientQt::ShouldUseProcessPerSite(content::BrowserContext* browser_context, const GURL& effective_url)
++bool ContentBrowserClientQt::ShouldUseProcessPerSite(content::BrowserContext* browser_context, const content::SecurityPrincipal &principal)
+ {
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+-     if (effective_url.SchemeIs(extensions::kExtensionScheme))
++     if (principal.SchemeIs(extensions::kExtensionScheme))
+         return true;
+ #endif
+-    return ContentBrowserClient::ShouldUseProcessPerSite(browser_context, effective_url);
++    return ContentBrowserClient::ShouldUseProcessPerSite(browser_context, principal);
+ }
+ 
+ bool ContentBrowserClientQt::DoesSiteRequireDedicatedProcess(content::BrowserContext *browser_context,
+@@ -1084,8 +1090,10 @@ bool ContentBrowserClientQt::ShouldUseSpareRenderProcessHost(content::BrowserCon
      return ContentBrowserClient::ShouldUseSpareRenderProcessHost(browser_context, site_url, refused_reason);
  }
  
@@ -433,7 +638,41 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
      if (is_embedded_origin_secure && scheme == content::kChromeUIScheme)
          return true;
  #if BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -1266,7 +1269,7 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
+@@ -1120,7 +1128,7 @@ void ContentBrowserClientQt::OverrideURLLoaderFactoryParams(content::BrowserCont
+ std::string ContentBrowserClientQt::getUserAgent()
+ {
+     // Mention the Chromium version we're based on to get passed stupid UA-string-based feature detection (several WebRTC demos need this)
+-    return embedder_support::BuildUserAgentFromProduct("QtWebEngine/" + std::string(qWebEngineVersion())
++    return embedder_support::BuildUnifiedPlatformUserAgentFromProduct("QtWebEngine/" + std::string(qWebEngineVersion())
+                                                         + " Chrome/" + version_info::GetMajorVersionNumber()
+                                                         + ".0.0.0");
+ }
+@@ -1203,6 +1211,7 @@ ContentBrowserClientQt::CreateNonNetworkNavigationURLLoaderFactory(
+ }
+ 
+ void ContentBrowserClientQt::RegisterNonNetworkWorkerMainResourceURLLoaderFactories(content::BrowserContext *browser_context,
++                                                                                    const std::optional<url::Origin> &request_initiator,
+                                                                                     network::mojom::RequestDestination request_destination,
+                                                                                     NonNetworkURLLoaderFactoryMap *factories)
+ {
+@@ -1215,7 +1224,7 @@ void ContentBrowserClientQt::RegisterNonNetworkWorkerMainResourceURLLoaderFactor
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     factories->emplace(
+         extensions::kExtensionScheme,
+-        extensions::CreateExtensionWorkerMainResourceURLLoaderFactory(browser_context));
++        extensions::CreateExtensionWorkerMainResourceURLLoaderFactory(browser_context, request_initiator));
+ #endif  // BUILDFLAG(ENABLE_EXTENSIONS)
+ }
+ 
+@@ -1243,7 +1252,6 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
+                                                                              const std::optional<url::Origin> &request_initiator_origin,
+                                                                              NonNetworkURLLoaderFactoryMap *factories)
+ {
+-    Q_UNUSED(request_initiator_origin);
+     content::RenderProcessHost *process_host = content::RenderProcessHost::FromID(render_process_id);
+     Profile *profile = Profile::FromBrowserContext(process_host->GetBrowserContext());
+     ProfileAdapter *profileAdapter = static_cast<ProfileQt *>(profile)->profileAdapter();
+@@ -1266,7 +1274,7 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
      bool install_file_scheme = false;
      if (web_contents && !is_background_page) {
          const std::string scheme(url.scheme());
@@ -442,7 +681,70 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
          if (const url::CustomScheme *cs = url::CustomScheme::FindScheme(scheme))
              install_file_scheme = cs->flags & (url::CustomScheme::LocalAccessAllowed | url::CustomScheme::Local);
      }
-@@ -1455,7 +1458,7 @@ void ContentBrowserClientQt::CreateWebSocket(
+@@ -1278,7 +1286,7 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
+     }
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+-    auto factory = extensions::CreateExtensionURLLoaderFactory(render_process_id, render_frame_id);
++    auto factory = extensions::CreateExtensionURLLoaderFactory(process_host->GetID(), render_frame_id);
+     if (factory)
+         factories->emplace(extensions::kExtensionScheme, std::move(factory));
+ 
+@@ -1302,11 +1310,12 @@ void ContentBrowserClientQt::RegisterNonNetworkSubresourceURLLoaderFactories(int
+         // are allowed to use chrome://resources/ and chrome://theme/ URLs.
+         allowed_webui_hosts.emplace_back(content::kChromeUIResourcesHost);
+     }
+-    if (!allowed_webui_hosts.empty()) {
++    if (request_initiator_origin && !allowed_webui_hosts.empty()) {
+         factories->emplace(content::kChromeUIScheme,
+                            content::CreateWebUIURLLoaderFactory(frame_host,
+                                                                 content::kChromeUIScheme,
+-                                                                std::move(allowed_webui_hosts)));
++                                                                std::move(allowed_webui_hosts),
++                                                                *request_initiator_origin));
+     }
+ #endif
+ }
+@@ -1329,8 +1338,8 @@ base::flat_set<std::string> ContentBrowserClientQt::GetPluginMimeTypesWithExtern
+                                               extension_id, browser_context))) {
+             continue;
+         }
+-        if (MimeTypesHandler *handler = MimeTypesHandler::GetHandler(extension)) {
+-            for (const auto &supported_mime_type : handler->mime_type_set())
++        if (const MimeTypesHandler *handler = MimeTypesHandler::Get(*extension)) {
++            for (const auto &supported_mime_type : handler->GetSupportedMimeTypes())
+                 mime_types.insert(supported_mime_type);
+         }
+     }
+@@ -1355,7 +1364,8 @@ void ContentBrowserClientQt::WillCreateURLLoaderFactory(
+         bool *bypass_redirect_checks,
+         bool *disable_secure_dns,
+         network::mojom::URLLoaderFactoryOverridePtr *factory_override,
+-        scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner)
++        scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
++                                    bool is_for_network_service)
+ {
+     Q_UNUSED(isolation_info);
+     Q_UNUSED(render_process_id);
+@@ -1413,7 +1423,7 @@ ContentBrowserClientQt::WillCreateURLLoaderRequestInterceptors(
+     return interceptors;
+ }
+ 
+-bool ContentBrowserClientQt::WillInterceptWebSocket(content::RenderFrameHost *frame)
++bool ContentBrowserClientQt::WillInterceptWebSocket(content::RenderFrameHost *frame, content::BrowserContext *context)
+ {
+     return frame != nullptr;
+ }
+@@ -1442,7 +1452,7 @@ void ContentBrowserClientQt::CreateWebSocket(
+         const GURL &url,
+         const net::SiteForCookies &site_for_cookies,
+         const std::optional<std::string> &user_agent,
+-        mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> handshake_client)
++        mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> handshake_client, WebSocketOptions options)
+ {
+     QWebEngineUrlRequestInterceptor *profileInterceptor = getProfileInterceptorFromFrame(frame);
+     content::WebContents *web_contents = content::WebContents::FromRenderFrameHost(frame);
+@@ -1455,7 +1465,7 @@ void ContentBrowserClientQt::CreateWebSocket(
          auto *infoPrivate = new QWebEngineUrlRequestInfoPrivate(
                      QWebEngineUrlRequestInfo::ResourceTypeWebSocket,
                      QWebEngineUrlRequestInfo::NavigationTypeOther,
@@ -451,7 +753,44 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
                      QByteArrayLiteral("GET"));
          QWebEngineUrlRequestInfo requestInfo(infoPrivate);
          if (profileInterceptor) {
-@@ -1512,15 +1515,6 @@ std::unique_ptr<content::WebContentsViewDelegate> ContentBrowserClientQt::GetWeb
+@@ -1478,7 +1488,7 @@ void ContentBrowserClientQt::CreateWebSocket(
+     if (!addedUserAgent && user_agent)
+         headers.push_back(network::mojom::HttpHeader::New(net::HttpRequestHeaders::kUserAgent, *user_agent));
+ 
+-    std::move(factory).Run(to_url, std::move(headers), std::move(handshake_client), mojo::NullRemote(), mojo::NullRemote());
++    std::move(factory).Run(to_url, std::move(headers), std::move(handshake_client), mojo::NullRemote(), std::move(options.header_client));
+ }
+ 
+ void ContentBrowserClientQt::SiteInstanceGotProcessAndSite(content::SiteInstance *site_instance)
+@@ -1488,23 +1498,22 @@ void ContentBrowserClientQt::SiteInstanceGotProcessAndSite(content::SiteInstance
+     extensions::ExtensionRegistry *registry = extensions::ExtensionRegistry::Get(context);
+     if (!registry)
+         return;
+-    if (site_instance->IsGuest())
++    if (site_instance->GetSecurityPrincipal().IsGuest())
+         return;
+-    auto site_url = site_instance->GetSiteURL();
++    const auto &site_url = site_instance->GetSecurityPrincipal();
+     if (!site_url.SchemeIs(extensions::kExtensionScheme))
+         return;
+-    const extensions::Extension *extension = registry->enabled_extensions().GetByID(std::string(site_url.host()));
++    const extensions::Extension *extension = registry->enabled_extensions().GetByID(std::string(site_url.GetHost()));
+     if (!extension)
+         return;
+ 
+     extensions::ProcessMap *processMap = extensions::ProcessMap::Get(context);
+-    processMap->Insert(extension->id(), site_instance->GetProcess()->GetDeprecatedID());
++    processMap->Insert(extension->id(), site_instance->GetProcess()->GetID());
+ #endif
+ }
+ 
+ std::unique_ptr<content::WebContentsViewDelegate> ContentBrowserClientQt::GetWebContentsViewDelegate(content::WebContents *web_contents)
+ {
+-    FormInteractionTabHelper::CreateForWebContents(web_contents);
+     FileSystemAccessPermissionRequestManagerQt::CreateForWebContents(web_contents);
+     if (auto *registry = performance_manager::PerformanceManagerRegistry::GetInstance())
+         registry->MaybeCreatePageNodeForWebContents(web_contents);
+@@ -1512,15 +1521,6 @@ std::unique_ptr<content::WebContentsViewDelegate> ContentBrowserClientQt::GetWeb
       return nullptr;
  }
  
@@ -467,7 +806,7 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
  content::WebAuthenticationDelegate *ContentBrowserClientQt::GetWebAuthenticationDelegate()
  {
      if (!m_webAuthenticationDelegate)
-@@ -1549,7 +1543,7 @@ void ContentBrowserClientQt::GetMediaDeviceIDSalt(content::RenderFrameHost *rfh,
+@@ -1549,7 +1549,7 @@ void ContentBrowserClientQt::GetMediaDeviceIDSalt(content::RenderFrameHost *rfh,
                                                    const blink::StorageKey & /*storage_key*/,
                                                    base::OnceCallback<void(bool, const std::string&)> callback)
  {
@@ -477,10 +816,47 @@ index 8e0d96d92f0527a03eb55e2d0275468d23199062..5aed717b439c1fda9ae55bfcf34257c4
      if (!browser_context->IsOffTheRecord()) {
          ProfileQt *profile = static_cast<ProfileQt *>(browser_context);
 diff --git a/src/core/content_browser_client_qt.h b/src/core/content_browser_client_qt.h
-index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e56e66fe9 100644
+index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..bd4266f7d32bda6c08f9fdd8c289fa426c5cdff8 100644
 --- a/src/core/content_browser_client_qt.h
 +++ b/src/core/content_browser_client_qt.h
-@@ -130,9 +130,6 @@ public:
+@@ -46,7 +46,7 @@ public:
+                                bool strict_enforcement,
+                                base::OnceCallback<void(content::CertificateRequestResultType)> callback) override;
+     base::OnceClosure SelectClientCertificate(content::BrowserContext* browser_context,
+-                                              int process_id,
++                                              content::ChildProcessId process_id,
+                                               content::WebContents* web_contents,
+                                               net::SSLCertRequestInfo* cert_request_info,
+                                               net::ClientCertIdentityList client_certs,
+@@ -54,7 +54,7 @@ public:
+     std::unique_ptr<net::ClientCertStore> CreateClientCertStore(content::BrowserContext *browser_context) override;
+     std::unique_ptr<content::DevToolsManagerDelegate> CreateDevToolsManagerDelegate() override;
+ 
+-    std::string GetApplicationLocale() override;
++    base::i18n::LanguageTag GetApplicationLocale() override;
+     std::string GetAcceptLangs(content::BrowserContext* context) override;
+     void AppendExtraCommandLineSwitches(base::CommandLine* command_line, int child_process_id) override;
+ 
+@@ -102,15 +102,16 @@ public:
+             bool is_service_worker,
+             int process_id,
+             int routing_id,
++            bool prefer_bound_cookie_context,
+             mojo::PendingReceiver<network::mojom::RestrictedCookieManager> *receiver) override;
+-    bool WillInterceptWebSocket(content::RenderFrameHost *frame) override;
++    bool WillInterceptWebSocket(content::RenderFrameHost *frame, content::BrowserContext *context) override;
+     void CreateWebSocket(
+             content::RenderFrameHost *frame,
+             WebSocketFactory factory,
+             const GURL &url,
+             const net::SiteForCookies &site_for_cookies,
+             const std::optional<std::string> &user_agent,
+-            mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> handshake_client) override;
++            mojo::PendingRemote<network::mojom::WebSocketHandshakeClient> handshake_client, WebSocketOptions options) override;
+ 
+     content::AllowServiceWorkerResult AllowServiceWorker(
+             const GURL &scope,
+@@ -130,9 +131,6 @@ public:
                                content::BrowserContext *context,
                                const std::vector<content::GlobalRenderFrameHostId> &render_frames,
                                const blink::StorageKey &storage_key) override;
@@ -490,7 +866,13 @@ index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e
  
  #if QT_CONFIG(webengine_geolocation)
      std::unique_ptr<device::LocationProvider> OverrideSystemLocationProvider() override;
-@@ -145,8 +142,8 @@ public:
+@@ -140,13 +138,13 @@ public:
+     device::GeolocationSystemPermissionManager *GetGeolocationSystemPermissionManager() override;
+ 
+     bool ShouldIsolateErrorPage(bool in_main_frame) override;
+-    bool ShouldUseProcessPerSite(content::BrowserContext *browser_context, const GURL &effective_url) override;
++    bool ShouldUseProcessPerSite(content::BrowserContext *browser_context, const content::SecurityPrincipal &principal) override;
+     bool DoesSiteRequireDedicatedProcess(content::BrowserContext *browser_context,
                                           const GURL &effective_site_url) override;
      bool ShouldUseSpareRenderProcessHost(content::BrowserContext *browser_context, const GURL &site_url,
                                           std::optional<SpareProcessRefusedByEmbedderReason> &refused_reason) override;
@@ -501,11 +883,55 @@ index 68eaffbb532d3968a7c8a462f0a99b91ae7b4dc4..4949c71c430960890de458d5a060d09e
      bool DoesSchemeAllowCrossOriginSharedWorker(const std::string &scheme) override;
      void OverrideURLLoaderFactoryParams(content::BrowserContext *browser_context,
                                          const url::Origin &origin,
+@@ -164,7 +162,7 @@ public:
+                         bool is_request_for_main_frame,
+                         bool is_request_for_navigation,
+                         const GURL &url, scoped_refptr<net::HttpResponseHeaders> response_headers,
+-                        bool first_auth_attempt,
++                        bool first_auth_attempt, bool do_not_prompt_for_login,
+                         content::GuestPageHolder *guest_page_holder,
+                         content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) override;
+ 
+@@ -189,7 +187,7 @@ public:
+     void CreateThrottlesForNavigation(content::NavigationThrottleRegistry &registry) override;
+ 
+     bool IsHandledURL(const GURL &url) override;
+-    bool HasErrorPage(int http_status_code, content::WebContents *contents) override;
++    bool HasErrorPageForContents(int http_status_code, content::WebContents *contents) override;
+     bool HasCustomSchemeHandler(content::BrowserContext *browser_context,
+                                 const std::string &scheme) override;
+     std::vector<std::unique_ptr<content::URLLoaderRequestInterceptor>>
+@@ -211,7 +209,8 @@ public:
+                                     bool *bypass_redirect_checks,
+                                     bool *disable_secure_dns,
+                                     network::mojom::URLLoaderFactoryOverridePtr *factory_override,
+-                                    scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) override;
++                                    scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
++                                    bool is_for_network_service) override;
+     scoped_refptr<network::SharedURLLoaderFactory> GetSystemSharedURLLoaderFactory() override;
+     network::mojom::NetworkContext *GetSystemNetworkContext() override;
+     void OnNetworkServiceCreated(network::mojom::NetworkService *network_service) override;
+@@ -229,6 +228,7 @@ public:
+                                                          const std::optional<url::Origin>& request_initiator_origin,
+                                                          NonNetworkURLLoaderFactoryMap *factories) override;
+     void RegisterNonNetworkWorkerMainResourceURLLoaderFactories(content::BrowserContext* browser_context,
++                                                                const std::optional<url::Origin> &request_initiator,
+                                                                 network::mojom::RequestDestination request_destination,
+                                                                 NonNetworkURLLoaderFactoryMap* factories) override;
+     void RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(content::BrowserContext* browser_context,
 diff --git a/src/core/content_main_delegate_qt.cpp b/src/core/content_main_delegate_qt.cpp
-index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..3c766c03e2419115ec58d2799bba6c68447b1cd3 100644
+index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..41389e9df7012c3d5154b44eae731bec8dcce385 100644
 --- a/src/core/content_main_delegate_qt.cpp
 +++ b/src/core/content_main_delegate_qt.cpp
-@@ -20,7 +20,7 @@
+@@ -5,6 +5,7 @@
+ #include "content_main_delegate_qt.h"
+ 
+ #include "base/command_line.h"
++#include "base/i18n/icubridge/default_icu_locale.h"
+ #include "base/i18n/rtl.h"
+ #include "base/logging.h"
+ #include "base/logging/logging_settings.h"
+@@ -20,7 +21,7 @@
  #include "ui/base/resource/resource_bundle.h"
  #include "ui/base/webui/jstemplate_builder.h"
  #include "net/grit/net_resources.h"
@@ -514,7 +940,41 @@ index 3917196a1a2a7cd6e7aadd5ae718fc06d6b2bd84..3c766c03e2419115ec58d2799bba6c68
  #include "sandbox/policy/switches.h"
  #include "url/url_util_qt.h"
  
-@@ -242,12 +242,12 @@ static void SafeOverridePathImpl(const char *keyName, int key, const base::FileP
+@@ -67,17 +68,17 @@ struct LazyDirectoryListerCacher
+     LazyDirectoryListerCacher()
+     {
+         base::DictValue dict;
+-        dict.Set("header", l10n_util::GetStringUTF16(IDS_DIRECTORY_LISTING_HEADER));
+-        dict.Set("parentDirText", l10n_util::GetStringUTF16(IDS_DIRECTORY_LISTING_PARENT));
+-        dict.Set("headerName", l10n_util::GetStringUTF16(IDS_DIRECTORY_LISTING_NAME));
+-        dict.Set("headerSize", l10n_util::GetStringUTF16(IDS_DIRECTORY_LISTING_SIZE));
+-        dict.Set("headerDateModified", l10n_util::GetStringUTF16(IDS_DIRECTORY_LISTING_DATE_MODIFIED));
+-        dict.Set("language", l10n_util::GetLanguage(base::i18n::GetConfiguredLocale()));
++        dict.Set("header", l10n_util::GetStringUTF8(IDS_DIRECTORY_LISTING_HEADER));
++        dict.Set("parentDirText", l10n_util::GetStringUTF8(IDS_DIRECTORY_LISTING_PARENT));
++        dict.Set("headerName", l10n_util::GetStringUTF8(IDS_DIRECTORY_LISTING_NAME));
++        dict.Set("headerSize", l10n_util::GetStringUTF8(IDS_DIRECTORY_LISTING_SIZE));
++        dict.Set("headerDateModified", l10n_util::GetStringUTF8(IDS_DIRECTORY_LISTING_DATE_MODIFIED));
++        dict.Set("language", base::i18n::GetDefaultIcuLocale().language_subtag());
+         dict.Set("textdirection", base::i18n::IsRTL() ? "rtl" : "ltr");
+         std::string html =
+                 webui::GetI18nTemplateHtml(
+                     ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(IDR_DIR_HEADER_HTML),
+-                    std::move(dict));
++                    dict);
+         html_data = base::MakeRefCounted<base::RefCountedString>(std::move(html));
+     }
+ 
+@@ -130,7 +131,7 @@ void ContentMainDelegateQt::PreSandboxStartup()
+ 
+     net::NetModule::SetResourceProvider(PlatformResourceProvider);
+ 
+-    base::i18n::SetICUDefaultLocale(WebEngineLibraryInfo::getApplicationLocale());
++    l10n_util::GetApplicationLocale(WebEngineLibraryInfo::getApplicationLocale(), true);
+     ui::ResourceBundle::InitSharedInstanceWithLocale(WebEngineLibraryInfo::getResolvedLocale(), nullptr, ui::ResourceBundle::LOAD_COMMON_RESOURCES);
+ 
+     base::CommandLine* parsedCommandLine = base::CommandLine::ForCurrentProcess();
+@@ -242,12 +243,12 @@ static void SafeOverridePathImpl(const char *keyName, int key, const base::FileP
  std::optional<int> ContentMainDelegateQt::BasicStartupComplete()
  {
      SafeOverridePath(base::FILE_EXE, WebEngineLibraryInfo::getPath(base::FILE_EXE));
@@ -584,7 +1044,7 @@ index c3c9743d6e10b6de6825b8652b558df15f767c5a..9eda73c7a7ebc32bcc3fc6fb4fef15c7
          }
      }
 diff --git a/src/core/extensions/extension_system_qt.cpp b/src/core/extensions/extension_system_qt.cpp
-index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..3dfacdf0043fcb5feab1726addf81f6e8ff852ca 100644
+index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..b44ce1e5badd56fc252a64e5e6ad5bfbac830ef5 100644
 --- a/src/core/extensions/extension_system_qt.cpp
 +++ b/src/core/extensions/extension_system_qt.cpp
 @@ -7,6 +7,7 @@
@@ -604,7 +1064,32 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..3dfacdf0043fcb5feab1726addf81f6e
  #include "net/base/mime_util.h"
  #include "pdf/buildflags.h"
  #include "qtwebengine/grit/qt_webengine_resources.h"
-@@ -316,7 +317,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+@@ -175,7 +176,7 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
+     // Register plugins included with the extension.
+     // Implementation based on PluginManager::OnExtensionLoaded.
+     bool plugins_changed = false;
+-    const MimeTypesHandler *handler = MimeTypesHandler::GetHandler(extension);
++    const MimeTypesHandler *handler = MimeTypesHandler::Get(*extension);
+     if (handler && handler->HasPlugin()) {
+         plugins_changed = true;
+         content::WebPluginInfo info;
+@@ -183,12 +184,11 @@ void ExtensionSystemQt::NotifyExtensionLoaded(const Extension *extension)
+         info.name = base::UTF8ToUTF16(extension->name());
+         info.path = handler->GetPluginPath();
+         info.background_color = handler->GetBackgroundColor();
+-        for (std::set<std::string>::const_iterator mime_type = handler->mime_type_set().begin();
+-             mime_type != handler->mime_type_set().end(); ++mime_type) {
++        for (const auto &mime_type : handler->GetSupportedMimeTypes()) {
+             content::WebPluginMimeType mime_type_info;
+-            mime_type_info.mime_type = *mime_type;
++            mime_type_info.mime_type = mime_type;
+             base::FilePath::StringType file_extension;
+-            if (net::GetPreferredExtensionForMimeType(*mime_type, &file_extension)) {
++            if (net::GetPreferredExtensionForMimeType(mime_type, &file_extension)) {
+                 mime_type_info.file_extensions.push_back(
+                         base::FilePath(file_extension).AsUTF8Unsafe());
+             }
+@@ -316,7 +316,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
              auto pdfManifestDict = ParseManifest(pdf_manifest);
              CHECK(pdfManifestDict);
              base::FilePath path;
@@ -613,7 +1098,7 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..3dfacdf0043fcb5feab1726addf81f6e
              path = path.Append(base::FilePath(FILE_PATH_LITERAL("pdf")));
              LoadExtension(*pdfManifestDict, path);
          }
-@@ -328,7 +329,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
+@@ -328,7 +328,7 @@ void ExtensionSystemQt::Init(bool extensions_enabled)
              auto hangoutManifestDict = ParseManifest(hangout_manifest);
              CHECK(hangoutManifestDict);
              base::FilePath path;
@@ -622,8 +1107,20 @@ index aa2304c8a7a1da389703e90aaf1fbabeb2ad5e99..3dfacdf0043fcb5feab1726addf81f6e
              path = path.Append(base::FilePath(FILE_PATH_LITERAL("hangout_services")));
              LoadExtension(*hangoutManifestDict, path);
          }
+@@ -344,11 +344,6 @@ void ExtensionSystemQt::InitForRegularProfile(bool extensions_enabled)
+     Init(extensions_enabled);
+ }
+ 
+-std::unique_ptr<ExtensionSet> ExtensionSystemQt::GetDependentExtensions(const Extension *extension)
+-{
+-    return base::WrapUnique(new ExtensionSet());
+-}
+-
+ bool ExtensionSystemQt::is_ready() const
+ {
+     return ready_.is_signaled();
 diff --git a/src/core/extensions/extensions_browser_client_qt.cpp b/src/core/extensions/extensions_browser_client_qt.cpp
-index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d6a8ff4856ecf7b6c17a3b262bb425397f6cbade 100644
+index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..f26c24207a997883d5d5fe5443a3b5dfa3df4e62 100644
 --- a/src/core/extensions/extensions_browser_client_qt.cpp
 +++ b/src/core/extensions/extensions_browser_client_qt.cpp
 @@ -350,7 +350,7 @@ base::FilePath ExtensionsBrowserClientQt::GetBundleResourcePath(const network::R
@@ -635,6 +1132,46 @@ index d26ad04f8dac65538eff39de7da59ff8d8e23ee9..d6a8ff4856ecf7b6c17a3b262bb42539
          return base::FilePath();
  
      // Since component extension resources are included in
+@@ -378,7 +378,8 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+                                                                const base::FilePath &resource_relative_path,
+                                                                int resource_id,
+                                                                scoped_refptr<net::HttpResponseHeaders> headers,
+-                                                               mojo::PendingRemote<network::mojom::URLLoaderClient> client)
++                                                               mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++                                        content::BrowserContext *browser_context)
+ {
+     ResourceBundleFileLoader::CreateAndStart(request, std::move(loader), std::move(client), resource_relative_path,
+                                              resource_id, headers);
+@@ -388,7 +389,7 @@ void ExtensionsBrowserClientQt::LoadResourceFromResourceBundle(const network::Re
+ bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::ResourceRequest &request,
+                                                                network::mojom::RequestDestination destination,
+                                                                ui::PageTransition page_transition,
+-                                                               int child_id,
++                                                               content::ChildProcessId child_id,
+                                                                bool is_incognito,
+                                                                const Extension *extension,
+                                                                const ExtensionSet &extensions,
+@@ -413,11 +414,6 @@ bool ExtensionsBrowserClientQt::AllowCrossRendererResourceLoad(const network::Re
+     return false;
+ }
+ 
+-PrefService *ExtensionsBrowserClientQt::GetPrefServiceForContext(BrowserContext *context)
+-{
+-    return static_cast<Profile *>(context)->GetPrefs();
+-}
+-
+ void ExtensionsBrowserClientQt::GetEarlyExtensionPrefsObservers(content::BrowserContext *context,
+                                                                 std::vector<EarlyExtensionPrefsObserver *> *observers) const
+ {
+@@ -478,7 +474,7 @@ const ComponentExtensionResourceManager *ExtensionsBrowserClientQt::GetComponent
+ 
+ void ExtensionsBrowserClientQt::BroadcastEventToRenderers(events::HistogramValue histogram_value,
+                                                           const std::string &event_name,
+-                                                          base::ListValue args,
++                                                          scoped_refptr<const EventArgs> args,
+                                                           bool dispatch_to_off_the_record_profiles)
+ {
+     NOTIMPLEMENTED();
 diff --git a/src/core/net/cookie_monster_delegate_qt.cpp b/src/core/net/cookie_monster_delegate_qt.cpp
 index 06e063428aa151757e56bec92147ea1256646fa5..0d0ee92529789e19c7c840a79caca26e7d9d92e2 100644
 --- a/src/core/net/cookie_monster_delegate_qt.cpp
@@ -808,7 +1345,7 @@ index e2724e1fe395df373267646aa1d98df3aa355586..5b9ddd430b93b384084c245ef726744b
      base::WeakPtrFactory<PluginResponseInterceptorURLLoaderThrottle>
          weak_factory_{this};
 diff --git a/src/core/net/proxying_restricted_cookie_manager_qt.cpp b/src/core/net/proxying_restricted_cookie_manager_qt.cpp
-index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..c0b26f47e77320d592435149361b924a70f7dd91 100644
+index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..39d479040f0ca9b8113b17b2dfd5c5e6cb2209a8 100644
 --- a/src/core/net/proxying_restricted_cookie_manager_qt.cpp
 +++ b/src/core/net/proxying_restricted_cookie_manager_qt.cpp
 @@ -76,7 +76,7 @@ void ProxyingRestrictedCookieManagerQt::GetAllForUrl(const GURL &url,
@@ -820,25 +1357,68 @@ index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..c0b26f47e77320d592435149361b924a
          underlying_restricted_cookie_manager_->GetAllForUrl(url, site_for_cookies, top_frame_origin, storage_access_api_status,
                                                              std::move(options), is_ad_tagged, apply_devtools_overrides,
                                                              force_disable_third_party_cookies, std::move(callback));
-@@ -97,7 +97,7 @@ void ProxyingRestrictedCookieManagerQt::SetCanonicalCookie(const net::CanonicalC
+@@ -85,21 +85,20 @@ void ProxyingRestrictedCookieManagerQt::GetAllForUrl(const GURL &url,
+     }
+ }
+ 
+-void ProxyingRestrictedCookieManagerQt::SetCanonicalCookie(const net::CanonicalCookie &cookie,
++void ProxyingRestrictedCookieManagerQt::SetCanonicalCookie(network::mojom::RestrictedCanonicalCookieParamsPtr cookie,
+                                                            const GURL &url,
+                                                            const net::SiteForCookies &site_for_cookies,
+                                                            const url::Origin &top_frame_origin,
+                                                            net::StorageAccessApiStatus storage_access_api_status,
+-                                                           net::CookieInclusionStatus status,
+                                                            bool is_ad_tagged,
+                                                            bool apply_devtools_overrides,
+                                                            SetCanonicalCookieCallback callback)
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
  
 -    if (allowCookies(url, site_for_cookies)) {
+-        underlying_restricted_cookie_manager_->SetCanonicalCookie(cookie, url, site_for_cookies, top_frame_origin,
+-                                                                  storage_access_api_status, status,
 +    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
-         underlying_restricted_cookie_manager_->SetCanonicalCookie(cookie, url, site_for_cookies, top_frame_origin,
-                                                                   storage_access_api_status, status,
++        underlying_restricted_cookie_manager_->SetCanonicalCookie(std::move(cookie), url, site_for_cookies, top_frame_origin,
++                                                                  storage_access_api_status,
                                                                    is_ad_tagged, apply_devtools_overrides, std::move(callback));
-@@ -130,7 +130,7 @@ void ProxyingRestrictedCookieManagerQt::SetCookieFromString(const GURL &url,
+     } else {
+         std::move(callback).Run(false);
+@@ -114,6 +113,10 @@ void ProxyingRestrictedCookieManagerQt::AddChangeListener(const GURL &url,
+                                                           AddChangeListenerCallback callback)
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
++    if (!allowCookies(url, site_for_cookies, top_frame_origin)) {
++        std::move(callback).Run();
++        return;
++    }
+     underlying_restricted_cookie_manager_->AddChangeListener(url, site_for_cookies, top_frame_origin, storage_access_api_status,
+                                                              std::move(listener), std::move(callback));
+ }
+@@ -122,20 +125,15 @@ void ProxyingRestrictedCookieManagerQt::SetCookieFromString(const GURL &url,
+                                                             const net::SiteForCookies &site_for_cookies,
+                                                             const url::Origin &top_frame_origin,
+                                                             net::StorageAccessApiStatus storage_access_api_status,
+-                                                            bool get_version_shared_memory,
+                                                             bool is_ad_tagged,
+                                                             bool apply_devtools_overrides,
+-                                                            const std::string &cookie,
+-                                                            SetCookieFromStringCallback callback)
++                                                            const std::string &cookie)
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
  
 -    if (allowCookies(url, site_for_cookies)) {
 +    if (allowCookies(url, site_for_cookies, top_frame_origin)) {
          underlying_restricted_cookie_manager_->SetCookieFromString(url, site_for_cookies, top_frame_origin, storage_access_api_status,
-                                                                    get_version_shared_memory, is_ad_tagged, apply_devtools_overrides,
-                                                                    cookie, std::move(callback));
-@@ -151,7 +151,7 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
+-                                                                   get_version_shared_memory, is_ad_tagged, apply_devtools_overrides,
+-                                                                   cookie, std::move(callback));
+-    } else {
+-        std::move(callback).Run(nullptr);
++                                                                   is_ad_tagged, apply_devtools_overrides, cookie);
+     }
+ }
+ 
+@@ -151,7 +149,7 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
  
@@ -847,19 +1427,26 @@ index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..c0b26f47e77320d592435149361b924a
          underlying_restricted_cookie_manager_->GetCookiesString(url, site_for_cookies, top_frame_origin,
                                                                  storage_access_api_status, get_version_shared_memory,
                                                                  is_ad_tagged, apply_devtools_overrides, force_disable_third_party_cookies,
-@@ -163,20 +163,20 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
+@@ -163,20 +161,26 @@ void ProxyingRestrictedCookieManagerQt::GetCookiesString(const GURL &url,
  
  void ProxyingRestrictedCookieManagerQt::CookiesEnabledFor(const GURL &url,
                                                            const net::SiteForCookies &site_for_cookies,
 -                                                          const url::Origin & /*top_frame_origin*/,
+-                                                          net::StorageAccessApiStatus /*storage_access_api_status*/,
 +                                                          const url::Origin &top_frame_origin,
-                                                           net::StorageAccessApiStatus /*storage_access_api_status*/,
++                                                          net::StorageAccessApiStatus storage_access_api_status,
                                                            bool apply_devtools_overrides,
                                                            CookiesEnabledForCallback callback)
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
 -    std::move(callback).Run(allowCookies(url, site_for_cookies));
-+    std::move(callback).Run(allowCookies(url, site_for_cookies, top_frame_origin));
++    if (!allowCookies(url, site_for_cookies, top_frame_origin)) {
++        std::move(callback).Run(false);
++        return;
++    }
++    underlying_restricted_cookie_manager_->CookiesEnabledFor(
++            url, site_for_cookies, top_frame_origin, storage_access_api_status,
++            apply_devtools_overrides, std::move(callback));
  }
  
 -bool ProxyingRestrictedCookieManagerQt::allowCookies(const GURL &url, const net::SiteForCookies &site_for_cookies) const
@@ -873,10 +1460,37 @@ index f6cb54f4537bddac1fb06eaa0acf6f000fc931e9..c0b26f47e77320d592435149361b924a
  
  }  // namespace QtWebEngineCore
 diff --git a/src/core/net/proxying_restricted_cookie_manager_qt.h b/src/core/net/proxying_restricted_cookie_manager_qt.h
-index b5dbfad6c2f91ba040f379694ae1ce604fdd65b5..02d921674519098c727a12391d216b254c14cd03 100644
+index b5dbfad6c2f91ba040f379694ae1ce604fdd65b5..6f4b3205712592ec2b5124c1e09a3d74c3c31053 100644
 --- a/src/core/net/proxying_restricted_cookie_manager_qt.h
 +++ b/src/core/net/proxying_restricted_cookie_manager_qt.h
-@@ -77,7 +77,7 @@ public:
+@@ -35,12 +35,11 @@ public:
+                       bool force_disable_third_party_cookies,
+                       GetAllForUrlCallback callback) override;
+ 
+-    void SetCanonicalCookie(const net::CanonicalCookie& cookie,
++    void SetCanonicalCookie(network::mojom::RestrictedCanonicalCookieParamsPtr cookie,
+                             const GURL &url,
+                             const net::SiteForCookies &site_for_cookies,
+                             const url::Origin &top_frame_origin,
+                             net::StorageAccessApiStatus storage_access_api_status,
+-                            net::CookieInclusionStatus status,
+                             bool is_ad_tagged,
+                             bool apply_devtools_overrides,
+                             SetCanonicalCookieCallback callback) override;
+@@ -55,11 +54,9 @@ public:
+                              const net::SiteForCookies &site_for_cookies,
+                              const url::Origin &top_frame_origin,
+                              net::StorageAccessApiStatus storage_access_api_status,
+-                             bool get_version_shared_memory,
+                              bool is_ad_tagged,
+                              bool apply_devtools_overrides,
+-                             const std::string &cookie,
+-                             SetCookieFromStringCallback callback) override;
++                             const std::string &cookie) override;
+     void GetCookiesString(const GURL &url,
+                           const net::SiteForCookies &site_for_cookies,
+                           const url::Origin &top_frame_origin,
+@@ -77,7 +74,7 @@ public:
                             CookiesEnabledForCallback callback) override;
  
      // Internal:
@@ -987,7 +1601,7 @@ index 434b307c4c8f1ead2c792024b5be47b4a1ed9018..f13d0ed4f73e9624633b93bb8144eab8
          display_attributes->push_back(EGL_PLATFORM_VULKAN_DISPLAY_MODE_HEADLESS_ANGLE);
          return;
 diff --git a/src/core/pref_service_adapter.cpp b/src/core/pref_service_adapter.cpp
-index 799741a6a572f60e23516590c72e7e9281ef90ab..5b0a2d44a34246fdcefc261dc1dcddf9b54b6bda 100644
+index 799741a6a572f60e23516590c72e7e9281ef90ab..0df2d4994a09ea50e578be22f93af04db5829ae5 100644
 --- a/src/core/pref_service_adapter.cpp
 +++ b/src/core/pref_service_adapter.cpp
 @@ -51,7 +51,7 @@
@@ -1008,6 +1622,15 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..5b0a2d44a34246fdcefc261dc1dcddf9
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
+@@ -154,7 +154,7 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
+     registry->RegisterDictionaryPref(prefs::kDevToolsSyncedPreferencesSyncEnabled);
+ 
+     {
+-        base::ScopedAllowBlocking allowBlock;
++        ScopedAllowBlockingForProfile allowBlock;
+         m_prefService = factory.Create(registry);
+     }
+ 
 @@ -219,7 +219,7 @@ void PrefServiceAdapter::setSpellCheckEnabled(bool enabled)
      if (enabled == m_prefService->GetBoolean(spellcheck::prefs::kSpellCheckEnable))
          return;
@@ -1018,50 +1641,265 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..5b0a2d44a34246fdcefc261dc1dcddf9
          m_prefService->SchedulePendingLossyWrites();
      }
 diff --git a/src/core/printing/print_view_manager_base_qt.cpp b/src/core/printing/print_view_manager_base_qt.cpp
-index 880d87776d92f4fdf492f91ff9ff628401a41f53..a034c865e7b2da34bffbfb9963f70c1cff29c731 100644
+index 880d87776d92f4fdf492f91ff9ff628401a41f53..4a62f2bff46de515ea9cde17fd0d88204df7f644 100644
 --- a/src/core/printing/print_view_manager_base_qt.cpp
 +++ b/src/core/printing/print_view_manager_base_qt.cpp
-@@ -230,7 +230,7 @@ void PrintViewManagerBaseQt::DidPrintDocument(printing::mojom::DidPrintDocumentP
+@@ -73,24 +73,21 @@ void OnDidGetDefaultPrintSettings(scoped_refptr<printing::PrintQueriesQueue> que
+ 
+ void OnDidUpdatePrintSettings(scoped_refptr<printing::PrintQueriesQueue> queue,
+                                   std::unique_ptr<printing::PrinterQuery> printer_query,
+-                                  printing::mojom::PrintManagerHost::UpdatePrintSettingsCallback callback,
+-                                  int process_id, int routing_id)
++                                  printing::mojom::PrintManagerHost::GetPrintPreviewParamsCallback callback)
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+-    DCHECK(printer_query);
++    if (!printer_query || printer_query->last_status() != printing::mojom::ResultCode::kSuccess
++            || !printer_query->cookie() || !printer_query->settings().dpi()) {
++        std::move(callback).Run(nullptr);
++        return;
++    }
+     auto params = printing::mojom::PrintPagesParams::New();
+     params->params = printing::mojom::PrintParams::New();
+-    if (printer_query->last_status() == printing::mojom::ResultCode::kSuccess) {
+-        RenderParamsFromPrintSettings(printer_query->settings(), params->params.get());
+-        params->params->document_cookie = printer_query->cookie();
+-        params->pages = printer_query->settings().ranges();
+-    }
+-
++    RenderParamsFromPrintSettings(printer_query->settings(), params->params.get());
++    params->params->document_cookie = printer_query->cookie();
++    params->pages = printer_query->settings().ranges();
++    queue->QueuePrinterQuery(std::move(printer_query));
+     std::move(callback).Run(std::move(params));
+-
+-    if (printer_query->cookie() && printer_query->settings().dpi()) {
+-        queue->QueuePrinterQuery(std::move(printer_query));
+-    }
+ }
+ 
+ void OnDidScriptedPrint(scoped_refptr<printing::PrintQueriesQueue> queue,
+@@ -141,11 +138,7 @@ void PrintViewManagerBaseQt::ScriptedPrintReply(ScriptedPrintCallback callback,
+                                                 printing::mojom::PrintPagesParamsPtr params) {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+ 
+-#if BUILDFLAG(ENABLE_OOP_PRINTING)
+-    // Finished getting all settings (defaults and from user), no further need
+-    // to be registered as a system print client.
+-    UnregisterSystemPrintClient();
+-#endif
++    // Qt does not register a system print client for this request.
+     if (!content::RenderProcessHost::FromID(process_id)) {
+         // Early return if the renderer is not alive.
+         return;
+@@ -230,7 +223,7 @@ void PrintViewManagerBaseQt::DidPrintDocument(printing::mojom::DidPrintDocumentP
  void PrintViewManagerBaseQt::GetDefaultPrintSettings(GetDefaultPrintSettingsCallback callback)
  {
      content::RenderFrameHost *render_frame_host =
 -            print_manager_host_receivers_.GetCurrentTargetFrame();
-+            &print_manager_host_receivers_.CurrentTargetFrame();
++            &CurrentTargetFrame();
      content::RenderProcessHost *render_process_host =
              render_frame_host->GetProcess();
  
-@@ -276,7 +276,7 @@ void PrintViewManagerBaseQt::ScriptedPrint(printing::mojom::ScriptedPrintParamsP
+@@ -276,7 +269,7 @@ void PrintViewManagerBaseQt::ScriptedPrint(printing::mojom::ScriptedPrintParamsP
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
      content::RenderFrameHost *render_frame_host =
 -            print_manager_host_receivers_.GetCurrentTargetFrame();
-+            &print_manager_host_receivers_.CurrentTargetFrame();
++            &CurrentTargetFrame();
      content::RenderProcessHost *render_process_host =
              render_frame_host->GetProcess();
  
-@@ -577,7 +577,7 @@ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
+@@ -414,7 +407,7 @@ bool PrintViewManagerBaseQt::CreateNewPrintJob(std::unique_ptr<printing::Printer
+     DCHECK(!m_printJob.get());
+ 
+     m_printJob = base::MakeRefCounted<printing::PrintJob>(nullptr /*g_browser_process->print_job_manager()*/);
+-    m_printJob->Initialize(std::move(query), RenderSourceName(), number_pages_);
++    m_printJob->Initialize(std::move(query), RenderSourceName(), number_pages());
+     m_printJob->AddObserver(*this);
+     m_didPrintingSucceed = false;
+     return true;
+@@ -542,11 +535,11 @@ bool PrintViewManagerBaseQt::OpportunisticallyCreatePrintJob(int cookie)
+ 
+ void PrintViewManagerBaseQt::ReleasePrinterQuery()
+ {
+-    if (!cookie_)
++    if (!cookie())
+         return;
+ 
+-    int cookie = cookie_;
+-    cookie_ = 0;
++    int cookie = this->cookie();
++    set_cookie(0);
+ 
+     printing::PrintJobManager* printJobManager = WebEngineContext::current()->getPrintJobManager();
+     // May be NULL in tests.
+@@ -567,7 +560,7 @@ void PrintViewManagerBaseQt::StopWorker(int documentCookie)
+ }
+ 
+ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
+-                                                 UpdatePrintSettingsCallback callback)
++                                                 GetPrintPreviewParamsCallback callback)
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+ 
+@@ -576,17 +569,14 @@ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
+         return;
      }
  
-     content::RenderFrameHost *render_frame_host =
+-    content::RenderFrameHost *render_frame_host =
 -            print_manager_host_receivers_.GetCurrentTargetFrame();
-+            &print_manager_host_receivers_.CurrentTargetFrame();
      std::unique_ptr<printing::PrinterQuery> printer_query =
-             m_printerQueriesQueue->CreatePrinterQuery(content::GlobalRenderFrameHostId());
+-            m_printerQueriesQueue->CreatePrinterQuery(content::GlobalRenderFrameHostId());
++            m_printerQueriesQueue->CreatePrinterQuery(CurrentTargetFrame().GetGlobalId());
  
+     auto *printer_query_ptr = printer_query.get();
+     printer_query_ptr->SetSettings(
+                     std::move(job_settings),
+                     base::BindOnce(&OnDidUpdatePrintSettings,
+-                                   m_printerQueriesQueue, std::move(printer_query), std::move(callback),
+-                                   render_frame_host->GetProcess()->GetDeprecatedID(), render_frame_host->GetRoutingID()));
++                                   m_printerQueriesQueue, std::move(printer_query), std::move(callback)));
+ }
+ 
+ } // namespace QtWebEngineCore
 diff --git a/src/core/printing/print_view_manager_qt.cpp b/src/core/printing/print_view_manager_qt.cpp
-index 1167dd533b75920cce964d03d86bc4edb02f2561..cf78d95268c10fec8895cd2ec0e4c88cf6116ac6 100644
+index 1167dd533b75920cce964d03d86bc4edb02f2561..1d84854b74b17e5f77c42cd576fdfd2e4d4b03a4 100644
 --- a/src/core/printing/print_view_manager_qt.cpp
 +++ b/src/core/printing/print_view_manager_qt.cpp
-@@ -346,7 +346,7 @@ void PrintViewManagerQt::SetupScriptedPrintPreview(SetupScriptedPrintPreviewCall
+@@ -50,7 +50,7 @@ static std::shared_ptr<QByteArray> GetStdVectorFromHandle(const base::ReadOnlySh
+     if (!map.IsValid())
+         return std::shared_ptr<QByteArray>(new QByteArray);
+ 
+-    const char* data = static_cast<const char*>(map.memory());
++    const char* data = reinterpret_cast<const char*>(map.data());
+     return std::shared_ptr<QByteArray>(new QByteArray(data, map.size()));
+ }
+ 
+@@ -59,14 +59,12 @@ static void SavePdfFile(scoped_refptr<base::RefCountedSharedMemoryMapping> data,
+                         const base::FilePath &path,
+                         QtWebEngineCore::PrintViewManagerQt::PrintToPDFFileCallback saveCallback)
+ {
+-    DCHECK_GT(data->size(), 0U);
+-
+     printing::MetafileSkia metafile;
+-    metafile.InitFromData(*data);
+-
+-    base::File file(path,
+-                    base::File::FLAG_CREATE_ALWAYS | base::File::FLAG_WRITE);
+-    bool success = file.IsValid() && metafile.SaveTo(&file);
++    bool success = false;
++    if (data && data->size() && metafile.InitFromData(*data)) {
++        base::File file(path, base::File::FLAG_CREATE_ALWAYS | base::File::FLAG_WRITE);
++        success = file.IsValid() && metafile.SaveTo(&file);
++    }
+     content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
+                    base::BindOnce(std::move(saveCallback), success));
+ }
+@@ -261,14 +259,13 @@ bool PrintViewManagerQt::PrintToPDFInternal(const QPageLayout &pageLayout,
+         rfh = ftn->current_frame_host();
+     }
+ 
+-    if (rfh && rfh->IsNestedWithinFencedFrame()) {
++    if (!rfh || !rfh->IsActive() || rfh->IsNestedWithinFencedFrame()) {
+         return false;
+     }
+ 
+-    GetPrintRenderFrame(rfh)->InitiatePrintPreview(false);
+-
+     DCHECK(!m_printPreviewRfh);
+     m_printPreviewRfh = rfh;
++    GetPrintRenderFrame(rfh)->InitiatePrintPreview(false);
+     return true;
+ }
+ 
+@@ -293,8 +290,22 @@ void PrintViewManagerQt::BindPrintManagerHost(mojo::PendingAssociatedReceiver<pr
+     print_manager->BindReceiver(std::move(receiver), rfh);
+ }
+ 
++void PrintViewManagerQt::cancelPdf()
++{
++    if (m_pdfPrintCallback)
++        content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
++                base::BindOnce(std::move(m_pdfPrintCallback), std::shared_ptr<QByteArray>()));
++    if (m_pdfSaveCallback)
++        content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
++                base::BindOnce(std::move(m_pdfSaveCallback), false));
++    resetPdfState();
++}
++
+ void PrintViewManagerQt::resetPdfState()
+ {
++    m_previewReceiver.reset();
++    if (m_printPreviewRfh)
++        PrintPreviewDone();
+     m_pdfOutputPath.clear();
+     m_pdfPrintCallback.Reset();
+     m_pdfSaveCallback.Reset();
+@@ -312,28 +323,22 @@ void PrintViewManagerQt::PrintPreviewDone()
+ // Cancels the print job.
+ void PrintViewManagerQt::NavigationStopped()
+ {
+-    if (!m_pdfPrintCallback.is_null()) {
+-        content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
+-                       base::BindOnce(std::move(m_pdfPrintCallback), std::shared_ptr<QByteArray>()));
+-    }
+-    resetPdfState();
++    cancelPdf();
+     PrintViewManagerBaseQt::NavigationStopped();
+ }
+ 
+ void PrintViewManagerQt::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status)
+ {
+     PrintViewManagerBaseQt::PrimaryMainFrameRenderProcessGone(status);
+-    if (!m_pdfPrintCallback.is_null()) {
+-        content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE,
+-                       base::BindOnce(std::move(m_pdfPrintCallback), std::shared_ptr<QByteArray>()));
+-    }
+-    resetPdfState();
++    cancelPdf();
+ }
+ 
+ void PrintViewManagerQt::RenderFrameDeleted(content::RenderFrameHost *render_frame_host)
+ {
+-    if (render_frame_host == m_printPreviewRfh)
+-        PrintPreviewDone();
++    if (render_frame_host == m_printPreviewRfh) {
++        m_printPreviewRfh = nullptr;
++        cancelPdf();
++    }
+     PrintViewManagerBaseQt::RenderFrameDeleted(render_frame_host);
+ }
+ 
+@@ -346,7 +351,7 @@ void PrintViewManagerQt::SetupScriptedPrintPreview(SetupScriptedPrintPreviewCall
      content::WebContentsView *view = static_cast<content::WebContentsImpl*>(web_contents())->GetView();
      WebContentsAdapterClient *client = WebContentsViewQt::from(view)->client();
      content::RenderFrameHost *rfh =
 -        print_manager_host_receivers_.GetCurrentTargetFrame();
-+        &print_manager_host_receivers_.CurrentTargetFrame();
++        &CurrentTargetFrame();
      if (!client)
          return;
  
-@@ -376,7 +376,7 @@ void PrintViewManagerQt::RequestPrintPreview(printing::mojom::RequestPrintPrevie
+@@ -361,7 +366,17 @@ void PrintViewManagerQt::SetupScriptedPrintPreview(SetupScriptedPrintPreviewCall
+                 static_cast<quint64>(rfh->GetFrameTreeNodeId().GetUnsafeValue()));
+ }
+ 
+-void PrintViewManagerQt::ShowScriptedPrintPreview(bool /*source_is_modifiable*/)
++void PrintViewManagerQt::GetPrintPreviewParams(GetPrintPreviewParamsCallback callback)
++{
++    if (!m_printPreviewRfh || &CurrentTargetFrame() != m_printPreviewRfh
++            || !m_printPreviewRfh->IsActive() || !m_previewReceiver.is_bound()) {
++        std::move(callback).Run(nullptr);
++        return;
++    }
++    UpdatePrintSettings(m_printSettings.Clone(), std::move(callback));
++}
++
++void PrintViewManagerQt::ShowScriptedPrintPreview()
+ {
+     // ignore for now
+ }
+@@ -376,30 +391,40 @@ void PrintViewManagerQt::RequestPrintPreview(printing::mojom::RequestPrintPrevie
          if (WebContentsAdapterClient *client = WebContentsViewQt::from(view)->client())
              client->printRequested();
  
@@ -1070,11 +1908,87 @@ index 1167dd533b75920cce964d03d86bc4edb02f2561..cf78d95268c10fec8895cd2ec0e4c88c
          auto *renderFrameHost = content::RenderFrameHost::FromID(rfhId);
          if (renderFrameHost && renderFrameHost->IsRenderFrameLive())
              GetPrintRenderFrame(renderFrameHost)->OnPrintPreviewDialogClosed();
+         return;
+     }
+ 
+-    if (m_printSettings.empty()) {
+-        PrintPreviewDone();
++    if (!m_printPreviewRfh || &CurrentTargetFrame() != m_printPreviewRfh || m_previewReceiver.is_bound())
++        return;
++    if (m_printSettings.empty() || !m_printPreviewRfh->IsActive()) {
++        cancelPdf();
+         return;
+     }
+ 
+-    mojo::AssociatedRemote<printing::mojom::PrintRenderFrame> printRenderFrame;
+-    m_printPreviewRfh->GetRemoteAssociatedInterfaces()->GetInterface(&printRenderFrame);
++    const auto &printRenderFrame = GetPrintRenderFrame(m_printPreviewRfh);
++    printRenderFrame->SetPrintPreviewUI(m_previewReceiver.BindNewEndpointAndPassRemote());
++    m_previewReceiver.set_disconnect_handler(base::BindOnce(&PrintViewManagerQt::cancelPdf, base::Unretained(this)));
+     printRenderFrame->PrintPreview(m_printSettings.Clone());
+-    PrintPreviewDone();
++}
++
++void PrintViewManagerQt::PrintPreviewFailed(int32_t cookie, int32_t requestId)
++{
++    if (m_printSettings.FindInt(printing::kPreviewRequestID) != requestId)
++        return;
++    StopWorker(cookie);
++    cancelPdf();
+ }
+ 
+ void PrintViewManagerQt::CheckForCancel(const base::UnguessableToken &preview_ui_id,
+                                         int32_t request_id, CheckForCancelCallback callback)
+ {
+     Q_UNUSED(preview_ui_id);
+-    Q_UNUSED(request_id);
+-    std::move(callback).Run(false);
++    std::move(callback).Run(&CurrentTargetFrame() != m_printPreviewRfh
++            || m_printSettings.FindInt(printing::kPreviewRequestID) != request_id);
+ }
+ 
+ void PrintViewManagerQt::SetAccessibilityTree(int32_t, const ui::AXTreeUpdate &)
+@@ -408,9 +433,14 @@ void PrintViewManagerQt::SetAccessibilityTree(int32_t, const ui::AXTreeUpdate &)
+ }
+ 
+ void PrintViewManagerQt::MetafileReadyForPrinting(printing::mojom::DidPreviewDocumentParamsPtr params,
+-                                                  int32_t preview_ui_id)
++                                                  int32_t requestId)
+ {
+-    Q_UNUSED(preview_ui_id);
++    if (m_printSettings.FindInt(printing::kPreviewRequestID) != requestId)
++        return;
++    if (!params->content || !params->content->metafile_data_region.IsValid()) {
++        PrintPreviewFailed(params->document_cookie, requestId);
++        return;
++    }
+     StopWorker(params->document_cookie);
+ 
+     // Create local copies so we can reset the state and take a new pdf print job.
 diff --git a/src/core/profile_adapter.cpp b/src/core/profile_adapter.cpp
-index c03f96764643e5d65eec1f8b52a4a1653a56d09e..f69facb71f8c759a1c1cf50eb9599a3eb5125253 100644
+index c03f96764643e5d65eec1f8b52a4a1653a56d09e..ec176b5a79e2685bcac2e4a2d8d8ac25759cf43e 100644
 --- a/src/core/profile_adapter.cpp
 +++ b/src/core/profile_adapter.cpp
-@@ -537,7 +537,7 @@ static SchemeType schemeType(const QByteArray &canonicalScheme)
+@@ -207,7 +207,7 @@ ProfileQt *ProfileAdapter::profile()
+ bool ProfileAdapter::ensureDataPathExists()
+ {
+     Q_ASSERT(!m_offTheRecord);
+-    base::ScopedAllowBlocking allowBlock;
++    ScopedAllowBlockingForProfile allowBlock;
+     const base::FilePath &path = toFilePath(dataPath());
+     if (path.empty())
+         return false;
+@@ -397,8 +397,7 @@ void ProfileAdapter::setHttpUserAgent(const QString &userAgent)
+     m_httpUserAgent = httpUserAgent;
+     const std::string stdUserAgent = httpUserAgent.toStdString();
+ 
+-    std::vector<content::WebContentsImpl *> list = content::WebContentsImpl::GetAllWebContents();
+-    for (content::WebContentsImpl *web_contents : list)
++    for (content::WebContentsImpl *web_contents : content::WebContentsImpl::GetAllWebContents())
+         if (web_contents->GetBrowserContext() == m_profile.data()) {
+             auto userAgentOverride = blink::UserAgentOverride::UserAgentOnly(stdUserAgent);
+             userAgentOverride.ua_metadata_override = m_profile->m_userAgentMetadata;
+@@ -537,7 +536,7 @@ static SchemeType schemeType(const QByteArray &canonicalScheme)
          QByteArrayLiteral("gopher"),
      };
  
@@ -1083,24 +1997,100 @@ index c03f96764643e5d65eec1f8b52a4a1653a56d09e..f69facb71f8c759a1c1cf50eb9599a3e
      bool customScheme = QWebEngineUrlScheme::schemeByName(canonicalScheme) != QWebEngineUrlScheme();
      bool blacklisted = blacklist.contains(canonicalScheme);
      bool whitelisted = whitelist.contains(canonicalScheme);
+@@ -699,8 +698,7 @@ void ProfileAdapter::setHttpAcceptLanguage(const QString &httpAcceptLanguage)
+ 
+     std::string http_accept_language = httpAcceptLanguageWithoutQualities().toStdString();
+ 
+-    std::vector<content::WebContentsImpl *> list = content::WebContentsImpl::GetAllWebContents();
+-    for (content::WebContentsImpl *web_contents : list) {
++    for (content::WebContentsImpl *web_contents : content::WebContentsImpl::GetAllWebContents()) {
+         if (web_contents->GetBrowserContext() == m_profile.data()) {
+             blink::RendererPreferences *rendererPrefs = web_contents->GetMutableRendererPrefs();
+             rendererPrefs->accept_languages = http_accept_language;
+@@ -796,8 +794,7 @@ void ProfileAdapter::setClientHint(ClientHint clientHint, const QVariant &value)
+         break;
+     }
+ 
+-    std::vector<content::WebContentsImpl *> list = content::WebContentsImpl::GetAllWebContents();
+-    for (content::WebContentsImpl *web_contents : list) {
++    for (content::WebContentsImpl *web_contents : content::WebContentsImpl::GetAllWebContents()) {
+         if (web_contents->GetBrowserContext() == m_profile.data()) {
+             web_contents->GetMutableRendererPrefs()->user_agent_override.ua_metadata_override = userAgentMetadata;
+             web_contents->SyncRendererPrefs();
+@@ -818,8 +815,7 @@ void ProfileAdapter::setClientHintsEnabled(bool enabled)
+ void ProfileAdapter::resetClientHints()
+ {
+     m_profile->initUserAgentMetadata();
+-    std::vector<content::WebContentsImpl *> list = content::WebContentsImpl::GetAllWebContents();
+-    for (content::WebContentsImpl *web_contents : list) {
++    for (content::WebContentsImpl *web_contents : content::WebContentsImpl::GetAllWebContents()) {
+         if (web_contents->GetBrowserContext() == m_profile.data()) {
+             web_contents->GetMutableRendererPrefs()->user_agent_override.ua_metadata_override = m_profile->m_userAgentMetadata;
+             web_contents->SyncRendererPrefs();
+@@ -925,7 +921,7 @@ QString ProfileAdapter::determineDownloadPath(const QString &downloadDirectory,
+ 
+     base::FilePath uniqueFilePath;
+     {
+-        base::ScopedAllowBlocking allowBlock;
++        ScopedAllowBlockingForProfile allowBlock;
+         uniqueFilePath = base::GetUniquePath(tmpFilePath);
+     }
+     if (uniqueFilePath.empty()) {
 diff --git a/src/core/profile_qt.cpp b/src/core/profile_qt.cpp
-index 485e61ce45f6dc7d379459026326ac7a6faa797d..24088fd0bbdfd2b24752de67cfceabee54ae4dc5 100644
+index 485e61ce45f6dc7d379459026326ac7a6faa797d..db88082ef5d22af06d65b410149254e5514e0cf4 100644
 --- a/src/core/profile_qt.cpp
 +++ b/src/core/profile_qt.cpp
-@@ -206,7 +206,7 @@ void ProfileQt::FailedToLoadDictionary(const std::string &language)
- {
-     Q_ASSERT(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
-     LOG(WARNING) << "Could not load dictionary for:" << language;
--    LOG(INFO) << "Make sure that correct bdic file is in:" << WebEngineLibraryInfo::getPath(base::DIR_APP_DICTIONARIES);
-+    LOG(INFO) << "Make sure that correct bdic file is in:" << WebEngineLibraryInfo::getPath(QT_APP_DICTIONARIES);
- }
- #endif // QT_CONFIG(webengine_spellchecker)
+@@ -38,6 +38,7 @@
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/browser/extension_prefs_factory.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/common/constants.h"
  
+ #include "extensions/extension_manager.h"
+ #include "extensions/extension_system_qt.h"
+@@ -196,20 +197,6 @@ content::StorageNotificationService *ProfileQt::GetStorageNotificationService()
+     return nullptr;
+ }
+ 
+-content::ReduceAcceptLanguageControllerDelegate *ProfileQt::GetReduceAcceptLanguageControllerDelegate()
+-{
+-    return nullptr;
+-}
+-
+-#if QT_CONFIG(webengine_spellchecker)
+-void ProfileQt::FailedToLoadDictionary(const std::string &language)
+-{
+-    Q_ASSERT(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
+-    LOG(WARNING) << "Could not load dictionary for:" << language;
+-    LOG(INFO) << "Make sure that correct bdic file is in:" << WebEngineLibraryInfo::getPath(base::DIR_APP_DICTIONARIES);
+-}
+-#endif // QT_CONFIG(webengine_spellchecker)
+-
+ std::string ProfileQt::GetMediaDeviceIDSalt()
+ {
+     return m_prefServiceAdapter.mediaDeviceIdSalt();
+@@ -244,7 +231,7 @@ void ProfileQt::setupPrefService()
+         std::vector<extensions::EarlyExtensionPrefsObserver *> prefsObservers;
+         client->GetEarlyExtensionPrefsObservers(this, &prefsObservers);
+         auto extensionPrefs = extensions::ExtensionPrefs::Create(
+-            this, client->GetPrefServiceForContext(this),
++            this, user_prefs::UserPrefs::Get(this),
+             this->GetPath().AppendASCII(extensions::kInstallDirectoryName),
+             ExtensionPrefValueMapFactory::GetForBrowserContext(this),
+             client->AreExtensionsDisabled(*base::CommandLine::ForCurrentProcess(), this),
 diff --git a/src/core/render_widget_host_view_qt.cpp b/src/core/render_widget_host_view_qt.cpp
-index 5c14e1edc372045a26daf94c94b1251e263f22ed..9c8330c4b24315d3370ab69b060c930030a8eda6 100644
+index 5c14e1edc372045a26daf94c94b1251e263f22ed..0eaa6472e95df8a172dcd7117d72deded9f4da03 100644
 --- a/src/core/render_widget_host_view_qt.cpp
 +++ b/src/core/render_widget_host_view_qt.cpp
-@@ -50,7 +50,6 @@
+@@ -14,6 +14,7 @@
+ #include "web_event_factory.h"
+ 
+ #include "base/notimplemented.h"
++#include "ui/compositor/layer_surface.h"
+ #include "components/input/cursor_manager.h"
+ #include "components/input/events_helper.h"
+ #include "components/input/render_widget_host_input_event_router.h"
+@@ -50,7 +51,6 @@
  
  #if defined(USE_AURA)
  #include "ui/wm/core/cursor_util.h"
@@ -1108,11 +2098,218 @@ index 5c14e1edc372045a26daf94c94b1251e263f22ed..9c8330c4b24315d3370ab69b060c9300
  #endif
  
  #if defined(Q_OS_MACOS)
+@@ -149,7 +149,7 @@ public:
+ 
+     void BeginMainFrame(const viz::BeginFrameArgs &args) override
+     {
+-        if (args.type != viz::BeginFrameArgs::MISSED && !m_rwhv->GetViewRenderInputRouter()->is_currently_scrolling_viewport())
++        if (m_rwhv->host() && args.type != viz::BeginFrameArgs::MISSED && !m_rwhv->GetViewRenderInputRouter()->is_currently_scrolling_viewport())
+             m_rwhv->host()->ProgressFlingIfNeeded(args.frame_time);
+         ui::Compositor::BeginMainFrame(args);
+     }
+@@ -166,8 +166,8 @@ RenderWidgetHostViewQt::RenderWidgetHostViewQt(content::RenderWidgetHost *widget
+     if (GetTextInputManager())
+         GetTextInputManager()->AddObserver(this);
+ 
+-    m_rootLayer.reset(new ui::Layer(ui::LAYER_SOLID_COLOR));
+-    m_rootLayer->SetColor(SK_ColorTRANSPARENT);
++    m_rootLayer = std::make_unique<ui::LayerSurface>();
++    m_rootLayer->SetFallbackBackgroundColor(SkColors::kTransparent);
+ 
+     m_delegatedFrameHost.reset(new content::DelegatedFrameHost(
+                                        host()->GetFrameSinkId(),
+@@ -213,8 +213,13 @@ RenderWidgetHostViewQt::~RenderWidgetHostViewQt()
+     }
+     m_gestureProvider->Shutdown();
+ 
++    if (host())
++        CleanUpHostObservers();
+     m_delegate.reset();
++}
+ 
++void RenderWidgetHostViewQt::CleanUpHostObservers()
++{
+     QObject::disconnect(m_adapterClientDestroyedConnection);
+ 
+     if (GetTextInputManager())
+@@ -235,7 +240,7 @@ void RenderWidgetHostViewQt::setDelegate(RenderWidgetHostViewQtDelegate* delegat
+     m_delegate.reset(delegate);
+     if (m_deferredShow) {
+         m_deferredShow = false;
+-        Show();
++        ShowWithVisibility(m_pageVisibility);
+     }
+     delegateClient()->visualPropertiesChanged();
+ }
+@@ -379,17 +384,22 @@ bool RenderWidgetHostViewQt::IsSurfaceAvailableForCopy()
+     return m_delegatedFrameHost->CanCopyFromCompositingSurface();
+ }
+ 
+-void RenderWidgetHostViewQt::CopyFromSurface(const gfx::Rect &src_rect,
++void RenderWidgetHostViewQt::CopyFromSurfaceImpl(const gfx::Rect &src_rect,
+                                              const gfx::Size &output_size,
+-                                             base::TimeDelta timeout,
++                                             bool isSecure, base::TimeDelta timeout,
+                                              base::OnceCallback<void(const content::CopyFromSurfaceResult&)> callback)
+ {
+-    m_delegatedFrameHost->CopyFromCompositingSurface(src_rect, output_size, timeout, std::move(callback));
++    m_delegatedFrameHost->CopyFromCompositingSurface(src_rect, output_size, isSecure, timeout, std::move(callback));
+ }
+ 
+ void RenderWidgetHostViewQt::ShowWithVisibility(content::PageVisibilityState page_visibility)
+ {
+     Q_ASSERT(page_visibility != content::PageVisibilityState::kHidden);
++    m_pageVisibility = page_visibility;
++    if (m_visible) {
++        OnShowWithPageVisibility(page_visibility);
++        return;
++    }
+     if (m_delegate)
+         m_delegate->show();
+     else
+@@ -429,7 +439,7 @@ void RenderWidgetHostViewQt::UpdateBackgroundColor()
+ 
+     m_delegate->setClearColor(toQt(color));
+ 
+-    m_rootLayer->SetColor(color);
++    m_rootLayer->SetFallbackBackgroundColor(SkColor4f::FromColor(color));
+     m_uiCompositor->SetBackgroundColor(color);
+ 
+     if (color == SK_ColorTRANSPARENT && host()->owner_delegate())
+@@ -667,7 +677,7 @@ void RenderWidgetHostViewQt::ImeCompositionRangeChanged(const gfx::Range &range,
+ 
+ void RenderWidgetHostViewQt::RenderProcessGone()
+ {
+-    Destroy();
++    DestroyOrDefer();
+ }
+ 
+ bool RenderWidgetHostViewQt::TransformPointToCoordSpaceForView(const gfx::PointF &point,
+@@ -682,7 +692,7 @@ bool RenderWidgetHostViewQt::TransformPointToCoordSpaceForView(const gfx::PointF
+     return target_view->TransformPointToLocalCoordSpace(point, GetFrameSinkId(), transformed_point);
+ }
+ 
+-void RenderWidgetHostViewQt::Destroy()
++void RenderWidgetHostViewQt::DestroyImpl()
+ {
+     delete this;
+ }
+@@ -698,7 +708,7 @@ void RenderWidgetHostViewQt::UpdateTooltip(const std::u16string &tooltip_text)
+         m_adapterClient->setToolTip(toQt(tooltip_text));
+ }
+ 
+-gfx::Rect RenderWidgetHostViewQt::GetBoundsInRootWindow()
++gfx::Rect RenderWidgetHostViewQt::GetBoundsInScreen()
+ {
+     return toGfx(delegateClient()->windowRectInDips());
+ }
+@@ -861,12 +871,35 @@ void RenderWidgetHostViewQt::notifyShown()
+         return;
+     m_visible = true;
+ 
+-    host()->WasShown(nullptr);
++    OnShowWithPageVisibility(m_pageVisibility);
++}
+ 
++void RenderWidgetHostViewQt::NotifyHostAndDelegateOnWasShown(
++        std::optional<blink::RecordContentToVisibleTimeRequest> request)
++{
++    std::optional<blink::RecordContentToVisibleTimeRequest> saved;
++    if (request)
++        saved = request->ExtractTabSwitchEventsWithSavedFrame();
++    host()->WasShown(std::move(request));
+     m_delegatedFrameHost->AttachToCompositor(m_uiCompositor.get());
+     m_delegatedFrameHost->WasShown(GetLocalSurfaceId(),
+                                    toGfx(delegateClient()->viewRectInDips().size()),
+-                                   nullptr);
++                                   std::move(saved));
++}
++
++void RenderWidgetHostViewQt::RequestSuccessfulPresentationTimeFromHostOrDelegate(
++        blink::RecordContentToVisibleTimeRequest request)
++{
++    if (auto saved = request.ExtractTabSwitchEventsWithSavedFrame())
++        m_delegatedFrameHost->RequestSuccessfulPresentationTimeForNextFrame(std::move(*saved));
++    if (!request.events.empty())
++        host()->RequestSuccessfulPresentationTimeForNextFrame(std::move(request));
++}
++
++void RenderWidgetHostViewQt::CancelSuccessfulPresentationTimeRequestForHostAndDelegate()
++{
++    host()->CancelSuccessfulPresentationTimeRequest();
++    m_delegatedFrameHost->CancelSuccessfulPresentationTimeRequest();
+ }
+ 
+ void RenderWidgetHostViewQt::notifyHidden()
+@@ -874,7 +907,8 @@ void RenderWidgetHostViewQt::notifyHidden()
+     if (!m_visible)
+         return;
+     m_visible = false;
+-    host()->WasHidden();
++    if (host())
++        host()->WasHidden();
+     m_delegatedFrameHost->WasHidden(content::DelegatedFrameHost::HiddenCause::kOther);
+     m_delegatedFrameHost->DetachFromCompositor();
+ }
+@@ -1108,16 +1142,6 @@ void RenderWidgetHostViewQt::TakeFallbackContentFrom(content::RenderWidgetHostVi
+     m_delegatedFrameHost->TakeFallbackContentFrom(viewQt->m_delegatedFrameHost.get());
+ }
+ 
+-void RenderWidgetHostViewQt::EnsureSurfaceSynchronizedForWebTest()
+-{
+-    NOTIMPLEMENTED();
+-}
+-
+-uint32_t RenderWidgetHostViewQt::GetCaptureSequenceNumber() const
+-{
+-    return 0;
+-}
+-
+ void RenderWidgetHostViewQt::ResetFallbackToFirstNavigationSurface()
+ {
+ }
 diff --git a/src/core/renderer/content_renderer_client_qt.cpp b/src/core/renderer/content_renderer_client_qt.cpp
-index b0152231b313f44b877a1e110b78a5a1d7c9edcf..7e31abffb11cf1a6b04946aa355e13db0f065b87 100644
+index b0152231b313f44b877a1e110b78a5a1d7c9edcf..1e6ddd532dcc68b9a2e5350a5088e01e13db5726 100644
 --- a/src/core/renderer/content_renderer_client_qt.cpp
 +++ b/src/core/renderer/content_renderer_client_qt.cpp
-@@ -486,27 +486,26 @@ void ContentRendererClientQt::DidInitializeServiceWorkerContextOnWorkerThread(
+@@ -10,6 +10,7 @@
+ #include "renderer/user_resource_controller.h"
+ #include "renderer/web_engine_page_render_frame.h"
+ #include "web_engine_library_info.h"
++#include "ui/base/l10n/l10n_util.h"
+ 
+ #include "base/task/sequenced_task_runner.h"
+ #include "components/autofill/content/renderer/password_autofill_agent.h"
+@@ -105,7 +106,7 @@ ContentRendererClientQt::~ContentRendererClientQt() {}
+ 
+ void ContentRendererClientQt::RenderThreadStarted()
+ {
+-    base::i18n::SetICUDefaultLocale(WebEngineLibraryInfo::getApplicationLocale());
++    l10n_util::GetApplicationLocale(WebEngineLibraryInfo::getApplicationLocale(), true);
+     content::RenderThread *renderThread = content::RenderThread::Get();
+     m_renderConfiguration.reset(new RenderConfiguration());
+     m_userResourceController.reset(new UserResourceController());
+@@ -123,7 +124,7 @@ void ContentRendererClientQt::RenderThreadStarted()
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     // Allow the pdf viewer extension to access chrome resources
+     blink::WebURL pdfViewerExtension(GURL("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai"));
+-    blink::WebString chromeResources(blink::WebString::FromASCII("chrome"));
++    blink::WebString chromeResources(blink::WebString::FromAscii("chrome"));
+     blink::WebSecurityPolicy::AddOriginAccessAllowListEntry(
+             pdfViewerExtension, chromeResources, blink::WebString(), 0,
+             network::mojom::CorsDomainMatchMode::kAllowSubdomains, network::mojom::CorsPortMatchMode::kAllowAnyPort,
+@@ -365,8 +366,8 @@ void AppendParams(const std::vector<content::WebPluginMimeType::Param> &addition
+     }
+ 
+     for (size_t i = 0; i < additional_params.size(); ++i) {
+-        names[existing_size + i] = blink::WebString::FromUTF16(additional_params[i].name);
+-        values[existing_size + i] = blink::WebString::FromUTF16(additional_params[i].value);
++        names[existing_size + i] = blink::WebString::FromUtf16(additional_params[i].name);
++        values[existing_size + i] = blink::WebString::FromUtf16(additional_params[i].value);
+     }
+ 
+     existing_names->swap(names);
+@@ -486,27 +487,26 @@ void ContentRendererClientQt::DidInitializeServiceWorkerContextOnWorkerThread(
  }
  
  void ContentRendererClientQt::DidStartServiceWorkerContextOnWorkerThread(
@@ -1527,3 +2724,1081 @@ index 643d85d6c3e6940ce6512a19bf6b12a90e94ef5b..7139fd0dd46c0f86c54b352c0fca1678
  #include "content/public/browser/render_frame_host_receiver_set.h"
  #include "content/public/browser/web_contents_observer.h"
  #include "mojo/public/cpp/bindings/associated_remote.h"
+diff --git a/src/core/content_settings_manager_qt.h b/src/core/content_settings_manager_qt.h
+index 7c110e5b366f6fdbbd16c60c6282de827ec5b404..3c5d9edb1cc2c6885c2da03dd07f6459e487b634 100644
+--- a/src/core/content_settings_manager_qt.h
++++ b/src/core/content_settings_manager_qt.h
+@@ -30,6 +30,9 @@ public:
+                             const url::Origin &origin, const net::SiteForCookies &site_for_cookies,
+                             const url::Origin &top_frame_origin,
+                             base::OnceCallback<void(bool)> callback) override;
++    void IsStorageAccessAllowed(const url::Origin &origin, const net::SiteForCookies &site_for_cookies,
++                                const url::Origin &top_frame_origin,
++                                IsStorageAccessAllowedCallback callback) override;
+     void OnContentBlocked(const blink::LocalFrameToken &frame_token,
+                           ContentSettingsType type) override;
+ 
+diff --git a/src/core/content_settings_manager_qt.cpp b/src/core/content_settings_manager_qt.cpp
+index 51d0c32210c8ff7156d259dd413be7f5f0aaa5a7..7e36aef2234b83010ad59cb296d1dfc669398659 100644
+--- a/src/core/content_settings_manager_qt.cpp
++++ b/src/core/content_settings_manager_qt.cpp
+@@ -41,7 +41,7 @@ void ContentSettingsManagerQt::Clone(
+ {
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+     mojo::MakeSelfOwnedReceiver(base::WrapUnique(new ContentSettingsManagerQt(
+-                                        this->m_profile_io_data->getWeakPtrOnIOThread())),
++                                        m_profile_io_data)),
+                                 std::move(receiver));
+ }
+ 
+@@ -55,9 +55,17 @@ void ContentSettingsManagerQt::AllowStorageAccess(const blink::LocalFrameToken &
+     DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+     Q_UNUSED(frame_token);
+     Q_UNUSED(storage_type);
++    IsStorageAccessAllowed(origin, site_for_cookies, top_frame_origin, std::move(callback));
++}
++
++void ContentSettingsManagerQt::IsStorageAccessAllowed(
++        const url::Origin &origin, const net::SiteForCookies &site_for_cookies,
++        const url::Origin &top_frame_origin, IsStorageAccessAllowedCallback callback)
++{
++    DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+     Q_UNUSED(site_for_cookies);
+ 
+-    bool allowed = m_profile_io_data->canGetCookies(toQt(top_frame_origin), toQt(origin));
++    bool allowed = m_profile_io_data && m_profile_io_data->canGetCookies(toQt(top_frame_origin), toQt(origin));
+     std::move(callback).Run(allowed);
+ }
+ 
+diff --git a/src/core/profile_io_data_qt.h b/src/core/profile_io_data_qt.h
+index 05c12c558424d0ade0584d19ff7802908fa044b3..7dcc819051afa28865391454708387d77ff19086 100644
+--- a/src/core/profile_io_data_qt.h
++++ b/src/core/profile_io_data_qt.h
+@@ -46,7 +46,7 @@ private:
+ // we still use shared members and use mutex which breaks
+ // idea for this object, but this is wip.
+ 
+-class ProfileIODataQt : public content::StoragePartition::NetworkContextCreatedObserver {
++class ProfileIODataQt {
+ 
+ public:
+     enum ClearHttpCacheState {
+@@ -86,10 +86,8 @@ public:
+ 
+     CookieMonsterDelegateQt *cookieDelegate() const { return m_cookieDelegate.get(); }
+ 
+-    // content::StoragePartition::NetworkContextCreatedObserver overrides:
+-    void OnNetworkContextCreated(content::StoragePartition *storage) override; // runs on ui thread
+-
+ private:
++    void networkContextsReset();
+     void removeBrowsingDataRemoverObserver();
+ 
+     ProfileQt *m_profile;
+diff --git a/src/core/profile_io_data_qt.cpp b/src/core/profile_io_data_qt.cpp
+index ec1b4110314418d59bf494f9eba9c00cedd54026..b4ff69b5a30cdf844d111bc782660811237c3dfb 100644
+--- a/src/core/profile_io_data_qt.cpp
++++ b/src/core/profile_io_data_qt.cpp
+@@ -4,6 +4,8 @@
+ 
+ #include "profile_io_data_qt.h"
+ 
++#include "base/functional/callback_helpers.h"
++#include "base/functional/concurrent_closures.h"
+ #include "content/browser/storage_partition_impl.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/browsing_data_remover.h"
+@@ -137,33 +139,30 @@ void ProfileIODataQt::resetNetworkContext()
+     Q_ASSERT(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
+     Q_ASSERT(m_clearHttpCacheState != Removing);
+     setFullConfiguration();
+-    m_profile->ForEachLoadedStoragePartition([this](content::StoragePartition *storage) {
+-        storage->SetNetworkContextCreatedObserver(this);
+-        auto storage_impl = static_cast<content::StoragePartitionImpl *>(storage);
+-        storage_impl->ResetURLLoaderFactories();
+-        storage_impl->ResetNetworkContext();
++    base::ConcurrentClosures pending;
++    m_profile->ForEachLoadedStoragePartition([&pending](content::StoragePartition *storage) {
++        auto *partition = static_cast<content::StoragePartitionImpl *>(storage);
++        partition->ResetNetworkContextForQt(pending.CreateClosure());
+     });
++    if (m_clearHttpCacheState != Resetting) {
++        std::move(pending).Done(base::DoNothing());
++        return;
++    }
++    // The profile can disappear before the network process acknowledges the reset.
++    std::move(pending).Done(base::BindOnce([](base::WeakPtr<content::BrowserContext> context) {
++        if (context) {
++            if (auto *data = ProfileIODataQt::FromBrowserContext(context.get()))
++                data->networkContextsReset();
++        }
++    }, static_cast<content::BrowserContext *>(m_profile)->GetWeakPtr()));
+ }
+ 
+-void ProfileIODataQt::OnNetworkContextCreated(content::StoragePartition *storage)
++void ProfileIODataQt::networkContextsReset()
+ {
+-    Q_ASSERT(content::BrowserThread::CurrentlyOn(content::BrowserThread::UI));
+-
+-    storage->SetNetworkContextCreatedObserver(nullptr);
+-
++    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+     if (m_clearHttpCacheState != Resetting)
+         return;
+ 
+-    bool pendingReset = false;
+-    m_profile->ForEachLoadedStoragePartition(
+-            [&pendingReset, this](content::StoragePartition *storage) {
+-                if (storage->GetNetworkContextCreatedObserver() == this)
+-                    pendingReset = true;
+-            });
+-
+-    if (pendingReset)
+-        return;
+-
+     m_clearHttpCacheState = Completed;
+ 
+     for (ProfileAdapterClient *client : m_profileAdapter->clients())
+diff --git a/src/core/delegated_frame_host_client_qt.h b/src/core/delegated_frame_host_client_qt.h
+index f4c6ca3b8be524fd67ca42186db64dd37a8bebbc..60771eab27b607b58b8623146689a9898d81c878 100644
+--- a/src/core/delegated_frame_host_client_qt.h
++++ b/src/core/delegated_frame_host_client_qt.h
+@@ -19,7 +19,7 @@ public:
+     explicit DelegatedFrameHostClientQt(RenderWidgetHostViewQt *p) : p(p) {}
+ 
+     // Overridden from content::DelegatedFrameHostClient
+-    ui::Layer *DelegatedFrameHostGetLayer() const override;
++    ui::LayerSurface *GetDelegatedFrameHostLayer() const override;
+     bool DelegatedFrameHostIsVisible() const override;
+     SkColor DelegatedFrameHostGetGutterColor() const override;
+     void OnFrameTokenChanged(uint32_t frame_token,
+diff --git a/src/core/delegated_frame_host_client_qt.cpp b/src/core/delegated_frame_host_client_qt.cpp
+index 42c177562b96dbf03be5f92babe5e69c8f94287e..e98275c64fee875be567eaba09d23b5306b57ae9 100644
+--- a/src/core/delegated_frame_host_client_qt.cpp
++++ b/src/core/delegated_frame_host_client_qt.cpp
+@@ -8,14 +8,14 @@
+ 
+ namespace QtWebEngineCore {
+ 
+-ui::Layer *DelegatedFrameHostClientQt::DelegatedFrameHostGetLayer() const
++ui::LayerSurface *DelegatedFrameHostClientQt::GetDelegatedFrameHostLayer() const
+ {
+     return p->m_rootLayer.get();
+ }
+ 
+ bool DelegatedFrameHostClientQt::DelegatedFrameHostIsVisible() const
+ {
+-    return !p->host()->IsHidden();
++    return p->host() && !p->host()->IsHidden();
+ }
+ 
+ SkColor DelegatedFrameHostClientQt::DelegatedFrameHostGetGutterColor() const
+diff --git a/src/core/render_widget_host_view_qt.h b/src/core/render_widget_host_view_qt.h
+index 8a424b388737c36266d4c756ec5d4985486ce624..6b3466da8a807653fc0104f49b3858878b9531de 100644
+--- a/src/core/render_widget_host_view_qt.h
++++ b/src/core/render_widget_host_view_qt.h
+@@ -70,9 +70,9 @@ public:
+     bool IsPointerLocked() override;
+     viz::FrameSinkId GetRootFrameSinkId() override;
+     bool IsSurfaceAvailableForCopy() override;
+-    void CopyFromSurface(const gfx::Rect &src_rect,
++    void CopyFromSurfaceImpl(const gfx::Rect &src_rect,
+                          const gfx::Size &output_size,
+-                         base::TimeDelta timeout,
++                         bool isSecure, base::TimeDelta timeout,
+                          base::OnceCallback<void(const content::CopyFromSurfaceResult&)> callback) override;
+     void ShowWithVisibility(content::PageVisibilityState page_visibility) override;
+     void Hide() override;
+@@ -94,7 +94,8 @@ public:
+     bool TransformPointToCoordSpaceForView(const gfx::PointF &point,
+                                            input::RenderWidgetHostViewInput *target_view,
+                                            gfx::PointF *transformed_point) override;
+-    void Destroy() override;
++    void CleanUpHostObservers() override;
++    void DestroyImpl() override;
+     void UpdateTooltipUnderCursor(const std::u16string &tooltip_text) override;
+     void UpdateTooltip(const std::u16string& tooltip_text) override;
+     void WheelEventAck(const blink::WebMouseWheelEvent &event,
+@@ -107,7 +108,7 @@ public:
+     void OnDidUpdateVisualPropertiesComplete(const cc::RenderFrameMetadata &metadata);
+ 
+     // Overridden from RenderWidgetHostViewBase:
+-    gfx::Rect GetBoundsInRootWindow() override;
++    gfx::Rect GetBoundsInScreen() override;
+     void ProcessAckedTouchEvent(const input::TouchEventWithLatencyInfo &touch,
+                                 blink::mojom::InputEventResultState ack_result) override;
+     viz::SurfaceId GetCurrentSurfaceId() const override;
+@@ -117,8 +118,6 @@ public:
+     base::flat_map<std::string, std::string> GetKeyboardLayoutMap() override;
+ 
+     void TakeFallbackContentFrom(content::RenderWidgetHostView *view) override;
+-    void EnsureSurfaceSynchronizedForWebTest() override;
+-    uint32_t GetCaptureSequenceNumber() const override;
+     void ResetFallbackToFirstNavigationSurface() override;
+     void DidStopFlinging() override;
+     std::unique_ptr<content::SyntheticGestureTarget> CreateSyntheticGestureTarget() override;
+@@ -140,9 +139,9 @@ public:
+     void SetWindowFrameInScreen(const gfx::Rect&) override { QT_NOT_YET_IMPLEMENTED }
+     uint64_t GetNSViewId() const override { QT_NOT_YET_IMPLEMENTED return 0; }
+ #endif // BUILDFLAG(IS_MAC)
+-    void NotifyHostAndDelegateOnWasShown(blink::mojom::RecordContentToVisibleTimeRequestPtr) override { QT_NOT_YET_IMPLEMENTED }
+-    void RequestSuccessfulPresentationTimeFromHostOrDelegate(blink::mojom::RecordContentToVisibleTimeRequestPtr) override {}
+-    void CancelSuccessfulPresentationTimeRequestForHostAndDelegate() override {}
++    void NotifyHostAndDelegateOnWasShown(std::optional<blink::RecordContentToVisibleTimeRequest>) override;
++    void RequestSuccessfulPresentationTimeFromHostOrDelegate(blink::RecordContentToVisibleTimeRequest) override;
++    void CancelSuccessfulPresentationTimeRequestForHostAndDelegate() override;
+     void InvalidateLocalSurfaceIdAndAllocationGroup() override {}
+     void OnRendererWidgetCreated() override;
+     void OnUnconfirmedTapConvertedToTap() override {}
+@@ -221,6 +220,7 @@ private:
+ #if defined(Q_OS_MACOS)
+     std::unique_ptr<PointerLockEventFilter> m_pointerLockEventFilter;
+ #endif
++    content::PageVisibilityState m_pageVisibility = content::PageVisibilityState::kVisible;
+     bool m_visible = false;
+     bool m_deferredShow = false;
+     gfx::PointF m_lastScrollOffset;
+@@ -229,7 +229,7 @@ private:
+ 
+     // VIZ
+     std::unique_ptr<content::DelegatedFrameHost> m_delegatedFrameHost;
+-    std::unique_ptr<ui::Layer> m_rootLayer;
++    std::unique_ptr<ui::LayerSurface> m_rootLayer;
+     std::unique_ptr<ui::Compositor> m_uiCompositor;
+     viz::ParentLocalSurfaceIdAllocator m_dfhLocalSurfaceIdAllocator;
+     viz::ParentLocalSurfaceIdAllocator m_uiCompositorLocalSurfaceIdAllocator;
+diff --git a/src/core/touch_selection_controller_client_qt.h b/src/core/touch_selection_controller_client_qt.h
+index ed241fe15da282431c38d81634dd29b8dfcc49dc..30feb84be99f9ef324a4f2665eedc6c27bbec0b4 100644
+--- a/src/core/touch_selection_controller_client_qt.h
++++ b/src/core/touch_selection_controller_client_qt.h
+@@ -36,10 +36,10 @@ public:
+     void onScrollEnd();
+ 
+     // ui::TouchSelectionMenuClient overrides
+-    bool IsCommandIdEnabled(int command_id) const override;
++    bool IsCommandIdEnabled(int command_id, bool canPaste = true) const override;
+     void ExecuteCommand(int command_id, int event_flags) override;
+     void RunContextMenu() override;
+-    bool ShouldShowQuickMenu() override { return false; }
++    bool ShouldShowQuickMenu(bool) override { return false; }
+     std::u16string GetSelectedText() override { return std::u16string(); }
+ 
+     // content::TouchSelectionControllerClientManager overrides
+diff --git a/src/core/touch_selection_controller_client_qt.cpp b/src/core/touch_selection_controller_client_qt.cpp
+index 2b023e9153dddc5920ea59d39181887b6917aa77..2af356310eaa4b255b1d1e75f0700cd7f7356432 100644
+--- a/src/core/touch_selection_controller_client_qt.cpp
++++ b/src/core/touch_selection_controller_client_qt.cpp
+@@ -14,6 +14,7 @@
+ #include "content/browser/renderer_host/render_frame_host_impl.h"
+ #include "content/browser/renderer_host/render_widget_host_impl.h"
+ #include "ui/gfx/geometry/size_conversions.h"
++#include "ui/gfx/image/image_skia.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/color/color_provider_manager.h"
+ #include "ui/native_theme/native_theme.h"
+@@ -85,7 +86,7 @@ void TouchSelectionControllerClientQt::onScrollEnd()
+     updateMenu();
+ }
+ 
+-bool TouchSelectionControllerClientQt::IsCommandIdEnabled(int command_id) const
++bool TouchSelectionControllerClientQt::IsCommandIdEnabled(int command_id, bool canPaste) const
+ {
+     const ui::mojom::TextInputState *state = m_rwhv->getTextInputState();
+     ui::TextInputType type = state ? state->type : ui::TEXT_INPUT_TYPE_NONE;
+@@ -100,7 +101,7 @@ bool TouchSelectionControllerClientQt::IsCommandIdEnabled(int command_id) const
+     case TouchSelectionMenuController::Copy:
+         return readable && hasSelection;
+     case TouchSelectionMenuController::Paste:
+-        return editable && !QGuiApplication::clipboard()->text().isEmpty();
++        return canPaste && editable && !QGuiApplication::clipboard()->text().isEmpty();
+     default:
+         return false;
+     }
+diff --git a/src/core/profile_qt.h b/src/core/profile_qt.h
+index 7f00891589f1874c1848a6287420b848af523c9d..e2f50729a25f0a697344b39dea8940863df49856 100644
+--- a/src/core/profile_qt.h
++++ b/src/core/profile_qt.h
+@@ -49,7 +49,6 @@ public:
+     content::StorageNotificationService *GetStorageNotificationService() override;
+     content::PlatformNotificationService *GetPlatformNotificationService() override;
+     content::FileSystemAccessPermissionContext *GetFileSystemAccessPermissionContext() override;
+-    content::ReduceAcceptLanguageControllerDelegate *GetReduceAcceptLanguageControllerDelegate() override;
+ 
+     // Profile implementation:
+     PrefService *GetPrefs() override;
+@@ -60,10 +59,6 @@ public:
+     ProfileAdapter *profileAdapter() { return m_profileAdapter; }
+     std::string GetMediaDeviceIDSalt();
+ 
+-#if QT_CONFIG(webengine_spellchecker)
+-    void FailedToLoadDictionary(const std::string &language) override;
+-#endif
+-
+     // Build/Re-build the preference service. Call when updating the storage
+     // data path.
+     void setupPrefService();
+diff --git a/src/core/content_client_qt.cpp b/src/core/content_client_qt.cpp
+index 67ed446e4b39384dc2fbf4a555d0b664a134c3dd..318675264963e0cb9559422e082eb46e084cf924 100644
+--- a/src/core/content_client_qt.cpp
++++ b/src/core/content_client_qt.cpp
+@@ -8,6 +8,7 @@
+ #include "base/files/file_util.h"
+ #include "base/json/json_string_value_serializer.h"
+ #include "base/logging.h"
++#include "base/memory/ref_counted_memory.h"
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/values.h"
+@@ -444,7 +445,7 @@ std::string_view ContentClientQt::GetDataResource(int resource_id,
+     return ui::ResourceBundle::GetSharedInstance().GetRawDataResourceForScale(resource_id, scale_factor);
+ }
+ 
+-base::RefCountedMemory *ContentClientQt::GetDataResourceBytes(int resource_id)
++scoped_refptr<base::RefCountedMemory> ContentClientQt::GetDataResourceBytes(int resource_id)
+ {
+     return ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(resource_id);
+ }
+diff --git a/src/core/content_client_qt.h b/src/core/content_client_qt.h
+index f9ae429794e05cdc459bf09904950c0997ac3e30..bc51bf382f1f167d580123ae2218ce26bcdb3aee 100644
+--- a/src/core/content_client_qt.h
++++ b/src/core/content_client_qt.h
+@@ -27,7 +27,7 @@ public:
+     void AddAdditionalSchemes(Schemes* schemes) override;
+ 
+     std::string_view GetDataResource(int, ui::ResourceScaleFactor) override;
+-    base::RefCountedMemory* GetDataResourceBytes(int resource_id) override;
++    scoped_refptr<base::RefCountedMemory> GetDataResourceBytes(int resource_id) override;
+     gfx::Image &GetNativeImageNamed(int resource_id) override;
+     std::u16string GetLocalizedString(int message_id) override;
+     blink::OriginTrialPolicy *GetOriginTrialPolicy() override;
+diff --git a/src/core/file_system_access/file_system_access_permission_context_qt.h b/src/core/file_system_access/file_system_access_permission_context_qt.h
+index d5bfd28267f3759c09970d224fb5df6b9c9a3750..887c08047a81d663dc3c3a5ead40cce54b8f5d8d 100644
+--- a/src/core/file_system_access/file_system_access_permission_context_qt.h
++++ b/src/core/file_system_access/file_system_access_permission_context_qt.h
+@@ -35,13 +35,13 @@ public:
+     // content::FileSystemAccessPermissionContext:
+     scoped_refptr<content::FileSystemAccessPermissionGrant>
+     GetReadPermissionGrant(const url::Origin &origin, const content::PathInfo &path_info,
+-                           HandleType handle_type, UserAction user_action) override;
++                           HandleType handle_type, AccessTrigger user_action) override;
+     scoped_refptr<content::FileSystemAccessPermissionGrant>
+     GetWritePermissionGrant(const url::Origin &origin, const content::PathInfo &path_info,
+-                            HandleType handle_type, UserAction user_action) override;
++                            HandleType handle_type, AccessTrigger user_action) override;
+     void ConfirmSensitiveEntryAccess(
+             const url::Origin &origin, const content::PathInfo &path_info,
+-            HandleType handle_type, UserAction user_action,
++            HandleType handle_type, AccessTrigger user_action,
+             content::GlobalRenderFrameHostId frame_id,
+             base::OnceCallback<void(SensitiveEntryResult)> callback) override;
+     void PerformAfterWriteChecks(std::unique_ptr<content::FileSystemAccessWriteItem> item,
+@@ -62,7 +62,7 @@ public:
+                                            EntriesAllowedByEnterprisePolicyCallback) override;
+ 
+     base::expected<void, std::string> CanShowFilePicker(content::RenderFrameHost*) override;
+-    bool IsFileTypeDangerous(const base::FilePath &path, const url::Origin &origin) override;
++    bool IsFileTypeDangerous(const base::FilePath &path) override;
+ 
+     void NavigatedAwayFromOrigin(const url::Origin &origin);
+     content::BrowserContext *profile() const { return m_profile; }
+@@ -78,7 +78,7 @@ private:
+ 
+     void DidConfirmSensitiveDirectoryAccess(
+             const url::Origin &origin, const base::FilePath &path, HandleType handle_type,
+-            UserAction user_action, content::GlobalRenderFrameHostId frame_id,
++            AccessTrigger user_action, content::GlobalRenderFrameHostId frame_id,
+             base::OnceCallback<void(SensitiveEntryResult)> callback, bool should_block);
+     bool AncestorHasActivePermission(const url::Origin &origin,
+                                      const base::FilePath &path,
+diff --git a/src/core/file_system_access/file_system_access_permission_context_qt.cpp b/src/core/file_system_access/file_system_access_permission_context_qt.cpp
+index e9654a20d14c74f34cca16ca552654563bdc671e..5eea821a28f8528225a9bc5d00d8e65274c14489 100644
+--- a/src/core/file_system_access/file_system_access_permission_context_qt.cpp
++++ b/src/core/file_system_access/file_system_access_permission_context_qt.cpp
+@@ -365,7 +365,7 @@ bool IsParentIgnoreCase(
+ 
+ bool ShouldBlockAccessToPath(const base::FilePath &check_path,
+                              HandleType handle_type,
+-                             FileSystemAccessPermissionContextQt::UserAction user_action)
++                             FileSystemAccessPermissionContextQt::AccessTrigger user_action)
+ {
+     DCHECK(!check_path.empty());
+     DCHECK(check_path.IsAbsolute());
+@@ -447,8 +447,9 @@ bool ShouldBlockAccessToPath(const base::FilePath &check_path,
+         }
+ 
+         if (suffix.type == BlockType::kBlockWrite &&
+-            user_action != FileSystemAccessPermissionContextQt::UserAction::kSave &&
+-            user_action != FileSystemAccessPermissionContextQt::UserAction::kDragAndDrop) {
++            user_action != FileSystemAccessPermissionContextQt::AccessTrigger::kSave &&
++            user_action != FileSystemAccessPermissionContextQt::AccessTrigger::kProgrammaticWrite &&
++            user_action != FileSystemAccessPermissionContextQt::AccessTrigger::kDragAndDrop) {
+           ++suffix_it;
+           continue;
+         }
+@@ -519,7 +520,7 @@ scoped_refptr<content::FileSystemAccessPermissionGrant>
+ FileSystemAccessPermissionContextQt::GetReadPermissionGrant(const url::Origin &origin,
+                                                             const content::PathInfo &path_info,
+                                                             HandleType handle_type,
+-                                                            UserAction user_action)
++                                                            AccessTrigger user_action)
+ {
+     auto &origin_state = m_origins[origin];
+     auto *&existing_grant = origin_state.read_grants[path_info.path];
+@@ -546,20 +547,20 @@ FileSystemAccessPermissionContextQt::GetReadPermissionGrant(const url::Origin &o
+     }
+ 
+     switch (user_action) {
+-    case UserAction::kOpen:
+-    case UserAction::kSave:
++    case AccessTrigger::kOpen:
++    case AccessTrigger::kSave:
+         // Open and Save dialog only grant read access for individual files.
+         if (handle_type == HandleType::kDirectory)
+             break;
+         Q_FALLTHROUGH();
+-    case UserAction::kDragAndDrop:
++    case AccessTrigger::kDragAndDrop:
+         // Drag&drop grants read access for all handles.
+         existing_grant->SetStatus(blink::mojom::PermissionStatus::GRANTED);
+         break;
+-    case UserAction::kLoadFromStorage:
++    case AccessTrigger::kLoadFromStorage:
++    case AccessTrigger::kProgrammaticRead:
++    case AccessTrigger::kProgrammaticWrite:
+         break;
+-    case UserAction::kNone:
+-        Q_UNREACHABLE();
+     }
+ 
+     return existing_grant;
+@@ -569,7 +570,7 @@ scoped_refptr<content::FileSystemAccessPermissionGrant>
+ FileSystemAccessPermissionContextQt::GetWritePermissionGrant(const url::Origin &origin,
+                                                              const content::PathInfo &path_info,
+                                                              HandleType handle_type,
+-                                                             UserAction user_action)
++                                                             AccessTrigger user_action)
+ {
+     auto &origin_state = m_origins[origin];
+     auto *&existing_grant = origin_state.write_grants[path_info.path];
+@@ -596,16 +597,16 @@ FileSystemAccessPermissionContextQt::GetWritePermissionGrant(const url::Origin &
+     }
+ 
+     switch (user_action) {
+-    case UserAction::kSave:
++    case AccessTrigger::kSave:
+         // Only automatically grant write access for save dialogs.
+         existing_grant->SetStatus(blink::mojom::PermissionStatus::GRANTED);
+         break;
+-    case UserAction::kOpen:
+-    case UserAction::kDragAndDrop:
+-    case UserAction::kLoadFromStorage:
++    case AccessTrigger::kOpen:
++    case AccessTrigger::kDragAndDrop:
++    case AccessTrigger::kLoadFromStorage:
++    case AccessTrigger::kProgrammaticRead:
++    case AccessTrigger::kProgrammaticWrite:
+         break;
+-    case UserAction::kNone:
+-        Q_UNREACHABLE();
+     }
+ 
+     return existing_grant;
+@@ -613,7 +614,7 @@ FileSystemAccessPermissionContextQt::GetWritePermissionGrant(const url::Origin &
+ 
+ void FileSystemAccessPermissionContextQt::ConfirmSensitiveEntryAccess(
+         const url::Origin &origin, const content::PathInfo &info,
+-        HandleType handle_type, UserAction user_action,
++        HandleType handle_type, AccessTrigger user_action,
+         content::GlobalRenderFrameHostId frame_id,
+         base::OnceCallback<void(SensitiveEntryResult)> callback)
+ {
+@@ -710,8 +711,7 @@ void FileSystemAccessPermissionContextQt::NavigatedAwayFromOrigin(const url::Ori
+     if (it == m_origins.end())
+         return;
+ 
+-    std::vector<content::WebContentsImpl *> list = content::WebContentsImpl::GetAllWebContents();
+-    for (content::WebContentsImpl *web_contents : list) {
++    for (content::WebContentsImpl *web_contents : content::WebContentsImpl::GetAllWebContents()) {
+         url::Origin web_contents_origin = url::Origin::Create(web_contents->GetLastCommittedURL());
+         // Found a tab for this origin, so early exit and don't revoke grants.
+         if (web_contents_origin == origin)
+@@ -726,7 +726,7 @@ void FileSystemAccessPermissionContextQt::NavigatedAwayFromOrigin(const url::Ori
+ }
+ 
+ void FileSystemAccessPermissionContextQt::DidConfirmSensitiveDirectoryAccess(
+-        const url::Origin &origin, const base::FilePath &path, HandleType handle_type, UserAction user_action,
++        const url::Origin &origin, const base::FilePath &path, HandleType handle_type, AccessTrigger user_action,
+         content::GlobalRenderFrameHostId frame_id,
+         base::OnceCallback<void(SensitiveEntryResult)> callback, bool should_block)
+ {
+@@ -795,7 +795,7 @@ base::expected<void, std::string> FileSystemAccessPermissionContextQt::CanShowFi
+     return base::ok();
+ }
+ 
+-bool FileSystemAccessPermissionContextQt::IsFileTypeDangerous(const base::FilePath &path, const url::Origin &origin)
++bool FileSystemAccessPermissionContextQt::IsFileTypeDangerous(const base::FilePath &path)
+ {
+     // Matching AwFileSystemAccessPermissionContext::IsFileTypeDangerous()
+     return false;
+diff --git a/src/core/net/ssl_host_state_delegate_qt.h b/src/core/net/ssl_host_state_delegate_qt.h
+index f185f5d63f3a434542fba309a030514266d9572f..6d22b99437836719a6fe9cb489ab0111c0fa65d9 100644
+--- a/src/core/net/ssl_host_state_delegate_qt.h
++++ b/src/core/net/ssl_host_state_delegate_qt.h
+@@ -8,6 +8,8 @@
+ #include "content/public/browser/ssl_host_state_delegate.h"
+ 
+ #include <map>
++#include <set>
++#include <utility>
+ #include <string>
+ 
+ namespace QtWebEngineCore {
+@@ -17,12 +19,12 @@ class CertPolicy
+ public:
+     CertPolicy();
+     ~CertPolicy();
+-    bool Check(const net::X509Certificate &cert, int error) const;
+-    void Allow(const net::X509Certificate &cert, int error);
++    bool Check(const net::X509Certificate &cert, net::Error error) const;
++    void Allow(const net::X509Certificate &cert, net::Error error);
+     bool HasAllowException() const { return m_allowed.size() > 0; }
+ 
+ private:
+-    std::map<net::SHA256HashValue, int> m_allowed;
++    std::set<std::pair<net::SHA256HashValue, net::Error>> m_allowed;
+ };
+ 
+ class SSLHostStateDelegateQt : public content::SSLHostStateDelegate
+@@ -33,9 +35,9 @@ public:
+     ~SSLHostStateDelegateQt();
+ 
+     // content::SSLHostStateDelegate implementation:
+-    void AllowCert(const std::string &, const net::X509Certificate &cert, int error, content::StoragePartition *storage_partition) override;
++    void AllowCert(const std::string &, const net::X509Certificate &cert, net::Error error, content::StoragePartition *storage_partition) override;
+     void Clear(base::RepeatingCallback<bool(const std::string&)> host_filter) override;
+-    CertJudgment QueryPolicy(const std::string &host, const net::X509Certificate &cert, int error, content::StoragePartition *web_contents) override;
++    CertJudgment QueryPolicy(const std::string &host, const net::X509Certificate &cert, net::Error error, content::StoragePartition *web_contents) override;
+     void HostRanInsecureContent(const std::string &host, InsecureContentType content_type) override;
+     bool DidHostRunInsecureContent(const std::string &host, InsecureContentType content_type) override;
+     void AllowHttpForHost(const std::string &host, content::StoragePartition *web_contents) override;
+diff --git a/src/core/net/ssl_host_state_delegate_qt.cpp b/src/core/net/ssl_host_state_delegate_qt.cpp
+index c1121f7a707462b66d626149e28a57bd021eed17..c24cee5c6a06e55c92cf6f7fe6bc7289d4e95f14 100644
+--- a/src/core/net/ssl_host_state_delegate_qt.cpp
++++ b/src/core/net/ssl_host_state_delegate_qt.cpp
+@@ -18,29 +18,22 @@ CertPolicy::~CertPolicy()
+ {
+ }
+ 
+-// For an allowance, we consider a given |cert| to be a match to a saved
+-// allowed cert if the |error| is an exact match to or subset of the errors
+-// in the saved CertStatus.
+-bool CertPolicy::Check(const net::X509Certificate &cert, int error) const
+-{
+-    net::SHA256HashValue fingerprint = cert.CalculateChainFingerprint256();
+-    auto allowed_iter = m_allowed.find(fingerprint);
+-    if ((allowed_iter != m_allowed.end()) && (allowed_iter->second & error) && ((allowed_iter->second & error) == error))
+-        return true;
+-    return false;
++// Chromium passes an individual net::Error for each decision.
++bool CertPolicy::Check(const net::X509Certificate &cert, net::Error error) const
++{
++    return m_allowed.contains({cert.CalculateChainFingerprint256(), error});
+ }
+ 
+-void CertPolicy::Allow(const net::X509Certificate &cert, int error)
++void CertPolicy::Allow(const net::X509Certificate &cert, net::Error error)
+ {
+-    net::SHA256HashValue fingerprint = cert.CalculateChainFingerprint256();
+-    m_allowed[fingerprint] |= error;
++    m_allowed.emplace(cert.CalculateChainFingerprint256(), error);
+ }
+ 
+ SSLHostStateDelegateQt::SSLHostStateDelegateQt() {}
+ 
+ SSLHostStateDelegateQt::~SSLHostStateDelegateQt() {}
+ 
+-void SSLHostStateDelegateQt::AllowCert(const std::string &host, const net::X509Certificate &cert, int error, content::StoragePartition *)
++void SSLHostStateDelegateQt::AllowCert(const std::string &host, const net::X509Certificate &cert, net::Error error, content::StoragePartition *)
+ {
+     m_certPolicyforHost[host].Allow(cert, error);
+ }
+@@ -63,12 +56,10 @@ void SSLHostStateDelegateQt::Clear(base::RepeatingCallback<bool(const std::strin
+     }
+ }
+ 
+-// Queries whether |cert| is allowed for |host| and |error|. Returns true in
+-// |expired_previous_decision| if a previous user decision expired immediately
+-// prior to this query, otherwise false.
++// Query the exception for this host, certificate chain and exact error.
+ content::SSLHostStateDelegate::CertJudgment SSLHostStateDelegateQt::QueryPolicy(const std::string &host,
+                                                                                 const net::X509Certificate &cert,
+-                                                                                int error, content::StoragePartition *)
++                                                                                net::Error error, content::StoragePartition *)
+ {
+     return m_certPolicyforHost[host].Check(cert, error) ? SSLHostStateDelegate::ALLOWED : SSLHostStateDelegate::DENIED;
+ }
+diff --git a/src/core/permission_manager_qt.h b/src/core/permission_manager_qt.h
+index db39351c106c4a98534114788f6878669c6db798..4d57b67aad8400ebdcc0cbf1a37c4b2c7a586bd8 100644
+--- a/src/core/permission_manager_qt.h
++++ b/src/core/permission_manager_qt.h
+@@ -65,8 +65,6 @@ public:
+ 
+     content::PermissionResult GetPermissionResultForWorker(const blink::mojom::PermissionDescriptorPtr&, content::RenderProcessHost *, const GURL &) override;
+ 
+-    content::PermissionResult GetPermissionResultForEmbeddedRequester(const blink::mojom::PermissionDescriptorPtr&, content::RenderFrameHost*, const url::Origin&) override;
+-
+     content::PermissionResult GetPermissionResultForOriginWithoutContext(const blink::mojom::PermissionDescriptorPtr&, const url::Origin&, const url::Origin&) override;
+ 
+     void ResetPermission(
+@@ -77,7 +75,7 @@ public:
+     void RequestPermissions(
+             content::RenderFrameHost *render_frame_host,
+             const content::PermissionRequestDescription &request_description,
+-            base::OnceCallback<void(const std::vector<content::PermissionResult>&)> callback) override;
++            base::OnceCallback<void(const std::vector<content::PermissionResult>&)> callback);
+ 
+     void RequestPermissionsFromCurrentDocument(
+             content::RenderFrameHost *render_frame_host,
+diff --git a/src/core/permission_manager_qt.cpp b/src/core/permission_manager_qt.cpp
+index 69903d0fcd9faa108136b1f4222296f4b295b635..bef3454254061285185570fbc5e8edb0b409c528 100644
+--- a/src/core/permission_manager_qt.cpp
++++ b/src/core/permission_manager_qt.cpp
+@@ -4,7 +4,7 @@
+ 
+ #include "permission_manager_qt.h"
+ 
+-#include "base/threading/thread_restrictions.h"
++#include "pref_service_adapter.h"
+ #include "content/browser/renderer_host/render_view_host_delegate.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/public/browser/permission_controller.h"
+@@ -59,7 +59,7 @@ static QWebEnginePermission::PermissionType toQt(blink::PermissionType type)
+     case blink::PermissionType::WINDOW_MANAGEMENT:
+     case blink::PermissionType::BACKGROUND_SYNC:
+     case blink::PermissionType::NUM:
+-    case blink::PermissionType::TOP_LEVEL_STORAGE_ACCESS:
++    case blink::PermissionType::PUBLIC_KEY_CREDENTIALS_REMOTE_CLIENT_DATA_JSON:
+     case blink::PermissionType::SPEAKER_SELECTION:
+         return QWebEnginePermission::PermissionType::Unsupported;
+     case blink::PermissionType::MIDI_SYSEX:
+@@ -294,7 +294,7 @@ PermissionManagerQt::PermissionManagerQt(ProfileAdapter *profileAdapter)
+         m_persistence = false;
+ 
+     {
+-        base::ScopedAllowBlocking allowBlock;
++        ScopedAllowBlockingForProfile allowBlock;
+         m_prefService = factory.Create(prefRegistry);
+     }
+ }
+@@ -581,7 +581,7 @@ void PermissionManagerQt::requestMediaPermissions(
+ 
+     content::PermissionRequestDescription description(
+             content::PermissionDescriptorUtil::CreatePermissionDescriptorForPermissionTypes(permissionTypesBlink),
+-            false, render_frame_host->GetLastCommittedOrigin().GetURL());
++            false);
+ 
+     RequestPermissions(render_frame_host, description, base::BindOnce([](
+                 std::vector<blink::PermissionType> permissionTypesBlink,
+@@ -645,7 +645,8 @@ void PermissionManagerQt::RequestPermissions(
+         const content::PermissionRequestDescription &requestDescription,
+         base::OnceCallback<void(const std::vector<content::PermissionResult>&)> callback)
+ {
+-    if (requestDescription.requesting_origin.is_empty()) {
++    const GURL requestingOrigin = frameHost->GetLastCommittedOrigin().GetURL();
++    if (requestingOrigin.is_empty()) {
+         std::move(callback).Run(std::vector<content::PermissionResult>(requestDescription.permissions.size(),
+             content::PermissionResult(blink::mojom::PermissionStatus::DENIED, content::PermissionStatusSource::UNSPECIFIED)));
+         return;
+@@ -671,7 +672,7 @@ void PermissionManagerQt::RequestPermissions(
+         blink::mojom::PermissionStatus permissionStatusBlink = getStatusFromSettings(
+             permissionTypeBlink, contentsDelegate->webEngineSettings());
+         if (permissionStatusBlink == blink::mojom::PermissionStatus::ASK) {
+-            const GURL &rorigin = requestDescription.requesting_origin;
++            const GURL &rorigin = requestingOrigin;
+             bool maybePreGranted = false;
+ 
+             if (!m_persistence) {
+@@ -718,7 +719,7 @@ void PermissionManagerQt::RequestPermissions(
+     }
+ 
+     int request_id = ++m_requestIdCount;
+-    const auto requestOrigin = toQt(requestDescription.requesting_origin);
++    const auto requestOrigin = toQt(requestingOrigin);
+     m_multiRequests.push_back(MultiRequest{ request_id,
+                                             blink::PermissionDescriptorToPermissionTypes(requestDescription.permissions),
+                                             requestOrigin,
+@@ -826,17 +827,6 @@ content::PermissionResult PermissionManagerQt::GetPermissionResultForWorker(
+     return content::PermissionResult(status, content::PermissionStatusSource::UNSPECIFIED);
+ }
+ 
+-content::PermissionResult PermissionManagerQt::GetPermissionResultForEmbeddedRequester(
+-        const blink::mojom::PermissionDescriptorPtr &permission,
+-        content::RenderFrameHost *render_frame_host,
+-        const url::Origin &requesting_origin)
+-{
+-    blink::mojom::PermissionStatus status =
+-        GetPermissionStatus(permission, requesting_origin.GetURL(),
+-                               render_frame_host->GetLastCommittedOrigin().GetURL());
+-    return content::PermissionResult(status, content::PermissionStatusSource::UNSPECIFIED);
+-}
+-
+ content::PermissionResult PermissionManagerQt::GetPermissionResultForOriginWithoutContext(
+         const blink::mojom::PermissionDescriptorPtr &permission,
+         const url::Origin &requesting_origin,
+diff --git a/src/core/extensions/extension_system_qt.h b/src/core/extensions/extension_system_qt.h
+index 5658a039aac1d74d832ef2fffe305a35c89e635e..dda137b2de331b4f9da3e7c433985a665b277967 100644
+--- a/src/core/extensions/extension_system_qt.h
++++ b/src/core/extensions/extension_system_qt.h
+@@ -70,7 +70,6 @@ public:
+     AppSorting *app_sorting() override;
+ 
+     ContentVerifier *content_verifier() override;
+-    std::unique_ptr<ExtensionSet> GetDependentExtensions(const Extension *extension) override;
+ 
+     void Init(bool extensions_enabled);
+ 
+diff --git a/src/core/favicon_driver_qt.cpp b/src/core/favicon_driver_qt.cpp
+index d96dfafc96ac7a51c4b0d133741aa1ea754e4091..9101e2fd5c0942b369860dfafb29ce93c9c537a9 100644
+--- a/src/core/favicon_driver_qt.cpp
++++ b/src/core/favicon_driver_qt.cpp
+@@ -57,7 +57,7 @@ void FaviconDriverQt::CreateForWebContents(content::WebContents *webContents,
+ // static
+ FaviconDriverQt *FaviconDriverQt::GetForBrowserContext(content::BrowserContext *context)
+ {
+-    for (auto *webContents : content::WebContentsImpl::GetAllWebContents())
++    for (content::WebContentsImpl *webContents : content::WebContentsImpl::GetAllWebContents())
+         if (webContents->GetBrowserContext() == context) {
+             return FromWebContents(webContents);
+         }
+diff --git a/src/core/extensions/extensions_browser_client_qt.h b/src/core/extensions/extensions_browser_client_qt.h
+index 5d96e9cb521e52b32216ce73cdb3bbd1e4312d68..e1e2088a9dfda5f3fa67d6d3778ba249b0de4d6f 100644
+--- a/src/core/extensions/extensions_browser_client_qt.h
++++ b/src/core/extensions/extensions_browser_client_qt.h
+@@ -46,14 +46,13 @@ public:
+     bool AllowCrossRendererResourceLoad(const network::ResourceRequest &request,
+                                         network::mojom::RequestDestination destination,
+                                         ui::PageTransition page_transition,
+-                                        int child_id,
++                                        content::ChildProcessId child_id,
+                                         bool is_incognito,
+                                         const Extension *extension,
+                                         const ExtensionSet &extensions,
+                                         const ProcessMap &process_map,
+                                         const GURL& upstream_url) override;
+ 
+-    PrefService *GetPrefServiceForContext(content::BrowserContext *context) override;
+     void GetEarlyExtensionPrefsObservers(content::BrowserContext *context,
+                                          std::vector<EarlyExtensionPrefsObserver *> *observers) const override;
+     ProcessManagerDelegate *GetProcessManagerDelegate() const override;
+@@ -71,7 +70,7 @@ public:
+     GetComponentExtensionResourceManager() override;
+     void BroadcastEventToRenderers(events::HistogramValue histogram_value,
+                                    const std::string &event_name,
+-                                   base::ListValue args,
++                                   scoped_refptr<const EventArgs> args,
+                                    bool dispatch_to_off_the_record_profiles) override;
+     ExtensionCache *GetExtensionCache() override;
+     bool IsBackgroundUpdateAllowed() override;
+@@ -94,7 +93,8 @@ public:
+                                         const base::FilePath &resource_relative_path,
+                                         int resource_id,
+                                         scoped_refptr<net::HttpResponseHeaders> headers,
+-                                        mojo::PendingRemote<network::mojom::URLLoaderClient> client) override;
++                                        mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++                                        content::BrowserContext *browser_context) override;
+ 
+     // Returns the locale used by the application.
+     std::string GetApplicationLocale() override;
+diff --git a/src/core/web_contents_delegate_qt.h b/src/core/web_contents_delegate_qt.h
+index 8e075526b3ce645e8affd72a7d82894e7a19a252..bddb62e3cf93adb85911a9e3b806e6de5edd428c 100644
+--- a/src/core/web_contents_delegate_qt.h
++++ b/src/core/web_contents_delegate_qt.h
+@@ -93,7 +93,7 @@ public:
+     void LoadProgressChanged(double progress) override;
+     bool HandleKeyboardEvent(content::WebContents *source, const input::NativeWebKeyboardEvent &event) override;
+     std::unique_ptr<content::ColorChooser> OpenColorChooser(content::WebContents *source, SkColor color, const std::vector<blink::mojom::ColorSuggestionPtr> &suggestions) override;
+-    void WebContentsCreated(content::WebContents *source_contents, int opener_render_process_id, int opener_render_frame_id,
++    void WebContentsCreated(content::WebContents *source_contents, const content::GlobalRenderFrameHostId &opener_id,
+                             const std::string &frame_name, const GURL &target_url, content::WebContents *new_contents) override;
+     content::JavaScriptDialogManager *GetJavaScriptDialogManager(content::WebContents *source) override;
+     void EnterFullscreenModeForTab(content::RenderFrameHost *requesting_frame, const blink::mojom::FullscreenOptions &options) override;
+@@ -104,7 +104,7 @@ public:
+                         const blink::mojom::FileChooserParams& params) override;
+     bool DidAddMessageToConsole(content::WebContents *source, blink::mojom::ConsoleMessageLevel log_level,
+                                 const std::u16string &message, int32_t line_no, const std::u16string &source_id) override;
+-    void FindReply(content::WebContents *source, int request_id, int number_of_matches, const gfx::Rect& selection_rect, int active_match_ordinal, bool final_update) override;
++    void DidReceiveFindReply(int request_id, int number_of_matches, const gfx::Rect& selection_rect, int active_match_ordinal, bool final_update) override;
+     void RequestMediaAccessPermission(content::WebContents *web_contents,
+                                       const content::MediaStreamRequest &request,
+                                       content::MediaResponseCallback callback) override;
+diff --git a/src/core/web_contents_delegate_qt.cpp b/src/core/web_contents_delegate_qt.cpp
+index 68bacbbe005b5894bf97091e471199468ab8de34..a2a329d15795909138793e9b9af7ba7ea4596921 100644
+--- a/src/core/web_contents_delegate_qt.cpp
++++ b/src/core/web_contents_delegate_qt.cpp
+@@ -578,7 +578,7 @@ void WebContentsDelegateQt::DidFinishLoad(content::RenderFrameHost* render_frame
+ }
+ 
+ void WebContentsDelegateQt::WebContentsCreated(content::WebContents * /*source_contents*/,
+-                                               int /*opener_render_process_id*/, int /*opener_render_frame_id*/,
++                                               const content::GlobalRenderFrameHostId &/*opener_id*/,
+                                                const std::string &/*frame_name*/,
+                                                const GURL &/*target_url*/, content::WebContents *newContents)
+ {
+@@ -665,9 +665,9 @@ bool WebContentsDelegateQt::DidAddMessageToConsole(content::WebContents *source,
+     return false;
+ }
+ 
+-void WebContentsDelegateQt::FindReply(content::WebContents *source, int request_id, int number_of_matches, const gfx::Rect& selection_rect, int active_match_ordinal, bool final_update)
++void WebContentsDelegateQt::DidReceiveFindReply(int request_id, int number_of_matches, const gfx::Rect& selection_rect, int active_match_ordinal, bool final_update)
+ {
+-    m_findTextHelper->handleFindReply(source, request_id, number_of_matches, selection_rect, active_match_ordinal, final_update);
++    m_findTextHelper->handleFindReply(web_contents(), request_id, number_of_matches, selection_rect, active_match_ordinal, final_update);
+ }
+ 
+ static void processMediaAccessRequest(content::WebContents *webContents,
+diff --git a/src/core/pref_service_adapter.h b/src/core/pref_service_adapter.h
+index ece156b7431b6dfb650105a0d2b4d3b1813d9974..23e9346a434cf29dcb0b97973c57081bdab2d822 100644
+--- a/src/core/pref_service_adapter.h
++++ b/src/core/pref_service_adapter.h
+@@ -5,9 +5,14 @@
+ #ifndef PREF_SERVICE_ADAPTER_H
+ #define PREF_SERVICE_ADAPTER_H
+ 
++#include "base/threading/thread_restrictions.h"
+ #include "components/prefs/pref_service.h"
+ #include "qtwebenginecoreglobal_p.h"
+ 
++// Qt supplies the profile implementation. Use Chromium's profile-specific
++// scope for synchronous profile storage without changing the shared base SDK.
++class ScopedAllowBlockingForProfile : public base::ScopedAllowBlocking {};
++
+ namespace QtWebEngineCore {
+ 
+ class ProfileAdapter;
+diff --git a/src/core/web_contents_adapter.cpp b/src/core/web_contents_adapter.cpp
+index 2aa805cf7d145cebbce9438aa03358fd757c82e9..9d112faa069ba0ed4ba587614138268262f242e7 100644
+--- a/src/core/web_contents_adapter.cpp
++++ b/src/core/web_contents_adapter.cpp
+@@ -34,7 +34,8 @@
+ #include "base/task/sequence_manager/sequence_manager_impl.h"
+ #include "base/task/sequence_manager/thread_controller_with_message_pump_impl.h"
+ #include "base/values.h"
+-#include "chrome/browser/tab_contents/form_interaction_tab_helper.h"
++#include "components/performance_manager/public/graph/page_node.h"
++#include "components/performance_manager/public/performance_manager.h"
+ #include "components/autofill/core/browser/foundations/autofill_manager.h"
+ #include "components/autofill/content/browser/content_autofill_driver_factory.h"
+ #include "components/embedder_support/user_agent_utils.h"
+@@ -2173,7 +2174,8 @@ WebContentsAdapter::LifecycleState WebContentsAdapter::determineRecommendedState
+         return LifecycleState::Frozen;
+ 
+     // Form input is not saved.
+-    if (FormInteractionTabHelper::FromWebContents(m_webContents.get())->had_form_interaction())
++    const auto pageNode = performance_manager::PerformanceManager::GetPrimaryPageNodeForWebContents(m_webContents.get());
++    if (!pageNode || pageNode->HadFormInteraction())
+         return LifecycleState::Frozen;
+ 
+     // Do not discard PDFs as they might contain entry that is not saved and they
+diff --git a/src/core/devtools_manager_delegate_qt.h b/src/core/devtools_manager_delegate_qt.h
+index f39de99cd3eba57f7ce7fd6a73605ac608f022cf..3eb9aa496833950d7f9d56fa08616c2ff7c8f5b0 100644
+--- a/src/core/devtools_manager_delegate_qt.h
++++ b/src/core/devtools_manager_delegate_qt.h
+@@ -44,7 +44,6 @@ public:
+     std::string GetDiscoveryPageHTML() override;
+     bool HasBundledFrontendResources() override;
+ 
+-    void Initialized(const net::IPEndPoint *ip_address) override;
+     void HandleCommand(content::DevToolsAgentHostClientChannel *channel,
+                        base::span<const uint8_t> message, NotHandledCallback callback) override;
+ };
+diff --git a/src/core/devtools_manager_delegate_qt.cpp b/src/core/devtools_manager_delegate_qt.cpp
+index 50dc268254c29e74c834a2a834ce0b12fa0f5edc..c006b776897c01601d4897f56fee4aa3fa3885a8 100644
+--- a/src/core/devtools_manager_delegate_qt.cpp
++++ b/src/core/devtools_manager_delegate_qt.cpp
+@@ -37,8 +37,13 @@ public:
+ private:
+     std::unique_ptr<net::ServerSocket> CreateForHttpServer() override {
+         std::unique_ptr<net::ServerSocket> socket(new net::TCPServerSocket(nullptr, net::NetLogSource()));
+-        if (socket->ListenWithAddressAndPort(m_address, m_port, m_backlog) != net::OK)
+-            return std::unique_ptr<net::ServerSocket>();
++        if (socket->ListenWithAddressAndPort(m_address, m_port, m_backlog) != net::OK) {
++            qWarning("Could not start the inspector server on the requested address");
++            return nullptr;
++        }
++        net::IPEndPoint endpoint;
++        if (socket->GetLocalAddress(&endpoint) == net::OK)
++            qDebug("Remote debugging server listening on http://%s", endpoint.ToString().c_str());
+ 
+         return socket;
+     }
+@@ -129,17 +134,6 @@ void DevToolsServerQt::stop()
+     m_isStarted = false;
+ }
+ 
+-void DevToolsManagerDelegateQt::Initialized(const net::IPEndPoint *ip_address)
+-{
+-    if (ip_address && ip_address->address().size()) {
+-        qDebug("Remote debugging server started successfully. "
+-               "Try pointing a Chromium-based browser to http://%s",
+-               ip_address->ToString().c_str());
+-    }
+-    else
+-        qWarning("Couldn't start the inspector server on bind address. In case of invalid input, try something like: \"12345\" or \"192.168.2.14:12345\" (with the address of one of this host's interface).");
+-}
+-
+ void DevToolsManagerDelegateQt::HandleCommand(content::DevToolsAgentHostClientChannel *channel,
+                                               base::span<const uint8_t> message,
+                                               NotHandledCallback callback)
+diff --git a/src/core/media_capture_devices_dispatcher.h b/src/core/media_capture_devices_dispatcher.h
+index 225dd175337adc7031d8c18991e2836462cedc36..e70963d98ca31ae8e2839e4be2011802ccd1f333 100644
+--- a/src/core/media_capture_devices_dispatcher.h
++++ b/src/core/media_capture_devices_dispatcher.h
+@@ -45,7 +45,7 @@ private:
+                                     blink::mojom::MediaStreamType stream_type,
+                                     content::MediaRequestState state) override;
+ 
+-    void OnCreatingAudioStream(int /*render_process_id*/, int /*render_frame_id*/) override {}
++    void OnCreatingAudioStream(content::ChildProcessId /*render_process_id*/, int /*render_frame_id*/) override {}
+     void OnSetCapturingLinkSecured(int /*render_process_id*/,
+                                    int /*render_frame_id*/,
+                                    int /*page_request_id*/,
+diff --git a/src/core/web_contents_view_qt.h b/src/core/web_contents_view_qt.h
+index 071c02778c1c853d8e317168d0cea545469ccc81..8bf33fb5a07ed5a129a7227d66cbce3895ac6b34 100644
+--- a/src/core/web_contents_view_qt.h
++++ b/src/core/web_contents_view_qt.h
+@@ -90,7 +90,8 @@ public:
+                        const gfx::Vector2d &cursor_offset, const gfx::Rect &drag_obj_rect,
+                        const blink::mojom::DragEventSourceInfo &event_info) override;
+ 
+-    void UpdateDragOperation(ui::mojom::DragOperation dragOperation, bool document_is_handling_drag) override;
++    void UpdateDragOperation(ui::mojom::DragOperation dragOperation, bool document_is_handling_drag,
++                             content::RenderWidgetHostImpl *source_rwh) override;
+ 
+     void ShowContextMenu(content::RenderFrameHost &, const content::ContextMenuParams &params) override;
+ 
+diff --git a/src/core/printing/pdf_document_helper_client_qt.h b/src/core/printing/pdf_document_helper_client_qt.h
+index 4ad6ae87285d80bc5671a03077aa14c49081e4f1..77a60df2901ef6c62435614b56c7dc1a09583e3a 100644
+--- a/src/core/printing/pdf_document_helper_client_qt.h
++++ b/src/core/printing/pdf_document_helper_client_qt.h
+@@ -19,8 +19,8 @@ public:
+ private:
+     // pdf::PDFDocumentHelperClient:
+     void OnSaveURL() override {}
+-    void SetPluginCanSave(content::RenderFrameHost *render_frame_host, bool can_save) override;
+-    void UpdateContentRestrictions(content::RenderFrameHost *, int) override;
++    void SetPluginCanSave(content::RenderFrameHost &render_frame_host, bool can_save) override;
++    void UpdateContentRestrictions(content::RenderFrameHost &, int) override;
+ };
+ 
+ #endif // PDF_DOCUMENT_HELPER_CLIENT_QT_H
+diff --git a/src/core/web_contents_view_qt.cpp b/src/core/web_contents_view_qt.cpp
+index dda1ba6cee384fd3133def19624bad3c810bbc99..cfaccb12816f2f3d316d0e063d093baaa615a532 100644
+--- a/src/core/web_contents_view_qt.cpp
++++ b/src/core/web_contents_view_qt.cpp
+@@ -260,7 +260,8 @@ void WebContentsViewQt::StartDragging(content::RenderFrameHost &source_rfh,
+ #endif // QT_CONFIG(draganddrop)
+ }
+ 
+-void WebContentsViewQt::UpdateDragOperation(ui::mojom::DragOperation dragOperation, bool document_is_handling_drag)
++void WebContentsViewQt::UpdateDragOperation(ui::mojom::DragOperation dragOperation, bool document_is_handling_drag,
++                             content::RenderWidgetHostImpl *source_rwh)
+ {
+ #if QT_CONFIG(draganddrop)
+     m_client->webContentsAdapter()->updateDragAction(int(dragOperation), document_is_handling_drag);
+diff --git a/src/core/printing/pdf_document_helper_client_qt.cpp b/src/core/printing/pdf_document_helper_client_qt.cpp
+index 1112e4ad92e221e79a979aa59d4d8f06674aea7c..6f9c10c9fdfd6e0a0bc98f5ac74608a308de9cb1 100644
+--- a/src/core/printing/pdf_document_helper_client_qt.cpp
++++ b/src/core/printing/pdf_document_helper_client_qt.cpp
+@@ -11,13 +11,13 @@
+ PDFDocumentHelperClientQt::PDFDocumentHelperClientQt() = default;
+ PDFDocumentHelperClientQt::~PDFDocumentHelperClientQt() = default;
+ 
+-void PDFDocumentHelperClientQt::SetPluginCanSave(content::RenderFrameHost *render_frame_host, bool can_save)
++void PDFDocumentHelperClientQt::SetPluginCanSave(content::RenderFrameHost &render_frame_host, bool can_save)
+ {
+-    auto *guest_view = extensions::MimeHandlerViewGuest::FromRenderFrameHost(render_frame_host);
++    auto *guest_view = extensions::MimeHandlerViewGuest::FromRenderFrameHost(&render_frame_host);
+     if (guest_view)
+         guest_view->SetPluginCanSave(can_save);
+ }
+ 
+-void PDFDocumentHelperClientQt::UpdateContentRestrictions(content::RenderFrameHost *, int)
++void PDFDocumentHelperClientQt::UpdateContentRestrictions(content::RenderFrameHost &, int)
+ {
+ }
+diff --git a/src/core/printing/print_view_manager_base_qt.h b/src/core/printing/print_view_manager_base_qt.h
+index e69cfc81118e823bebe4a5dc82a4a44dee2a5ec7..8f35ec52524a73849a48c04cfd3c814c4c077d2f 100644
+--- a/src/core/printing/print_view_manager_base_qt.h
++++ b/src/core/printing/print_view_manager_base_qt.h
+@@ -42,7 +42,6 @@ public:
+     void DidPrintDocument(printing::mojom::DidPrintDocumentParamsPtr params,
+                           DidPrintDocumentCallback callback) override;
+     void GetDefaultPrintSettings(GetDefaultPrintSettingsCallback callback) override;
+-    void UpdatePrintSettings(base::DictValue, UpdatePrintSettingsCallback) override;
+     void IsPrintingEnabled(IsPrintingEnabledCallback callback) override;
+     void ScriptedPrint(printing::mojom::ScriptedPrintParamsPtr,
+                        printing::mojom::PrintManagerHost::ScriptedPrintCallback) override;
+@@ -52,6 +51,7 @@ public:
+ protected:
+     explicit PrintViewManagerBaseQt(content::WebContents*);
+ 
++    void UpdatePrintSettings(base::DictValue, GetPrintPreviewParamsCallback);
+     void SetPrintingRFH(content::RenderFrameHost* rfh);
+ 
+     // Cancels the print job.
+diff --git a/src/core/printing/print_view_manager_qt.h b/src/core/printing/print_view_manager_qt.h
+index f429cc2b969457ce549a9b538d9a4352e43ec52d..e96b53d486314e1bc1ffdb66706aba7144d0c1ce 100644
+--- a/src/core/printing/print_view_manager_qt.h
++++ b/src/core/printing/print_view_manager_qt.h
+@@ -17,6 +17,7 @@
+ #include "components/prefs/pref_member.h"
+ #include "components/printing/common/print.mojom.h"
+ #include "content/public/browser/web_contents_user_data.h"
++#include "mojo/public/cpp/bindings/associated_receiver.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+ 
+ #include <QSharedPointer>
+@@ -30,6 +31,7 @@ QT_END_NAMESPACE
+ namespace QtWebEngineCore {
+ class PrintViewManagerQt
+         : public PrintViewManagerBaseQt
++        , public printing::mojom::PrintPreviewUI
+         , public content::WebContentsUserData<PrintViewManagerQt>
+ {
+ public:
+@@ -65,14 +67,25 @@ protected:
+ 
+     // mojom::PrintManagerHost:
+     void SetupScriptedPrintPreview(SetupScriptedPrintPreviewCallback callback) override;
+-    void ShowScriptedPrintPreview(bool source_is_modifiable) override;
++    void GetPrintPreviewParams(GetPrintPreviewParamsCallback callback) override;
++    void ShowScriptedPrintPreview() override;
+     void RequestPrintPreview(printing::mojom::RequestPrintPreviewParamsPtr params) override;
+     void CheckForCancel(const base::UnguessableToken &, int32_t request_id,
+                         CheckForCancelCallback callback) override;
++    // Qt consumes the complete PDF and has no page-by-page preview UI.
++    void SetOptionsFromDocument(printing::mojom::OptionsFromDocumentParamsPtr, int32_t) override {}
++    void DidPrepareDocumentForPreview(int32_t, int32_t) override {}
++    void DidPreviewPage(printing::mojom::DidPreviewPageParamsPtr, int32_t) override {}
++    void DidGetDefaultPageLayout(printing::mojom::PageSizeMarginsPtr, const gfx::RectF &, bool, bool, int32_t) override {}
++    void DidStartPreview(printing::mojom::DidStartPreviewParamsPtr, int32_t) override {}
++    void PrintPreviewFailed(int32_t cookie, int32_t requestId) override;
++    void PrintPreviewCancelled(int32_t cookie, int32_t requestId) override { PrintPreviewFailed(cookie, requestId); }
++    void PrinterSettingsInvalid(int32_t cookie, int32_t requestId) override { PrintPreviewFailed(cookie, requestId); }
+     void MetafileReadyForPrinting(printing::mojom::DidPreviewDocumentParamsPtr params,
+-                                  int32_t preview_ui_id) override;
++                                  int32_t requestId) override;
+     void SetAccessibilityTree(int32_t, const ui::AXTreeUpdate &) override;
+ private:
++    void cancelPdf();
+     void resetPdfState();
+ 
+     void PrintPreviewDone();
+@@ -84,6 +97,7 @@ private:
+     PrintToPDFCallback m_pdfPrintCallback;
+     PrintToPDFFileCallback m_pdfSaveCallback;
+     base::DictValue m_printSettings;
++    mojo::AssociatedReceiver<printing::mojom::PrintPreviewUI> m_previewReceiver{this};
+ 
+     friend class content::WebContentsUserData<PrintViewManagerQt>;
+ };

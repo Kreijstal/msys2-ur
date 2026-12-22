@@ -70,6 +70,8 @@ def apply():
     if shared != SHARED:
         raise ValueError(f"Electron changed its common patch list: {SHARED - shared}")
     patch("0002-electron-node-mingw.patch")
+    patch("0003-electron-rolldown.patch")
+    patch("0004-node-probe.patch")
     print(f"Applied {count} Electron patches and the MinGW port")
 
 

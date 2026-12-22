@@ -18,6 +18,10 @@ test -f v8/include/v8.h
     cd "$additions"
     printf '%s  %s\n' 4f3d1ccd83b85fd97f81529ee8ffeded26ed179ee23bbec82e54df5a78c4af9c \
         _webengine_api_features.json | sha256sum -c -
+    printf '%s  %s\n' b9316ccc86e6ee575e49be32f4b9cfc240cb83dc4d03ff8ea0b1fc52117f25b6 \
+        chrome/browser/profiles/profile.h \
+        a92c9e0e930266af9c1cdbab266f673cfbe0c3c1f5b44d67aedc8dda2991975e \
+        chrome/browser/profiles/profile.cc | sha256sum -c -
     cd qtwebengine
     hash=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --binary | sha256sum)
     test "${hash%% *}" = d6d2f9b1370dc13ac52c8dbea5a1d690563cfa7c80ee507f81dcc447c99f6ea6
@@ -25,6 +29,8 @@ test -f v8/include/v8.h
 source "$here/url-patches.sh"
 qt_url_patches "$additions"
 cp -r "$additions/qtwebengine" .
+# The Qt profile class delegates preferences and private browsing to Qt.
+cp "$additions"/chrome/browser/profiles/profile.{cc,h} chrome/browser/profiles/
 cp "$additions/_webengine_api_features.json" extensions/common/api/
 patch --binary --batch -s -F0 -Np1 -i "$here/0003-chromium-qtcore.patch"
 patch --binary --batch -s -F0 -Np1 -i "$here/0005-cookie-filter.patch"

@@ -9,14 +9,18 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import check_electron
 import check_graph
+import check_objects
+import compare_sources
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 V8 = REPO / "mingw-w64-v8-c160"
 BASE = REPO / "mingw-w64-chromium-base-c160"
+QT = REPO / "tests/qt6-webengine/chromium-160"
 VERSION = "160.0.8195.45"
 REVISION = "0270a46d728e10b4a1c09f079da0fcf6b4bd2ff8"
 ARCHIVE = "5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524"
@@ -52,8 +56,42 @@ def recipe(directory):
 
 
 class SharedSources(unittest.TestCase):
+    def test_base_input_manifest(self):
+        sdk = load_module(BASE / "sdk.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out, source = root / "out", root / "src"
+            out.mkdir()
+            source.mkdir()
+            deps = (
+                "obj/test.o: #deps 5, deps mtime 123 (VALID)\n"
+                "    ../src/base/test.cc\n    gen/base/flags.h\n"
+                "    ../src/base/test.cc\n    ../src/base/../base/test.cc\n"
+                "    ../other/unused.h\n"
+            )
+            with patch.object(
+                sdk.subprocess, "run", return_value=SimpleNamespace(stdout=deps)
+            ):
+                self.assertEqual(
+                    sdk.compiled_inputs(out, source),
+                    {"source": {"base/test.cc"}, "gen": {"base/flags.h"}},
+                )
+
+    def test_base_runtime_dependencies(self):
+        deps = {path for kind, path in recipe(BASE) if kind == "dep"}
+        for package in (
+            "cc-libs",
+            "double-conversion",
+            "icu",
+            "re2",
+            "snappy",
+            "zlib",
+            "zstd",
+        ):
+            self.assertIn(f"mingw-w64-ucrt-x86_64-{package}", deps)
+
     def test_recipes_use_one_archive_and_pinned_local_inputs(self):
-        for directory in (BASE, V8, HERE / "chromium", HERE / "electron"):
+        for directory in (BASE, V8, HERE / "chromium", HERE / "electron", QT):
             with self.subTest(directory=directory):
                 sources = recipe(directory)
                 self.assertEqual(
@@ -73,7 +111,7 @@ class SharedSources(unittest.TestCase):
                 deps = [path for kind, path in sources if kind == "dep"]
                 if directory != V8:
                     self.assertIn("mingw-w64-ucrt-x86_64-v8-c160=16.0.141.27", deps)
-                if directory.parent == HERE:
+                if directory.parent == HERE or directory == QT:
                     self.assertIn(
                         f"mingw-w64-ucrt-x86_64-chromium-base-c160={VERSION}", deps
                     )
@@ -81,6 +119,20 @@ class SharedSources(unittest.TestCase):
                         'source "${_integration}/prepare.sh"',
                         (directory / "PKGBUILD").read_text(),
                     )
+
+    def test_qt_only_downloads_its_own_chromium_additions(self):
+        sources = [path for kind, path in recipe(QT) if kind != "dep"]
+        additions = [p for p in sources if "qt/qtwebengine-chromium/" in p]
+        self.assertEqual(len(additions), 52)
+        self.assertEqual(len({p.split("::")[0] for p in additions}), 52)
+        for path in additions:
+            self.assertRegex(
+                path,
+                r"/(commit/[a-f0-9]{40}\.patch|chromium/qtwebengine/.+|"
+                r"chromium/chrome/browser/profiles/profile\.(?:cc|h)|"
+                r"chromium/extensions/common/api/_webengine_api_features\.json)$",
+            )
+        self.assertFalse(any("thirdparty" in path for path in sources))
 
     def test_shared_profiles(self):
         self.assertIn(
@@ -99,6 +151,7 @@ class SharedSources(unittest.TestCase):
                 [*render, product, HERE / "electron/args.gn"], text=True
             )
             self.assertIn("use_system_v8=true", flags)
+            self.assertNotRegex(flags, r'jumbo_build_excluded\s*=.*"//base:base"')
             self.assertIn("v8_embedder_data_array_size=40", flags)
             self.assertIn('v8_embedder_string="-electron.27ffcd7390799f67"', flags)
             self.assertIn("/share/chromium-base-c160/sdk.gni", flags)
@@ -132,6 +185,78 @@ class SharedSources(unittest.TestCase):
             ):
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     gate.check_identity({**manifest, key: value}, root)
+
+
+class ApplicationStaging(unittest.TestCase):
+    def stage(self, root, product, dest, *, success=True):
+        helper = "_stage_browser" if product == "chromium" else "_stage_electron"
+        result = subprocess.run(
+            [
+                "bash",
+                "-ec",
+                """
+                MINGW_PACKAGE_PREFIX=mingw-w64-ucrt-x86_64
+                MINGW_PREFIX=/ucrt64
+                source ./PKGBUILD
+                srcdir=$1
+                "$2" "$3"
+                """,
+                "--",
+                str(root),
+                helper,
+                str(dest),
+            ],
+            cwd=HERE / product,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0 if success else 1)
+
+    def test_isolated_staging(self):
+        shared = {
+            "chrome_100_percent.pak",
+            "chrome_200_percent.pak",
+            "resources.pak",
+            "locales/en-US.pak",
+        }
+        electron = check_graph.ELECTRON_FILES | {"resources/default_app.asar"}
+        browser = check_graph.CHROME_FILES
+        angle = {"libEGL.dll", "libGLESv2.dll"}
+        external = {
+            "base-c160.dll",
+            "libv8-c160.dll",
+            "vk_swiftshader.dll",
+            "vulkan-1.dll",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "out"
+            for name in shared | electron | browser | angle | external:
+                file = out / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            flags = out / "gen/ui/gl/buildflags.h"
+            flags.parent.mkdir(parents=True)
+            for product, static, files in (
+                ("chromium", 0, browser | angle),
+                ("chromium", 1, browser),
+                ("electron", 0, electron | angle | {"version"}),
+            ):
+                with self.subTest(product=product, static=static):
+                    dest = root / f"{product}-{static}"
+                    flags.write_text(
+                        f"#define BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() ({static})\n"
+                    )
+                    self.stage(root, product, dest)
+                    installed = {
+                        f.relative_to(dest).as_posix()
+                        for f in dest.rglob("*")
+                        if f.is_file()
+                    }
+                    self.assertEqual(installed, files | shared)
+            for product, subdir in (("electron", "resources"), ("chromium", "locales")):
+                with self.subTest(product=product, private_dll=True):
+                    (out / subdir / "private-C160.DLL").touch()
+                    self.stage(root, product, root / product, success=False)
 
 
 class ElectronBuild(unittest.TestCase):
@@ -179,7 +304,172 @@ class ElectronBuild(unittest.TestCase):
                 )
 
 
+class SourceComparison(unittest.TestCase):
+    def test_qt_makepkg_layout(self):
+        relative = "url/url_util.cc"
+        for root in (
+            "../chromium-160.0.8195.45",
+            "../../../../../../qtwebengine-" + "a" * 40 + "/src/3rdparty/chromium",
+        ):
+            matched = compare_sources.SOURCE.fullmatch(root + "/" + relative)
+            self.assertEqual(matched[1], relative)
+
+    def test_isolated_compilation(self):
+        target = "obj/electron/electron_lib/node_main.o"
+        line = f"g++ -MD -MF {target}.d -DFLAG=1 -c ../src/node_main.cc -o {target}"
+        with patch.object(check_objects.subprocess, "check_output", return_value=line):
+            commands = check_objects.commands(Path("."), "electron", ["node_main"])
+            self.assertEqual(
+                commands, {"node_main": "g++ -DFLAG=1 -c ../src/node_main.cc"}
+            )
+            with self.assertRaisesRegex(ValueError, "Unknown"):
+                check_objects.commands(Path("."), "chromium", ["node_main"])
+        self.assertEqual(
+            check_objects.missing(
+                "test.o: a.h b.h gen/c.h dawn/dawn_version.h",
+                {
+                    "gen/b.h",
+                    "gen/c.h",
+                    "gen/third_party/dawn/include/dawn/dawn_version.h",
+                },
+                "g++ -Igen -Igen/third_party/dawn/include",
+            ),
+            {"gen/b.h", "gen/third_party/dawn/include/dawn/dawn_version.h"},
+        )
+
+    def test_compile_jumbo_member(self):
+        merged = "gen/content/browser/browser_jumbo_1.cc"
+        line = f"build {merged} other.cc: browser__jumbo_merge_rule | ../src/a.cc ../src/b.cc"
+        command = f"g++ -DQT -c {merged}"
+        self.assertEqual(
+            check_objects.jumbo_command(command, [line], "a"), "g++ -DQT -c ../src/a.cc"
+        )
+        for bad in [line.replace("/a.cc", "/aa.cc"), line + " ../other/a.cc"]:
+            with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
+                check_objects.jumbo_command(command, [bad], "a")
+
+    def test_jumbo_action(self):
+        names = {"gen/net/net_jumbo_1.cc", "gen/net/net_jumbo_2.cc"}
+        rule = (
+            "build gen/net/net_jumbo_1.cc gen/net/net_jumbo_2.cc: net__jumbo_merge_rule "
+            "| ../src/build/config/merge_for_jumbo.py ../src/a.cc ../src/b.cc"
+        )
+        self.assertEqual(
+            compare_sources.expand_jumbo([rule], names | {"../src/c.cc"}),
+            {"../src/a.cc", "../src/b.cc", "../src/c.cc"},
+        )
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            compare_sources.expand_jumbo([rule], {"gen/net/net_jumbo_1.cc"})
+        with self.assertRaisesRegex(ValueError, "Unresolved"):
+            compare_sources.expand_jumbo([], names)
+
+    def test_local_changes_and_additions(self):
+        report = compare_sources.compare(
+            {
+                "chromium": {"a.cc": "1", "b.cc": "2"},
+                "electron": {"a.cc": "1", "b.cc": "3"},
+                "qt": {"a.cc": "1", "b.cc": "2", "c.cc": "4"},
+            }
+        )
+        self.assertEqual(report["identical"], 1)
+        self.assertEqual(set(report["differences"]), {"b.cc", "c.cc"})
+        self.assertIsNone(report["differences"]["c.cc"]["electron"])
+
+
 class LinkGraph(unittest.TestCase):
+    def test_runtime_edge(self):
+        helpers = " ".join(
+            "./" + path + (".TOC" if path.endswith(".dll") else "")
+            for path in sorted(check_graph.CHROME_FILES - {"chrome.exe"})
+        )
+        edge = "build ./chrome.exe ./exe.unstripped/chrome.exe: link a.o || " + helpers
+        check_graph.check_runtime("chrome", edge)
+        with self.assertRaisesRegex(ValueError, "chrome_extra.dll"):
+            check_graph.check_runtime("chrome", edge + " ./chrome_extra.dll.TOC")
+        edge = "build ./electron.exe ./exe.unstripped/electron.exe: link a.o"
+        with self.assertRaisesRegex(ValueError, "electron_wer.dll"):
+            check_graph.check_runtime("electron", edge)
+        check_graph.check_runtime("electron", edge + " || phony/electron/electron_wer")
+
+    def test_installed_generators(self):
+        self.assertEqual(set(load_module(BASE / "sdk.py").TOOLS), check_graph.TOOLS)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / "share/chromium-base-c160"
+            (directory / "bin").mkdir(parents=True)
+            (root / "out").mkdir()
+            tools = {name: f"bin/{name}.exe" for name in check_graph.TOOLS}
+            for path in tools.values():
+                (directory / path).write_bytes(b"test")
+                (root / "out" / Path(path).name).write_bytes(b"test")
+            (directory / "manifest.json").write_text(json.dumps({"tools": tools}))
+            inputs = (
+                "\n".join(check_graph.REQUIRED)
+                + "\n"
+                + "\n".join(
+                    f"../share/chromium-base-c160/{path}" for path in tools.values()
+                )
+            )
+            check_graph.check_inputs(inputs, root / "out", root)
+            (root / "out/protoc.exe").write_bytes(b"unrelated")
+            with self.assertRaisesRegex(ValueError, "generator differs"):
+                check_graph.check_inputs(inputs, root / "out", root)
+            (root / "out/protoc.exe").write_bytes(b"test")
+            with self.assertRaisesRegex(ValueError, "missing shared generator"):
+                check_graph.check_inputs(
+                    inputs.replace("/bin/protoc.exe", "/other/protoc.exe"),
+                    root / "out",
+                    root,
+                )
+            (directory / tools["cppgen_plugin"]).unlink()
+            with self.assertRaisesRegex(ValueError, "missing shared generator"):
+                check_graph.check_inputs(inputs, root / "out", root)
+
+    def test_qt_profile_and_permission_objects(self):
+        rule = (
+            "build ./QtWebEngineCore.dll: solink "
+            + " ".join(
+                f"obj/chrome/browser/profiles/profile/{name}.o"
+                for name in (
+                    "profile",
+                    "profile_selections",
+                    "profile_keyed_service_factory",
+                )
+            )
+            + " "
+            + " ".join(
+                f"obj/chrome/common/extensions/extensions/chrome_{name}.o"
+                for name in (
+                    "api_permissions",
+                    "permission_message_provider",
+                    "permission_message_rules",
+                )
+            )
+        )
+        check_graph.check_qt_objects(rule)
+        for bad in (
+            rule.replace("/profile.o", "/other.o")
+            + " | obj/chrome/browser/profiles/profile/profile.o",
+            rule + " obj/qtcore/qtwebengine_sources/chrome_api_permissions.o",
+            rule + " obj/chrome/browser/profiles/profile/profile_selections.o",
+        ):
+            with self.assertRaisesRegex(ValueError, "exactly one Chromium object"):
+                check_graph.check_qt_objects(bad)
+
+    def test_exact_import_paths(self):
+        names = check_graph.REQUIRED | {"libthird_party_abseil-cpp_absl-c160.dll.a"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            prefix = root / "test prefix"
+            imports = {prefix / name for name in names}
+            paths = " ".join(path.as_posix().replace(" ", "$ ") for path in imports)
+            rule = f"  libs = {paths}\n"
+            self.assertEqual(check_graph.check_link(rule, imports), names)
+            with self.assertRaisesRegex(ValueError, "wrong SDK import paths"):
+                check_graph.check_link(rule.replace("test$ prefix", "fixture"), imports)
+            with self.assertRaisesRegex(ValueError, "wrong engine generation"):
+                check_graph.check_link(rule.replace("absl-c160", "absl-c159"))
+
     def test_application_link(self):
         libs = " ".join(check_graph.REQUIRED)
         rule = f"build app: link | {libs}\n  libs = {libs}\n"
@@ -205,6 +495,9 @@ class LinkGraph(unittest.TestCase):
             ):
                 check_graph.check_inputs(inputs.replace(library, "absent"))
         for invalid in (
+            "obj/third_party/protobuf/libprotobuf_lite_library.a",
+            "obj/third_party/protobuf/protobuf_full_library/message.o",
+            "obj/third_party/protobuf/protoc/main.o",
             "v8/src/objects.cc",
             "v8/include/v8.h",
             "third_party/electron_node/deps/v8/src/x.cc",

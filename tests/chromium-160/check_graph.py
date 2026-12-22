@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 TARGETS = {"chromium": "chrome", "electron": "electron", "qt": "QtWebEngineCore"}
 LINKS = {
     "chrome": "chrome/chrome_dll.ninja",
+    "chrome_renderer": "chrome/chrome_renderer.ninja",
     "electron": "electron/electron_app.ninja",
     "QtWebEngineCore": "qtcore/QtWebEngineCore.ninja",
     "qt_url_probe": "qt_url_probe/qt_url_probe.ninja",
@@ -17,28 +18,86 @@ REQUIRED = {
     "libbase-c160.dll.a",
     "libipc-c160.dll.a",
     "libmojo_core_embedder-c160.dll.a",
+    "libthird_party_protobuf_protobuf_full_and_lite_library-c160.dll.a",
     "libv8-c160.dll.a",
     "libv8_libbase-c160.dll.a",
     "libv8_libperfetto-c160.dll.a",
     "libv8_libplatform-c160.dll.a",
 }
+TOOLS = {"protoc", "cppgen_plugin", "protozero_plugin", "protozero_descriptor_diff"}
+CHROME_FILES = {
+    "chrome.exe",
+    "chrome_proxy.exe",
+    "chrome_pwa_launcher.exe",
+    "chrome.dll",
+    "chrome_elf.dll",
+    "chrome_renderer.dll",
+    "chrome_wer.dll",
+}
+ELECTRON_FILES = {"electron.exe", "electron_wer.dll"}
 
 
-def check_inputs(inputs):
+def check_runtime(target, rule):
+    # Inspect the launcher itself. Data dependencies such as chrome_renderer
+    # never appear as imports of chrome.dll.
+    edges = [s for s in rule.splitlines() if s.startswith(f"build ./{target}.exe ")]
+    if len(edges) != 1:
+        raise ValueError(f"Expected one link edge for {target}.exe")
+    files = set(re.findall(r" \./([^/ ]+\.(?:dll|exe))(?:\.TOC)?(?= |$)", edges[0]))
+    if target == "electron":
+        if "phony/electron/electron_wer" in edges[0].split():
+            files.add("electron_wer.dll")
+        expected = ELECTRON_FILES
+    else:
+        expected = CHROME_FILES
+    if files != expected:
+        raise ValueError(
+            f"Review staged {target} runtime files {sorted(files ^ expected)}"
+        )
+
+
+def check_inputs(inputs, out=None, prefix=None):
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
     }
     missing = REQUIRED - {PurePosixPath(path).name for path in paths}
     if missing:
         raise ValueError(f"missing shared libraries {sorted(missing)}")
+    if prefix is not None:
+        supplied = {
+            (out / path).resolve()
+            for path in paths
+            if PurePosixPath(path).stem in TOOLS and path.endswith(".exe")
+        }
+        directory = prefix / "share/chromium-base-c160"
+        manifest = json.loads((directory / "manifest.json").read_text())
+        for name in sorted(TOOLS):
+            tool = directory / "bin" / f"{name}.exe"
+            if (
+                manifest.get("tools", {}).get(name) != f"bin/{name}.exe"
+                or not tool.is_file()
+                or not tool.stat().st_size
+                or tool.resolve() not in supplied
+            ):
+                raise ValueError(f"missing shared generator {tool}")
+            staged = out / tool.name
+            if not staged.is_file() or staged.read_bytes() != tool.read_bytes():
+                raise ValueError(f"generator differs from installed SDK {staged}")
     for path in sorted(paths):
+        if re.search(
+            r"(?:^|/)third_party/protobuf/(?:libprotobuf_(?:full|lite)_library\.a$|"
+            r"(?:protobuf_(?:full|lite)_library|protoc)/.*\.o$)",
+            path,
+        ):
+            raise ValueError(f"private Protobuf input {path}")
         if re.search(
             r"(?:^|/)(?:v8/(?:src/|include/(?!js_protocol))|third_party/electron_node/deps/v8/(?!tools/))",
             path,
         ):
             raise ValueError(f"private engine input {path}")
         if re.search(
-            r"(?:^|/)libv8_monolith\.a$|(?:^|/)lib\w+-c(?!160\.)\d+\.dll(?:\.a)?$", path
+            r"(?:^|/)libv8_monolith\.a$|(?:^|/)lib[\w.+-]+-c(?!160\.)\d+\.dll(?:\.a)?$",
+            path,
         ):
             raise ValueError(f"wrong engine generation or linkage {path}")
         if re.search(
@@ -48,16 +107,84 @@ def check_inputs(inputs):
             raise ValueError(f"private Vulkan payload {path}")
 
 
-def check_link(rule):
+def installed_libraries(prefix):
+    share = prefix / "share"
+    v8 = json.loads((share / "v8-c160/build-manifest.json").read_text())
+    base = json.loads((share / "chromium-base-c160/manifest.json").read_text())
+    if (
+        base["slot"] != "c160"
+        or v8["slot"] != "c160"
+        or base["chromium_version"] != "160.0.8195.45"
+        or base["chromium_version"] != v8["chromium_version"]
+        or base["vendor_sha256"] != v8["vendor_archive_sha256"]
+    ):
+        raise ValueError("SDKs have different Chromium sources")
+    imports = {
+        prefix / path for name, path in v8["libraries"].items() if name.startswith("v8")
+    }
+    imports.update(
+        prefix / "lib/chromium-c160" / item["implib"]
+        for item in base["libraries"].values()
+    )
+    for path in imports:
+        if (
+            not path.resolve().is_relative_to(prefix.resolve())
+            or not path.is_file()
+            or not path.stat().st_size
+        ):
+            raise ValueError(f"missing installed import {path}")
+    return {path.resolve() for path in imports}
+
+
+def check_qt_objects(rule):
+    # Qt lists these Chromium sources directly in its original GN template.
+    # The 160 dependencies already compile them with the Qt profile adapter.
+    edges = re.findall(r"^build .*?: solink (.*)$", rule, re.MULTILINE)
+    if len(edges) != 1:
+        raise ValueError("expected one QtWebEngineCore link edge")
+    objects = edges[0].split(" |", 1)[0].split()
+    groups = {
+        "chrome/browser/profiles/profile": (
+            "profile",
+            "profile_selections",
+            "profile_keyed_service_factory",
+        ),
+        "chrome/common/extensions/extensions": (
+            "chrome_api_permissions",
+            "chrome_permission_message_provider",
+            "chrome_permission_message_rules",
+        ),
+    }
+    for group, names in groups.items():
+        for name in names:
+            expected = f"obj/{group}/{name}.o"
+            if (
+                objects.count(expected) != 1
+                or f"obj/qtcore/qtwebengine_sources/{name}.o" in objects
+            ):
+                raise ValueError(f"expected exactly one Chromium object for {name}")
+
+
+def check_link(rule, installed=None):
     # A host tool can bring in an import library without the application
     # linking it. Inspect the final link edge separately from the input tree.
     lines = re.findall(r"^  libs = (.*)$", rule, re.MULTILINE)
     if len(lines) != 1:
         raise ValueError("expected one final link command")
-    libraries = set(re.findall(r"lib\w+-c\d+\.dll\.a", lines[0]))
+    libraries = set(re.findall(r"lib[\w.+-]+-c\d+\.dll\.a", lines[0]))
     check_inputs("\n".join(libraries))
     if "libv8_monolith.a" in lines[0] or "-lv8_monolith" in lines[0]:
         raise ValueError("static V8 in final link")
+    if installed is not None:
+        linked = {
+            Path(token.replace("$:", ":").replace("$ ", " ")).resolve()
+            for token in re.split(r"(?<!\$) +", lines[0])
+            if re.search(r"-c\d+\.dll\.a$", token)
+        }
+        if linked != installed:
+            raise ValueError(
+                f"wrong SDK import paths {sorted(map(str, linked ^ installed))[:8]}"
+            )
     return libraries
 
 
@@ -99,8 +226,14 @@ def main():
             "--" + name, type=Path, required=True, help="GN output directory"
         )
     parser.add_argument("--qt-probe", type=Path, help="also validate the Qt URL test")
+    parser.add_argument(
+        "--prefix",
+        type=Path,
+        help="verify all paths against both installed SDK manifests",
+    )
     args = parser.parse_args()
     sdk = json.loads(args.v8_config.read_text())
+    installed = installed_libraries(args.prefix) if args.prefix else None
     targets = dict(TARGETS)
     if args.qt_probe:
         targets["qt_probe"] = "qt_url_probe"
@@ -112,8 +245,19 @@ def main():
         inputs = subprocess.check_output(
             ["ninja", "-C", str(out), "-t", "inputs", target], text=True
         )
-        check_inputs(inputs)
-        linked = check_link((out / "obj" / LINKS[target]).read_text(encoding="utf-8"))
+        check_inputs(inputs, out, args.prefix)
+        rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
+        linked = check_link(rule, installed)
+        if target == "chrome":
+            launcher = out / "obj/chrome/chrome_initial.ninja"
+            check_runtime(target, launcher.read_text(encoding="utf-8"))
+            renderer = out / "obj" / LINKS["chrome_renderer"]
+            if check_link(renderer.read_text(encoding="utf-8"), installed) != linked:
+                raise ValueError("chrome_renderer.dll uses a different shared SDK")
+        elif target == "electron":
+            check_runtime(target, rule)
+        elif target == "QtWebEngineCore":
+            check_qt_objects(rule)
         if baseline is None:
             baseline = linked
         elif target != "qt_url_probe" and linked != baseline:

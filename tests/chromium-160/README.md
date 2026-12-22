@@ -5,6 +5,7 @@ The source of record for Chromium, Electron and Qt WebEngine is
 [Electron 46.0.0-beta.6](https://github.com/electron/electron/blob/v46.0.0-beta.6/DEPS)
 pins this revision. The application recipes here are candidates. Keep the
 released application recipes in place until the tests below pass.
+See the [Windows build results and open work](validation.md).
 
 ## What is shared
 
@@ -14,7 +15,9 @@ released application recipes in place until the tests below pass.
   consumers must agree on the resolved flags and header definitions.
 * [chromium-base-c160](../../mingw-w64-chromium-base-c160) owns the common
   MinGW patch series, system library replacements, build settings and the
-  base, Mojo and IPC DLLs. Its installed integration directory provides
+  base, Mojo, IPC and Protobuf DLLs. It installs its own `protoc`,
+  `cppgen_plugin`, `protozero_plugin` and `protozero_descriptor_diff`
+  under `share/chromium-base-c160/bin`. Its integration directory provides
   the shell functions used by each consumer. The SDK records the hashes
   of compiled source and generated inputs. The gate rebuilds the generated
   headers and checks them before the product build. Only the build date and
@@ -24,11 +27,19 @@ released application recipes in place until the tests below pass.
   patches, then replace the bundled dependencies. The installed V8 SDK
   supplies Chromium's engine headers, tools, import libraries and DLLs.
   Node's own V8 source tree is removed. Node uses the matching Chromium
-  profiling scripts and inspector protocol.
+  profiling scripts and inspector protocol. GN stages installed tools and
+  their DLLs in the build directory. The application packages omit those
+  copies. Test DLL resolution in a directory containing only the executable.
 * The remaining Chromium targets, including Blink and content, still build
-  in each application. Qt and Electron have separate frontend patches and
+  in each application. This also applies to private Perfetto helpers and
+  generated message types. Qt and Electron have separate frontend patches and
   feature settings. Sharing all of their compiled objects would require
   a compatible build configuration and a checked binary interface.
+
+The application recipes test the files that would ship in an isolated
+directory. Chromium exercises both renderer modes with separate profiles.
+Electron checks its Electron, Chromium and Node versions in Node mode. The
+SDK DLLs, Vulkan loader and SwiftShader come from the UCRT64 prefix.
 
 ## Reproduce the checks
 
@@ -44,7 +55,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
-base SDK before building the two application candidates. The last two
+base SDK before building the three application candidates. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.
@@ -58,12 +69,28 @@ python -B tests/v8-chromium/run_sdk.py --slot c160 --prefix "$MINGW_PREFIX" --ou
 # After installing chromium-base-c160
 (cd tests/chromium-160/chromium && makepkg-mingw -s)
 (cd tests/chromium-160/electron && makepkg-mingw -s)
+(cd tests/qt6-webengine/chromium-160 && makepkg-mingw -s)
 ```
 
-The [Qt checks](../qt6-webengine/chromium-160/README.md) generate a Qt core
-graph. Set QT_OUT to its GN output directory. With the three GN builds
-available, compare the effective compiler inputs, final link rules and V8
-configuration. Provide the optional URL probe graph with `--qt-probe`.
+To test integration before a full application build, prepare each recipe
+with `makepkg-mingw -so`. Run the following in a UCRT64 shell at the root
+of this repository. The [Qt checks](../qt6-webengine/chromium-160/README.md)
+also compile the Qt API and verify the CMake link inputs.
+
+```sh
+source "$MINGW_PREFIX/share/chromium-base-c160/integration/prepare.sh"
+chrome="$PWD/tests/chromium-160/chromium/src"
+electron="$PWD/tests/chromium-160/electron/src"
+qt="$PWD/tests/qt6-webengine/chromium-160/src"
+chromium_configure "$chrome/chromium-160.0.8195.45" "$chrome/out" chromium ""
+chromium_configure "$electron/chromium-160.0.8195.45" "$electron/out" electron "$electron/args.gn"
+bash "$qt/configure.sh" "$qt/qtwebengine-282bb323d15c8bc6e9518421e365bfbede10b45b" "$qt"
+QT_OUT="$qt/qt-build/src/core/Release/AMD64"
+```
+
+Compare the effective compiler inputs, final link rules and V8 configuration.
+`--prefix` checks the import libraries and the four generator paths against
+the installed manifests. Provide the URL probe graph with `--qt-probe`.
 The Electron check generates its resources and Mojo bindings, checks the
 native module ABI, compiles Node's js2c and generates the builtin sources.
 
@@ -73,20 +100,51 @@ export ELECTRON_V8_EMBEDDER_STRING="-electron.27ffcd7390799f67"
 export RUSTC_BOOTSTRAP=1
 python -B tests/chromium-160/check_electron.py tests/chromium-160/electron/src/out --js2c
 python -B tests/chromium-160/check_graph.py \
+    --prefix "$MINGW_PREFIX" \
     --v8-config "$MINGW_PREFIX/share/v8-c160/v8-sdk-config.json" \
     --chromium tests/chromium-160/chromium/src/out \
     --electron tests/chromium-160/electron/src/out --qt "$QT_OUT"
+python -B tests/chromium-160/compare_sources.py \
+    --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
+    --report "$chrome/out/source-differences.json"
+```
+
+The graph check includes both browser DLLs and the launcher dependencies.
+The source report expands the GN jumbo actions and compares SHA-256 hashes
+for direct C++ inputs to seven targets. A null value means a product omits
+the file. The report lists generated sources separately. Identical direct
+sources may still include different headers or use different compiler flags.
+
+The frontend checks compile selected sources from the original Ninja
+rules into a separate directory. Append source basenames to narrow a run.
+The early browser test links a small executable against the actual
+`chrome_elf` import library, passes it a temporary profile and verifies the
+loaded base, allocator and Abseil modules.
+
+```sh
+python -B tests/chromium-160/check_objects.py chromium "$chrome/out"
+python -B tests/chromium-160/check_objects.py electron "$electron/out"
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
+ninja -C "$chrome/out" -j2 chrome_elf.dll chrome_wer.dll chrome_pwa_launcher.exe chrome_proxy.exe
+bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out"
+```
+
+To test the Node embedder separately in UCRT64, build the test executable
+from the Electron graph. The test links the same `libnode` source set as
+Electron. The host initializes V8 because Electron configures Node to skip
+that step. The bundle tool uses the Windows x64 Node-API binding from
+Electron's locked Rolldown dependencies. It runs only during the build.
+
+```sh
+ninja -C "$electron/out" -j2 electron_node_probe
+(source tests/chromium-160/electron/PKGBUILD
+ srcdir="$electron"
+ _test_embedding)
 ```
 
 ## Validation boundaries
 
-The initial Windows graph tests used real V8 producer settings, a
-temporary import map and placeholder library paths. This checks GN
-resolution before the SDK is installed. Those paths must never be used
-to link or package a product. The isolated Windows Node, Qt and Rust
-generator tests use targets independent of the placeholder libraries.
-
-For release, repeat the graph checks against the installed SDK. Require
+For release, run the graph checks against the installed SDK. Require
 the base header gate, package checks and a launch of each product on
 Windows 11. Inspect PE imports and the actual loaded modules in renderer
 and GPU processes. Check both WebGL versions, media playback, Electron's

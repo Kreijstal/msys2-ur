@@ -1,0 +1,182 @@
+# Chromium 160 source integration results
+
+The Windows 11 UCRT64 run on 22 December 2026 built and installed both
+shared SDKs. Chromium, Electron and Qt WebEngine all selected the same
+SDKs. The full applications still need to link and run. The test hosts
+exercise only the components described below.
+
+## What the three builds share
+
+The conformance check passed for Chromium, Electron, Qt WebEngineCore and
+the Qt URL test. It checked the paths of all 44 installed import libraries,
+150 V8 settings, the V8 header definitions and four SDK generator programs.
+Chromium's renderer DLL has the same import list as its browser DLL. Qt
+links one copy of each of the six checked profile and permission objects.
+The SDK input check found zero mismatches across 5,652 source and 1,552
+generated files for each consumer. The generated product version and
+build date headers are allowed to vary.
+
+The following command compares direct C and C++ source paths in seven GN
+targets after expanding the jumbo actions. The table excludes generated
+sources and headers. Equal source bytes alone do not guarantee compatible
+objects. The production builds still compile Blink and content separately.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/AMD64
+python -B port/tests/chromium-160/compare_sources.py --chromium native-chromium/out --electron native-electron/out --qt "$out" --report differences.json
+```
+
+| Target | Same in all three | Different or absent |
+| --- | ---: | ---: |
+| URL | 21 | 6 |
+| Net | 599 | 3 |
+| Content browser | 1,027 | 38 |
+| Content renderer | 68 | 4 |
+| Blink core | 2,452 | 73 |
+| Blink platform | 586 | 6 |
+| Blink modules | 9 | 0 |
+| **Total** | **4,762** | **130** |
+
+Of the 130 differences, 114 were specific to Electron and 13 to Qt.
+All three products differed on the other three inputs. This is a sample
+of the named targets. For example, Blink modules depends on many more
+targets that compile their own sources.
+
+## Reproduce the checks
+
+The [source instructions](README.md) describe how to prepare the trees.
+In the recorded Windows working directory, `port` holds the recipes,
+`native-chromium` and `native-electron` hold the corresponding prepared
+sources and GN outputs, and `native-qt/qt-cmake` holds the Qt checkout.
+The Qt URL and Mojo outputs are in `native-qt/url-out` and
+`native-qt/mojo-out`. See the [Qt instructions](../qt6-webengine/chromium-160/README.md)
+for the individual test builds.
+
+### Package builds and installed SDKs
+
+The producer commands below resumed prepared source directories. Install
+V8 before building chromium-base. The V8 build produced shared objects
+and tools. This slot omits the static V8 monolith. Both package builds
+passed. The installed V8 test passed the embedder, CppGC, stack scanning,
+tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,700
+base files with zero altered files.
+
+```sh
+(cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
+python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
+(cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
+pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
+sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
+```
+
+| UCRT64 package | SHA-256 of local test build |
+| --- | --- |
+| `v8-c160 16.0.141.27-1` | `b7006e912e37ec83b0b29f3e054cca34b8b43515a2b5ba2d55804726e380f986` |
+| `chromium-base-c160 160.0.8195.45-1` | `af0095f8ae26d31bf239ab731273744aaed6a9285dd1c9024d718bf739b92ab8` |
+
+### Application inputs
+
+The Qt source check passed 68 checksums. The Electron check generated
+435 files including Node's JavaScript sources. Qt generated 232 files
+and compiled 40 public API translation units. The response file check
+matched 143,069 inputs for WebEngineCore and 4,915 for convert_dict.
+
+```sh
+export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$(cygpath -am /ucrt64/bin/node.exe)" NINJAFLAGS="-j2 -k 2"
+export ELECTRON_V8_EMBEDDER_STRING="-electron.27ffcd7390799f67"
+(cd qt-recipe && MINGW_ARCH=ucrt64 makepkg-mingw --verifysource --noconfirm)
+python -B port/tests/chromium-160/check_electron.py native-electron/out --js2c
+bash port/tests/qt6-webengine/chromium-160/configure.sh native-qt/qt-cmake native-qt/real
+python -B port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
+```
+
+The individual compile checks produced 2 Chromium, 6 Electron and 48 Qt
+objects. All 56 were x86-64 COFF objects. The checks use GN compiler
+invocations and put their outputs outside the ordinary build. The Qt
+checks ran in batches as the port progressed. These commands select the
+same units in one invocation per product.
+
+```sh
+python -B port/tests/chromium-160/check_objects.py chromium native-chromium/out
+python -B port/tests/chromium-160/check_objects.py electron native-electron/out
+python -B port/tests/chromium-160/check_objects.py qt "$out"
+```
+
+The last focused rebuilds of the browser and print adapters also passed.
+
+```sh
+python -B port/tests/chromium-160/check_objects.py qt "$out" content_browser_client_qt
+python -B port/tests/chromium-160/check_objects.py qt "$out" print_view_manager_qt print_view_manager_base_qt
+```
+
+### Native links and runtime tests
+
+The following builds and isolated tests passed. The base smoke test ran
+the thread pool, Mojo pipe, JSON and ICU checks. Qt tested custom URL
+registration, origin handling, serialization and WebChannel messages
+over Mojo. Chromium's early browser host verified the profile and
+the loaded base, allocator and Abseil modules. Electron's real patched
+libnode reported Node 26.15.0, ABI 154 and V8
+`16.0.141.27-electron.27ffcd7390799f67`. It verified the installed V8
+DLLs, WebAssembly validation, a second JS context and the event loop.
+
+```sh
+ninja -C native-chromium/out -j1 -k 2 chrome_elf.dll
+ninja -C native-chromium/out -j1 -k 2 chrome_wer.dll
+ninja -C native-chromium/out -j2 -k 2 chrome_proxy.exe chrome_pwa_launcher.exe
+ninja -C "$PWD/native-electron/out" -j2 -k 3 electron_node_probe
+for f in mingw-w64-chromium-base-c160/src/out/smoke.exe native-qt/{url-out/qt_url_probe,mojo-out/qt_mojo_probe}.exe; do
+    bash port/tests/qt6-webengine/chromium-160/run-installed.sh "$f"
+done
+bash port/tests/chromium-160/check_elf.sh native-chromium/chromium-160.0.8195.45 native-chromium/out
+(source port/tests/chromium-160/electron/PKGBUILD
+ srcdir="$PWD/native-electron"
+ _test_embedding)
+```
+
+### Linux controls
+
+Run these at the repository root with clean inputs and a new output
+directory for each replay. Both replays passed. The Electron replay
+applied 201 upstream patches plus the MinGW changes. The Qt replay
+applied the shared MinGW port, Qt adapters and system dependency
+substitutions. All 131 files touched by the frontend, Chromium core and
+cookie patches matched their counterparts on the Windows build host by
+SHA-256. The 22 shared integration tests and three response file tests
+passed. The Linux cookie control passed six loopback requests
+covering allow, deny, policy disconnect and filter removal. It uses
+the top-frame origin or representative site URL for the first party.
+Full-path behavior needs testing against a live Qt profile.
+
+```sh
+python3 -B tests/chromium-160/test_shared.py
+python3 -B tests/qt6-webengine/chromium-160/test_response.py
+bash tests/chromium-160/replay.sh "$SRCDEST" "$electron_work"
+bash tests/qt6-webengine/chromium-160/replay.sh "$SRCDEST" "$qt_work"
+python3 -B tests/qt6-webengine/chromium-160/check.py --qt "$QT_SRC" --chromium "$CHROMIUM_SRC"
+# Use a separate tree prepared with the Qt Linux control patches.
+OUT_DIR="$QT_LINUX_TREE/out/qt" JOBS=5 bash tests/qt6-webengine/chromium-160/cookie-probe/run.sh "$QT_LINUX_TREE"
+python3 -B tests/qt6-webengine/chromium-160/cookie-probe/run.py "$QT_LINUX_TREE/out/qt/qt_cookie_probe"
+```
+
+### Open release work
+
+The full-target dry runs passed. They scheduled 45,030 Chromium,
+32,158 Electron and 33,839 Qt GN actions at the time of each run.
+These counts depend on existing outputs. The Qt CMake dry run also
+passed, including the final link command.
+
+```sh
+ninja -C native-chromium/out -n -j2 chrome
+ninja -C native-electron/out -n -j2 electron
+ninja -C "$out" -n -j2 QtWebEngineCore
+ninja -C native-qt/real/qt-build -n WebEngineCore
+```
+
+The full builds still need to compile all remaining sources, resolve
+any link failures and pass the application packaging checks. Verify
+the installed DLL paths in each live browser, renderer and GPU process.
+Exercise the sandbox, WebGL, media, Electron native modules, Qt profiles,
+permissions, PDF output and shutdown. None of the three application
+candidates has been released.

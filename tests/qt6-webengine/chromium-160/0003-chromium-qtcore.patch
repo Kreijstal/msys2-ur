@@ -178,3 +178,569 @@ index babc605a472a3c141af803d0d23dd67e1a35a7e2..f46eb2d771319f214c546ab3d2ab4afb
    "remoting/resources/remoting_strings.grd": {
      "messages": [9520],
    },
+diff --git a/url/url_constants.h b/url/url_constants.h
+index c809d2a54cdfd702cc00250395b3de0cc23a0662..37f8612774465bb43e9e9e72c7005db15c4a8073 100644
+--- a/url/url_constants.h
++++ b/url/url_constants.h
+@@ -52,6 +52,7 @@ inline constexpr char kTelScheme[] = "tel";
+ inline constexpr char16_t kTelScheme16[] = u"tel";
+ inline constexpr char kUrnScheme[] = "urn";
+ inline constexpr char16_t kUrnScheme16[] = u"urn";
++inline constexpr char kQrcScheme[] = "qrc";
+ inline constexpr char kUuidInPackageScheme[] = "uuid-in-package";
+ inline constexpr char16_t kUuidInPackageScheme16[] = u"uuid-in-package";
+ inline constexpr char kViewSourceScheme[] = "view-source";
+diff --git a/extensions/common/url_pattern.h b/extensions/common/url_pattern.h
+index facd698b1ba30b3b4320f71f183defcbfdea556d..672f59f8087dfd030f018b17e94e7c68f3bf542b 100644
+--- a/extensions/common/url_pattern.h
++++ b/extensions/common/url_pattern.h
+@@ -63,6 +63,7 @@ class URLPattern {
+     SCHEME_WSS = 1 << 8,
+     SCHEME_DATA = 1 << 9,
+     SCHEME_UUID_IN_PACKAGE = 1 << 10,
++    SCHEME_QRC = 1 << 11,
+ 
+     // IMPORTANT!
+     // SCHEME_ALL will match every scheme, including chrome://, chrome-
+diff --git a/extensions/common/url_pattern.cc b/extensions/common/url_pattern.cc
+index 2a51fc6fbe003150cf2ba6b4e427f1113e87b086..fb2b6359b290fa13e0a4a8ade0e7edcd2bcb4a16 100644
+--- a/extensions/common/url_pattern.cc
++++ b/extensions/common/url_pattern.cc
+@@ -38,6 +38,7 @@ constexpr std::array kValidSchemes = {
+     url::kFileSystemScheme,    url::kWsScheme,
+     url::kWssScheme,           url::kDataScheme,
+     url::kUuidInPackageScheme,
++    url::kQrcScheme,
+ };
+ 
+ constexpr std::array kValidSchemeMasks = {
+@@ -52,6 +53,7 @@ constexpr std::array kValidSchemeMasks = {
+     URLPattern::SCHEME_WSS,
+     URLPattern::SCHEME_DATA,
+     URLPattern::SCHEME_UUID_IN_PACKAGE,
++    URLPattern::SCHEME_QRC,
+ };
+ 
+ static_assert(std::size(kValidSchemes) == std::size(kValidSchemeMasks),
+diff --git a/content/browser/storage_partition_impl.h b/content/browser/storage_partition_impl.h
+index 69d9622f11a842b5073a72c3730ab37f745a82f7..d1485fba4b0615cf4b912fcdfb4b94e3d771fb76 100644
+--- a/content/browser/storage_partition_impl.h
++++ b/content/browser/storage_partition_impl.h
+@@ -240,6 +240,7 @@ class CONTENT_EXPORT StoragePartitionImpl
+       base::OnceClosure callback) override;
+   void Flush() override;
+   void ResetURLLoaderFactories() override;
++  void ResetNetworkContextForQt(base::OnceClosure done);
+   void ClearBluetoothAllowedDevicesMap() override;
+   bool IsGuest() const override;
+   void AddObserver(DataRemovalObserver* observer) override;
+diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
+index b94cfb83cf773f9e4e73c9b1d07f763cedfaf2e4..c10b697f890f2d0b7d497e76a5fec98e2dcca3c0 100644
+--- a/content/browser/storage_partition_impl.cc
++++ b/content/browser/storage_partition_impl.cc
+@@ -3374,6 +3374,19 @@ void StoragePartitionImpl::ResetURLLoaderFactories() {
+       ->Reset();
+ }
+ 
++void StoragePartitionImpl::ResetNetworkContextForQt(base::OnceClosure done) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  ResetURLLoaderFactories();
++  cookie_manager_for_browser_process_.reset();
++  InitNetworkContext();
++
++  // A control message on the same pipe follows SetClient. Drop a completed
++  // or disconnected partition from the set of pending resets exactly once.
++  network_context_owner_->network_context.QueryVersion(
++      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++          base::IgnoreArgs<uint32_t>(std::move(done)), 0u));
++}
++
+ void StoragePartitionImpl::ClearBluetoothAllowedDevicesMap() {
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M159);
+   CHECK(initialized_);
+diff --git a/cc/trees/render_frame_metadata.h b/cc/trees/render_frame_metadata.h
+index 8fd6c3ab13dae2961e26a8b27695d5d9852256fc..596ec6d29b6cde021a0fc101e577a17b6f56bc0b 100644
+--- a/cc/trees/render_frame_metadata.h
++++ b/cc/trees/render_frame_metadata.h
+@@ -150,6 +150,8 @@ class CC_EXPORT RenderFrameMetadata {
+   static constexpr int64_t kInvalidItemSequenceNumber = -1;
+   int64_t primary_main_frame_item_sequence_number = kInvalidItemSequenceNumber;
+ 
++  gfx::SizeF root_layer_size;
++
+   // Screen-space rectangles of tracked elements (see Element
+   // setTrackedElementSubRect).
+   viz::TrackedElementRects tracked_element_rects;
+@@ -162,7 +164,6 @@ class CC_EXPORT RenderFrameMetadata {
+   bool root_overflow_y_hidden = false;
+ 
+   gfx::SizeF scrollable_viewport_size;
+-  gfx::SizeF root_layer_size;
+ 
+   // Returns whether the root RenderPass of the CompositorFrame has a
+   // transparent background color.
+diff --git a/cc/trees/render_frame_metadata.cc b/cc/trees/render_frame_metadata.cc
+index 3094ce44257fb010728156643bd0bb12aecbc273..0a0eef76fe5f4e725845f2a544c8db93736012a8 100644
+--- a/cc/trees/render_frame_metadata.cc
++++ b/cc/trees/render_frame_metadata.cc
+@@ -25,6 +25,7 @@ RenderFrameMetadata& RenderFrameMetadata::operator=(
+ 
+ bool RenderFrameMetadata::operator==(const RenderFrameMetadata& other) const {
+   return root_scroll_offset == other.root_scroll_offset &&
++         root_layer_size == other.root_layer_size &&
+          root_background_color == other.root_background_color &&
+          is_scroll_offset_at_top == other.is_scroll_offset_at_top &&
+          selection == other.selection &&
+@@ -40,7 +41,6 @@ bool RenderFrameMetadata::operator==(const RenderFrameMetadata& other) const {
+          max_page_scale_factor == other.max_page_scale_factor &&
+          root_overflow_y_hidden == other.root_overflow_y_hidden &&
+          scrollable_viewport_size == other.scrollable_viewport_size &&
+-         root_layer_size == other.root_layer_size &&
+          has_transparent_background == other.has_transparent_background &&
+ #endif
+          tracked_element_rects == other.tracked_element_rects &&
+diff --git a/cc/trees/layer_tree_host_impl.cc b/cc/trees/layer_tree_host_impl.cc
+index f0b107030affb7dad4ff7cfb553523145bbe570a..f1ddb73667895aed037a8ca68af0a54691334307 100644
+--- a/cc/trees/layer_tree_host_impl.cc
++++ b/cc/trees/layer_tree_host_impl.cc
+@@ -2778,6 +2778,8 @@ RenderFrameMetadata LayerTreeHostImpl::MakeRenderFrameMetadata(
+   metadata.root_scroll_offset = active_tree_->TotalScrollOffset();
+ 
+   metadata.root_background_color = active_tree_->background_color();
++  metadata.root_layer_size = active_tree_->ScrollableSize();
++
+   metadata.is_scroll_offset_at_top = active_tree_->TotalScrollOffset().y() == 0;
+   metadata.device_scale_factor = active_tree_->painted_device_scale_factor() *
+                                  active_tree_->device_scale_factor();
+@@ -2795,7 +2797,6 @@ RenderFrameMetadata LayerTreeHostImpl::MakeRenderFrameMetadata(
+   metadata.scrollable_viewport_size = active_tree_->ScrollableViewportSize();
+   metadata.min_page_scale_factor = active_tree_->min_page_scale_factor();
+   metadata.max_page_scale_factor = active_tree_->max_page_scale_factor();
+-  metadata.root_layer_size = active_tree_->ScrollableSize();
+   if (InnerViewportScrollNode()) {
+     DCHECK(OuterViewportScrollNode());
+     metadata.root_overflow_y_hidden =
+diff --git a/cc/mojom/render_frame_metadata.mojom b/cc/mojom/render_frame_metadata.mojom
+index 4f6b63f79e08f7cdc8a1284a85c62c3dcedf06ea..4eb25f6156d80d7bae92ca5cdfcb58254178bad2 100644
+--- a/cc/mojom/render_frame_metadata.mojom
++++ b/cc/mojom/render_frame_metadata.mojom
+@@ -122,7 +122,6 @@ struct RenderFrameMetadata {
+   [EnableIf=is_android|is_ios]
+   gfx.mojom.SizeF scrollable_viewport_size;
+ 
+-  [EnableIf=is_android|is_ios]
+   gfx.mojom.SizeF root_layer_size;
+ 
+   [EnableIf=is_android|is_ios]
+diff --git a/cc/mojom/render_frame_metadata_mojom_traits.h b/cc/mojom/render_frame_metadata_mojom_traits.h
+index deeee1301535fd0bf6c9d5b6eaf0b24d14811816..f4d1402e6fc4373d389217885311bbfb3bf04471 100644
+--- a/cc/mojom/render_frame_metadata_mojom_traits.h
++++ b/cc/mojom/render_frame_metadata_mojom_traits.h
+@@ -107,6 +107,11 @@ struct COMPONENT_EXPORT(CC_SHARED_MOJOM_TRAITS)
+     return metadata.device_scale_factor;
+   }
+ 
++  static const gfx::SizeF& root_layer_size(
++      const cc::RenderFrameMetadata& metadata) {
++    return metadata.root_layer_size;
++  }
++
+   static const gfx::Size& viewport_size_in_pixels(
+       const cc::RenderFrameMetadata& metadata) {
+     return metadata.viewport_size_in_pixels;
+@@ -164,11 +169,6 @@ struct COMPONENT_EXPORT(CC_SHARED_MOJOM_TRAITS)
+     return metadata.scrollable_viewport_size;
+   }
+ 
+-  static const gfx::SizeF& root_layer_size(
+-      const cc::RenderFrameMetadata& metadata) {
+-    return metadata.root_layer_size;
+-  }
+-
+   static bool has_transparent_background(
+       const cc::RenderFrameMetadata& metadata) {
+     return metadata.has_transparent_background;
+diff --git a/cc/mojom/render_frame_metadata_mojom_traits.cc b/cc/mojom/render_frame_metadata_mojom_traits.cc
+index d2e6bc66a427456f247538f383cf6dc15b3e704f..252dcf0329b413d3d0b3e7853e083a4ecb2a2b7c 100644
+--- a/cc/mojom/render_frame_metadata_mojom_traits.cc
++++ b/cc/mojom/render_frame_metadata_mojom_traits.cc
+@@ -168,11 +168,11 @@ bool StructTraits<
+     SetFailedCheckCrashKey("scrollable_viewport_size");
+     return false;
+   }
++#endif
+   if (!data.ReadRootLayerSize(&out->root_layer_size)) {
+     SetFailedCheckCrashKey("root_layer_size");
+     return false;
+   }
+-#endif
+   if (!data.ReadTrackedElementRects(&out->tracked_element_rects)) {
+     SetFailedCheckCrashKey("tracked_element_rects");
+     return false;
+diff --git a/third_party/blink/renderer/platform/widget/compositing/render_frame_metadata_observer_impl.cc b/third_party/blink/renderer/platform/widget/compositing/render_frame_metadata_observer_impl.cc
+index def690379e35993f3b30d94805222efe84d31aea..650c6c7492b3d3402885bfe4aa0031684b85f3a0 100644
+--- a/third_party/blink/renderer/platform/widget/compositing/render_frame_metadata_observer_impl.cc
++++ b/third_party/blink/renderer/platform/widget/compositing/render_frame_metadata_observer_impl.cc
+@@ -89,7 +89,7 @@ void RenderFrameMetadataObserverImpl::OnRenderFrameSubmission(
+   // value to all the observers.
+   if (send_metadata && render_frame_metadata_observer_client_) {
+     auto metadata_copy = render_frame_metadata;
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++#if !BUILDFLAG(IS_QTWEBENGINE) && !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
+     // On non-Android, sending |root_scroll_offset| outside of tests would
+     // leave the browser process with out of date information. It is an
+     // optional parameter which we clear here.
+@@ -184,6 +184,8 @@ bool RenderFrameMetadataObserverImpl::ShouldSendRenderFrameMetadata(
+     bool* needs_activation_notification) const {
+   if (rfm1.root_background_color != rfm2.root_background_color ||
+       rfm1.is_scroll_offset_at_top != rfm2.is_scroll_offset_at_top ||
++      rfm1.root_scroll_offset != rfm2.root_scroll_offset ||
++      rfm1.root_layer_size != rfm2.root_layer_size ||
+       rfm1.selection != rfm2.selection ||
+       rfm1.page_scale_factor != rfm2.page_scale_factor ||
+       rfm1.external_page_scale_factor != rfm2.external_page_scale_factor ||
+diff --git a/chrome/browser/profiles/profile.h b/chrome/browser/profiles/profile.h
+index da129c1d9c248a5f6a46b5e8bf73aaf313f831ef..ee5cac8f611980c1a0f224f8fba70da19711133b 100644
+--- a/chrome/browser/profiles/profile.h
++++ b/chrome/browser/profiles/profile.h
+@@ -46,6 +46,8 @@ class Profile : public content::BrowserContext {
+ 
+   // Returns whether it is a system profile.
+   bool IsSystemProfile() const;
++  bool IsEnterpriseIsolatedModeProfile() const;
++  bool IsTopChromeWebUIProfile() const;
+ 
+   // Returns whether it is a Guest session. This covers both regular and
+   // off-the-record profiles of a Guest session.
+diff --git a/chrome/browser/profiles/profile.cc b/chrome/browser/profiles/profile.cc
+index 4f15132646b3c187e39a19746827ae2a1dc66afd..74815f8493e2afdafda5cd3d43def40e1b0b82dc 100644
+--- a/chrome/browser/profiles/profile.cc
++++ b/chrome/browser/profiles/profile.cc
+@@ -47,6 +47,16 @@ bool Profile::IsSystemProfile() const {
+          profile_metrics::BrowserProfileType::kSystem;
+ }
+ 
++bool Profile::IsEnterpriseIsolatedModeProfile() const {
++  return profile_metrics::GetBrowserProfileType(this) ==
++         profile_metrics::BrowserProfileType::kEnterpriseIsolated;
++}
++
++bool Profile::IsTopChromeWebUIProfile() const {
++  return profile_metrics::GetBrowserProfileType(this) ==
++         profile_metrics::BrowserProfileType::kTopChromeWebUIProfile;
++}
++
+ base::WeakPtr<Profile> Profile::GetWeakPtr() {
+   return weak_ptr_factory_.GetWeakPtr();
+ }
+diff --git a/content/public/common/content_switches.h b/content/public/common/content_switches.h
+index ebb5a0dd378c5c8e20720407792761f3d5e0059e..79418e6497a7e72078bd8778c32f501e6e142458 100644
+--- a/content/public/common/content_switches.h
++++ b/content/public/common/content_switches.h
+@@ -15,6 +15,8 @@
+ 
+ namespace switches {
+ 
++inline constexpr char kApplicationName[] = "application-name";
++
+ // All switches in alphabetical order. The switches should be documented
+ // alongside the definition of their values in the .cc file.
+ CONTENT_EXPORT extern const char kAllowFileAccessFromFiles[];
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 2fa1be288622ed590ee42cfeb1dd446c9c63cfba..ef2c39134391e8a18ed5622edb4769db1fb57f0c 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -2938,6 +2938,10 @@ class CONTENT_EXPORT ContentBrowserClient {
+   // Returns true if the embedder has an error page to show for the given http
+   // status code.
+   virtual bool HasErrorPage(int http_status_code);
++  // Qt can disable error pages per view.
++  virtual bool HasErrorPageForContents(int http_status_code, WebContents* contents) {
++    return HasErrorPage(http_status_code);
++  }
+ 
+   // Creates a controller that intermediates the exchange of ID tokens for the
+   // given |web_contents|.
+diff --git a/content/browser/renderer_host/http_error_navigation_throttle.cc b/content/browser/renderer_host/http_error_navigation_throttle.cc
+index 0b29f3c5db46f26b512156a17ebae8b3661ebb93..b51c39e7f333a32d91d8c3d17733f5aae69c49fd 100644
+--- a/content/browser/renderer_host/http_error_navigation_throttle.cc
++++ b/content/browser/renderer_host/http_error_navigation_throttle.cc
+@@ -50,7 +50,8 @@ HttpErrorNavigationThrottle::WillProcessResponse() {
+   }
+   int response_code = response->headers->response_code();
+   if (response_code < 400 ||
+-      !GetContentClient()->browser()->HasErrorPage(response_code)) {
++      !GetContentClient()->browser()->HasErrorPageForContents(
++          response_code, navigation_handle()->GetWebContents())) {
+     return PROCEED;
+   }
+ 
+diff --git a/components/user_prefs/user_prefs.h b/components/user_prefs/user_prefs.h
+index 98311c65810dfce0116128326f608cc3fe18632d..be9dc6f075ac596ccef1a1623fc6040fce5ea9cc 100644
+--- a/components/user_prefs/user_prefs.h
++++ b/components/user_prefs/user_prefs.h
+@@ -38,6 +38,9 @@ class USER_PREFS_EXPORT UserPrefs : public base::SupportsUserData::Data {
+   // only once per context.
+   static void Set(base::SupportsUserData* context, PrefService* prefs);
+ 
++  // Qt can rebuild its preference service when a profile's storage changes.
++  static void Remove(base::SupportsUserData* context);
++
+  private:
+   explicit UserPrefs(PrefService* prefs);
+ 
+diff --git a/components/user_prefs/user_prefs.cc b/components/user_prefs/user_prefs.cc
+index 7a65426257eb7abb3a05fda0639217c3244d58f9..d95c608d54bfd3bbdc9d4b92ea3f0a931e972b1e 100644
+--- a/components/user_prefs/user_prefs.cc
++++ b/components/user_prefs/user_prefs.cc
+@@ -64,6 +64,12 @@ void UserPrefs::Set(base::SupportsUserData* context, PrefService* prefs) {
+   context->SetUserData(UserDataKey(), base::WrapUnique(new UserPrefs(prefs)));
+ }
+ 
++// static
++void UserPrefs::Remove(base::SupportsUserData* context) {
++  CHECK(context);
++  context->RemoveUserData(UserDataKey());
++}
++
+ UserPrefs::UserPrefs(PrefService* prefs) : prefs_(prefs) {
+ }
+ 
+diff --git a/content/public/browser/web_contents_delegate.cc b/content/public/browser/web_contents_delegate.cc
+index dae35c92321a6b8ee4fc4773719df1f9a6cd1a3f..321646e0195327472cf43476589f22a4b7a2f1b7 100644
+--- a/content/public/browser/web_contents_delegate.cc
++++ b/content/public/browser/web_contents_delegate.cc
+@@ -272,7 +272,7 @@ void WebContentsDelegate::RequestKeyboardLock(WebContents* web_contents,
+   web_contents->GotResponseToKeyboardLockRequest(true);
+ }
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+ std::unique_ptr<ColorChooser> WebContentsDelegate::OpenColorChooser(
+     WebContents* web_contents,
+     SkColor color,
+diff --git a/content/public/browser/web_contents_delegate.h b/content/public/browser/web_contents_delegate.h
+index 37603d30d13b40ca6ea1fcc5b60f3346b3a29389..957bb1ac1c5476e52b06d733d7df5e47b64d25bb 100644
+--- a/content/public/browser/web_contents_delegate.h
++++ b/content/public/browser/web_contents_delegate.h
+@@ -107,7 +107,7 @@ enum class ProtocolHandlerSecurityLevel;
+ namespace content {
+ 
+ class AudioStreamBrokerFactory;
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_APPLE)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_APPLE) || BUILDFLAG(IS_QTWEBENGINE)
+ class ColorChooser;
+ #endif
+ class EyeDropperListener;
+@@ -492,7 +492,7 @@ class CONTENT_EXPORT WebContentsDelegate {
+   virtual JavaScriptDialogManager* GetJavaScriptDialogManager(
+       WebContents* source);
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   // Called when color chooser should open. Returns the opened color chooser.
+   // Returns nullptr if we failed to open the color chooser. The color chooser
+   // is supported/required for Android or iOS.
+diff --git a/content/public/browser/web_contents.h b/content/public/browser/web_contents.h
+index 0c11cde488f5ab7b8a5027f55015ef7de61a75d7..f749adf66c5a02c417d4b8d291a0dc1625d4d92f 100644
+--- a/content/public/browser/web_contents.h
++++ b/content/public/browser/web_contents.h
+@@ -1420,7 +1420,7 @@ class WebContents : public PageNavigator, public base::SupportsUserData {
+   // to make a new request.
+   virtual void DiscardKeyboardLockRequest() = 0;
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   // Called when the user has selected a color in the color chooser.
+   virtual void DidChooseColorInColorChooser(SkColor color) = 0;
+ 
+diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
+index 97b014b2b6bcc2d3d963f0f50b3f9e4c378f81e2..44d3732c9d12706a5be32ab2adf22981e5881345 100644
+--- a/content/browser/web_contents/web_contents_impl.h
++++ b/content/browser/web_contents/web_contents_impl.h
+@@ -607,7 +607,7 @@ class CONTENT_EXPORT WebContentsImpl
+   RenderFrameHostImpl* GetOpener() override;
+   bool HasLiveOriginalOpenerChain() override;
+   WebContents* GetFirstWebContentsInLiveOriginalOpenerChain() override;
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   void DidChooseColorInColorChooser(SkColor color) override;
+   void DidEndColorChooser() override;
+ #endif
+@@ -1330,7 +1330,7 @@ class CONTENT_EXPORT WebContentsImpl
+   // blink::mojom::ColorChooserFactory ---------------------------------------
+   void OnColorChooserFactoryReceiver(
+       mojo::PendingReceiver<blink::mojom::ColorChooserFactory> receiver);
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   void OpenColorChooser(
+       mojo::PendingReceiver<blink::mojom::ColorChooser> chooser,
+       mojo::PendingRemote<blink::mojom::ColorChooserClient> client,
+@@ -2664,7 +2664,7 @@ class CONTENT_EXPORT WebContentsImpl
+   gfx::Size device_emulation_size_;
+   gfx::Size view_size_before_emulation_;
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   // Holds information about a current color chooser dialog, if one is visible.
+   class ColorChooserHolder;
+   std::unique_ptr<ColorChooserHolder> color_chooser_holder_;
+diff --git a/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.cc b/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.cc
+index 055551b3ef9858776b81ada80d6b9dde771f6eec..672fa98c15e00919c5631a228aaecc44a45bdc6c 100644
+--- a/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.cc
++++ b/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.cc
+@@ -57,7 +57,7 @@ void ColorChooserUIController::Trace(Visitor* visitor) const {
+ }
+ 
+ void ColorChooserUIController::OpenUI() {
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   OpenColorChooser();
+ #else
+   NOTREACHED()
+@@ -88,7 +88,7 @@ void ColorChooserUIController::DidChooseColor(uint32_t color) {
+   client_->DidChooseColor(Color::FromRGBA32(color));
+ }
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+ void ColorChooserUIController::OpenColorChooser() {
+   DCHECK(!chooser_);
+   scoped_refptr<base::SequencedTaskRunner> runner =
+diff --git a/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.h b/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.h
+index dcb3211524080abf0d845cb2593d0f1db5f8d29a..bc58a5d178a29dff8785f1db01a0caee6888354c 100644
+--- a/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.h
++++ b/third_party/blink/renderer/core/html/forms/color_chooser_ui_controller.h
+@@ -64,7 +64,7 @@ class CORE_EXPORT ColorChooserUIController
+   void DidChooseColor(uint32_t color) final;
+ 
+  protected:
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   void OpenColorChooser();
+ #endif
+   HeapMojoRemote<mojom::blink::ColorChooser> chooser_;
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 2765c3426cd2440907a9cbdd973b1b05a405ec3f..c21420f0e1e676e6b3b13c49008b54b4beb601c0 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -942,7 +942,7 @@ class WebContentsImpl::WebContentsDestructionObserver
+   raw_ptr<WebContentsImpl> owner_;
+ };
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+ // TODO(sreejakshetty): Make |WebContentsImpl::ColorChooserHolder| per-frame
+ // instead of WebContents-owned.
+ // WebContentsImpl::ColorChooserHolder -----------------------------------------
+@@ -1603,7 +1603,7 @@ WebContentsImpl::~WebContentsImpl() {
+   // Clear out any JavaScript state.
+   CancelDialogManagerDialogs(/*reset_state=*/true);
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+   color_chooser_holder_.reset();
+ #endif
+   find_request_manager_.reset();
+@@ -7962,7 +7962,7 @@ WebContents* WebContentsImpl::GetFirstWebContentsInLiveOriginalOpenerChain() {
+                     : nullptr;
+ }
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+ void WebContentsImpl::DidChooseColorInColorChooser(SkColor color) {
+   OPTIONAL_TRACE_EVENT1("content",
+                         "WebContentsImpl::DidChooseColorInColorChooser",
+@@ -9470,7 +9470,7 @@ void WebContentsImpl::OnColorChooserFactoryReceiver(
+   color_chooser_factory_receivers_.Add(this, std::move(receiver));
+ }
+ 
+-#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS) || BUILDFLAG(IS_QTWEBENGINE)
+ void WebContentsImpl::OpenColorChooser(
+     mojo::PendingReceiver<blink::mojom::ColorChooser> chooser_receiver,
+     mojo::PendingRemote<blink::mojom::ColorChooserClient> client,
+@@ -13314,7 +13314,7 @@ void WebContentsImpl::RenderFrameHostStateChanged(
+                        old_state, "new_state", new_state);
+ 
+   if (old_state == LifecycleState::kActive) {
+-#if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_QTWEBENGINE)
+     if (!render_frame_host->GetParent()) {
+       // TODO(sreejakshetty): Remove this reset when ColorChooserHolder becomes
+       // per-frame.
+diff --git a/third_party/blink/renderer/core/page/chrome_client_impl.cc b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+index 5967f4a5fd9b712c62afdfb5eccde1989d2474f2..74a8e8467104ec5b75b2b01dcf3c00a6d80ebf3d 100644
+--- a/third_party/blink/renderer/core/page/chrome_client_impl.cc
++++ b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+@@ -797,12 +797,14 @@ ColorChooser* ChromeClientImpl::OpenColorChooser(
+     const Color&) {
+   NotifyPopupOpeningObservers();
+   ColorChooserUIController* controller = nullptr;
++  const bool use_page_popup = !BUILDFLAG(IS_QTWEBENGINE) &&
++                              RuntimeEnabledFeatures::PagePopupEnabled();
+ 
+-  if (RuntimeEnabledFeatures::PagePopupEnabled()) {
++  if (use_page_popup) {
+     controller = MakeGarbageCollected<ColorChooserPopupUIController>(
+         frame, this, chooser_client);
+   } else {
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS) && !BUILDFLAG(IS_QTWEBENGINE)
+     NOTREACHED() << "Page popups should be enabled on all but Android or iOS";
+ #else
+     controller =
+@@ -810,7 +812,7 @@ ColorChooser* ChromeClientImpl::OpenColorChooser(
+ #endif
+   }
+   controller->OpenUI();
+-  if (RuntimeEnabledFeatures::PagePopupEnabled() &&
++  if (use_page_popup &&
+       !controller->IsPickerVisible()) {
+     // This can happen if the web view is closing (for example, showPicker()
+     // called during pagehide) or if synchronous script moved the owner
+diff --git a/third_party/blink/public/mojom/choosers/color_chooser.mojom b/third_party/blink/public/mojom/choosers/color_chooser.mojom
+index ebf7ea0de3039a9bf04c439031e218b71ecfd244..83f74acfe3f6232e8b9654f0c6d9b97eba8a169c 100644
+--- a/third_party/blink/public/mojom/choosers/color_chooser.mojom
++++ b/third_party/blink/public/mojom/choosers/color_chooser.mojom
+@@ -12,9 +12,7 @@ struct ColorSuggestion {
+ // A ColorChooser window is shown for <input type="color">.
+ interface ColorChooserFactory {
+   // OpenColorChooser opens a platform specific color chooser in the browser.
+-  // Enabled on platfoms that opt in using the "is_using_open_color_chooser"
+-  // enabled_features option.
+-  [EnableIf=is_android|is_ios]
++  // Qt uses its native chooser on desktop as well.
+   OpenColorChooser(pending_receiver<ColorChooser> chooser,
+                    pending_remote<ColorChooserClient> client,
+                    uint32 color,
+diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
+index 625bb57ad303ee26bebbb8c50fef6ad86420fafa..8aa25c1b5b4c0f48e26348687ebd1ae43f2bdd86 100644
+--- a/services/network/public/mojom/network_context.mojom
++++ b/services/network/public/mojom/network_context.mojom
+@@ -522,7 +522,6 @@ struct NetworkContextParams {
+ 
+   // Binds to the cookie manager associated with this network context, which
+   // should only be handed out to trusted processes.
+-  [EnableIf=is_android]
+   pending_receiver<CookieManager>? cookie_manager;
+ 
+   // Callback interface for signaling that the provisional cookie store has
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index 3912eefea361c15ae401f42da1b2c3fec0930ce4..c92d1858aa7a52e217103840e2fbb61bb6f48930 100644
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -947,11 +947,11 @@ NetworkContext::NetworkContext(
+   sct_auditing_handler()->SetMode(params_->sct_auditing_mode);
+ #endif  // BUILDFLAG(IS_CT_SUPPORTED)
+ 
+-#if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_QTWEBENGINE)
+   if (params_->cookie_manager) {
+     GetCookieManager(std::move(params_->cookie_manager));
+   }
+-#endif  // BUILDFLAG(IS_ANDROID)
++#endif
+ 
+   CreateURLLoaderFactoryForCertNetFetcher(
+       std::move(url_loader_factory_for_cert_net_fetcher_receiver));

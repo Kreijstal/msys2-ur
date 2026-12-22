@@ -10,3 +10,7 @@ mkdir "$out/qtwebengine"
 git -C "$repo" archive "$commit:chromium/qtwebengine" | tar -xf - -C "$out/qtwebengine"
 git -C "$repo" show "$commit:chromium/extensions/common/api/_webengine_api_features.json" \
     > "$out/_webengine_api_features.json"
+mkdir -p "$out/chrome/browser/profiles"
+for path in chrome/browser/profiles/profile.{cc,h}; do
+    git -C "$repo" show "$commit:chromium/$path" > "$out/$path"
+done
