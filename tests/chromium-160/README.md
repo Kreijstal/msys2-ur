@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [d6215409](https://github.com/Kreijstal/chromium/commit/d6215409b59a92e60012b276bc42c5ac89788bb0) | 1,453 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [ae01bf1e](https://github.com/Kreijstal/chromium/commit/ae01bf1e6160bbed664a6be51f245f59c72fec40) | 1,454 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 d6215409b59a92e60012b276bc42c5ac89788bb0
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 ae01bf1e6160bbed664a6be51f245f59c72fec40
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -87,7 +87,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 11 of the 160.0.8195.45 base package for the
+requires at least release 12 of the 160.0.8195.45 base package for the
 common MinGW fixes and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
@@ -168,13 +168,16 @@ python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --frontend --synta
 
 The early browser test links a small executable against the actual
 `chrome_elf` import library, passes it a temporary profile and verifies the
-loaded base, allocator and Abseil modules.
+loaded base, allocator and Abseil modules. The Autofill check uses each
+product's own generator sources with the installed ICU and base DLLs,
+verifies two non-ASCII country names and compares the full outputs.
 
 ```sh
 python -B tests/chromium-160/check_objects.py chromium "$chrome/out"
 python -B tests/chromium-160/check_objects.py electron "$electron/out"
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 bash tests/chromium-160/check_character_data.sh "$chrome/out" "$electron/out" "$QT_OUT"
+bash tests/chromium-160/check_country_names.sh "$chrome/out" "$electron/out" "$QT_OUT"
 ninja -C "$chrome/out" -j2 chrome_elf.dll chrome_wer.dll chrome_pwa_launcher.exe chrome_proxy.exe
 bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out"
 ```

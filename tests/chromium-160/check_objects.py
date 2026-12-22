@@ -9,6 +9,13 @@ from pathlib import Path
 
 COMMON = {
     "cc/paint/paint": ("paint_op_buffer",),
+    "components/autofill/core/browser/country_data": ("country_data",),
+    "components/autofill/core/browser/country_native_names_generator": (
+        "generate_country_native_names",
+    ),
+    "components/discardable_memory/service/service": (
+        "discardable_shared_memory_manager",
+    ),
     "gpu/command_buffer/service/gles2_sources": ("d3d_image_backing",),
     "media/ffmpeg/ffmpeg": ("ffmpeg_common",),
     "media/filters/filters": ("ffmpeg_audio_decoder", "ffmpeg_demuxer", "ffmpeg_glue"),
