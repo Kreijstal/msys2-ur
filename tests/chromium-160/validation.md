@@ -788,6 +788,40 @@ python -B port/tests/qt6-webengine/chromium-160/check_pump.py native-qt/qt-cmake
  _test_embedding)
 ```
 
+### Chromium launcher
+
+On Windows 11 the UCRT64 launcher linked in a separate build directory
+while the browser DLLs were compiling. The isolated Ninja graph used
+the GN launcher rules and all 417 direct inputs (278 objects and 139
+archives). It reused 385 existing inputs and built the rest with 94 C++
+compilations, two resource compilations and 12 archive steps. It retained
+the Rust libraries and `chrome_elf.dll`, omitting `chrome.dll` from the
+link command. The executable loads the browser DLL at runtime. The full
+package graph still builds both browser and renderer DLLs.
+
+```sh
+ninja -C native-chromium/launch29 -j1 -k 3 chrome.exe
+bash port/tests/chromium-160/check_elf.sh native-chromium/chromium-160.0.8195.45 native-chromium/out native-chromium/launch29/chrome.exe
+```
+
+The early host and all six launcher cases passed. With a normal build,
+pass `native-chromium/out/chrome.exe` as the last argument. The launcher
+test uses two temporary DLLs with different exports and verifies the
+paths of its seven shared SDK dependencies. Codes 40, 41 and 51 identify
+the test entry points. Code 7 is Chromium's missing-data result.
+
+| Process | Files present | Result |
+| --- | --- | --- |
+| Browser | Neither engine DLL | 7 |
+| Browser | Browser DLL | ChromeMain, 40 |
+| Renderer | Browser DLL | ChromeMain, 41 |
+| Renderer with `--separate-renderer-binary` | Browser DLL | 7 |
+| Renderer with `--separate-renderer-binary` | Both DLLs | ChromeRendererMain, 51 |
+| Renderer | Both DLLs | ChromeMain, 41 |
+
+These runs stop at the entry point. They do not exercise page rendering
+or a broker-launched renderer.
+
 ### Vulkan and SwiftShader
 
 The original Qt ANGLE objects looked for the driver manifest two

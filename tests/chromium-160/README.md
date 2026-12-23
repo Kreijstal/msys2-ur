@@ -291,6 +291,18 @@ ninja -C "$chrome/out" -j2 chrome_elf.dll chrome_wer.dll chrome_pwa_launcher.exe
 bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out"
 ```
 
+Once the launcher has linked, pass it as the third argument. This adds
+six checks for startup with a missing DLL, dispatch to `ChromeMain`
+or `ChromeRendererMain` and the paths of all seven shared SDK DLLs the
+launcher imports. The test copies the executable into a temporary directory
+and builds two small DLLs there. They exercise the launcher's entry point
+selection without starting the browser engine. The full browser tests
+below still need the production DLLs.
+
+```sh
+bash tests/chromium-160/check_elf.sh "$chrome/chromium-160.0.8195.45" "$chrome/out" "$chrome/out/chrome.exe"
+```
+
 To compile the browser's WebUI cache lookup before the Blink tools link,
 run the following in a prepared UCRT64 build. The check compares the
 declared code cache outputs with the JavaScript inputs, runs Chromium's
