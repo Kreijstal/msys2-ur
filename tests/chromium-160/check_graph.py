@@ -115,6 +115,25 @@ def check_angle(out, target):
             raise ValueError(f"{target} expects {define} at {expected}, got {values}")
 
 
+def check_content_client(rule, common_rule):
+    """MinGW links the browser and renderer archives with --whole-archive."""
+    archive = "obj/chrome/common/libcommon_lib.a"
+    client = "obj/chrome/common/common_lib/chrome_content_client.o"
+    links = re.findall(r"^build .*?: solink (.*)$", rule, re.MULTILINE)
+    members = re.findall(
+        rf"^build {re.escape(archive)}: alink (.*)$", common_rule, re.MULTILINE
+    )
+    if len(links) != 1 or len(members) != 1:
+        raise ValueError("Missing or ambiguous ChromeContentClient link rules")
+    # Implicit and order-only dependencies do not supply symbols to ld.
+    inputs = links[0].partition(" |")[0].split()
+    objects = members[0].partition(" |")[0].split()
+    if inputs.count(archive) != 1 or objects.count(client) != 1:
+        raise ValueError("Expected one ChromeContentClient from common_lib")
+    if any(path.endswith("/chrome_content_client.o") for path in inputs):
+        raise ValueError("Duplicate ChromeContentClient outside common_lib")
+
+
 def check_runtime(target, rule):
     # Inspect the launcher itself. Data dependencies such as chrome_renderer
     # never appear as imports of chrome.dll.
@@ -480,8 +499,15 @@ def main():
         if target == "chrome":
             launcher = out / "obj/chrome/chrome_initial.ninja"
             check_runtime(target, launcher.read_text(encoding="utf-8"))
-            renderer = out / "obj" / LINKS["chrome_renderer"]
-            if check_link(renderer.read_text(encoding="utf-8"), installed) != linked:
+            common = (out / "obj/chrome/common/common_lib.ninja").read_text(
+                encoding="utf-8"
+            )
+            renderer = (out / "obj" / LINKS["chrome_renderer"]).read_text(
+                encoding="utf-8"
+            )
+            check_content_client(rule, common)
+            check_content_client(renderer, common)
+            if check_link(renderer, installed) != linked:
                 raise ValueError("chrome_renderer.dll uses a different shared SDK")
         elif target == "electron":
             check_runtime(target, rule)

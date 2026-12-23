@@ -120,7 +120,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-18",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-19",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -1116,6 +1116,29 @@ class SourceComparison(unittest.TestCase):
 
 
 class LinkGraph(unittest.TestCase):
+    def test_chromium_dll_startup(self):
+        body = (
+            "0000 T DllMain\n"
+            "0000 T ChromeMainDelegate::BasicStartupComplete()\n"
+            "0000 T ChromeMainDelegate::CreateContentClient()\n"
+            "0000 T ChromeContentClient::ChromeContentClient()\n"
+            "0000 R ChromeContentClient::kPDFInternalPluginPath\n"
+            "     U content::ContentMain(content::ContentMainParams)\n"
+        )
+        for entry in ("ChromeMain", "ChromeRendererMain"):
+            symbols = f"0000 T {entry}\n" + body
+            check_objects.check_chromium_startup(symbols, entry)
+            for line in symbols.splitlines():
+                with self.subTest(line=line), self.assertRaises(ValueError):
+                    check_objects.check_chromium_startup(symbols.replace(line, ""), entry)
+            for bad in (
+                symbols.replace(entry + "\n", entry + "Stub\n"),
+                symbols + "     U ChromeContentClient::AddPlugins()\n",
+                symbols + "     U ChromeMainDelegate::CreateContentClient()\n",
+            ):
+                with self.assertRaises(ValueError):
+                    check_objects.check_chromium_startup(bad, entry)
+
     def test_dawn_mingw_surfaces(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
@@ -1229,6 +1252,26 @@ class LinkGraph(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "electron_wer.dll"):
             check_graph.check_runtime("electron", edge)
         check_graph.check_runtime("electron", edge + " || phony/electron/electron_wer")
+
+    def test_chrome_content_client_in_whole_archive(self):
+        archive = "obj/chrome/common/libcommon_lib.a"
+        common = "obj/chrome/common/common_lib/chrome_content_client.o"
+        duplicate = "obj/chrome/chrome_renderer/chrome_content_client.o"
+        bundle = f"build {archive}: alink {common} | generated.h\n"
+        edge = f"build ./chrome_renderer.dll: solink main.o {archive} || data\n"
+        check_graph.check_content_client(edge, bundle)
+        for bad_edge, bad_bundle in (
+            (edge.replace("main.o", duplicate), bundle),
+            (edge.replace("main.o", archive), bundle),
+            (edge.replace("main.o", "main.o |"), bundle),
+            (edge, bundle.replace(common, "other.o || " + common)),
+            (edge, bundle.replace(common, f"{common} {common}")),
+        ):
+            with (
+                self.subTest(edge=bad_edge, bundle=bad_bundle),
+                self.assertRaisesRegex(ValueError, "ChromeContentClient"),
+            ):
+                check_graph.check_content_client(bad_edge, bad_bundle)
 
     def test_installed_generators(self):
         self.assertEqual(set(load_module(BASE / "sdk.py").TOOLS), check_graph.TOOLS)

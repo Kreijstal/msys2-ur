@@ -6397,7 +6397,7 @@ index 78a6d21b8a810534177672e98e711483d6bb8361..1c4286abbcf9f9e7e410008004f3c516
    };
  
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 6149578b26303588af89e5f9230b3f65fc727296..ccd444601c6cb27240cbf3caf62ced9bdf01878c 100644
+index 6149578b26303588af89e5f9230b3f65fc727296..e9a7ad1af30f603ac5edba55c93b244478491960 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -81,7 +81,7 @@ if (is_win && enable_resource_allowlist_generation) {
@@ -6501,6 +6501,18 @@ index 6149578b26303588af89e5f9230b3f65fc727296..ccd444601c6cb27240cbf3caf62ced9b
    }
  
    if (has_compatible_versions) {
+@@ -2098,6 +2131,11 @@ if (enable_separate_renderer_binary) {
+       }
+ 
+       sources = _chrome_renderer_sources
++      if (is_mingw) {
++        # MinGW links //chrome/common:common_lib with --whole-archive.
++        # Its ChromeContentClient also serves the separate renderer.
++        sources -= [ "common/chrome_content_client.cc" ]
++      }
+       if (is_mac) {
+         sources += [
+           "app/chrome_crash_reporter_client.cc",
 diff --git a/chrome/app/chrome_dll.rc b/chrome/app/chrome_dll.rc
 index 02e08e0d4904342e50d3af2e6465cbc0f8bc1c6b..7e053b801acdf5da5206b1f4f4989794a4b7e1e5 100644
 --- a/chrome/app/chrome_dll.rc

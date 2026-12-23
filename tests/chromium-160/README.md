@@ -16,7 +16,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [a66b4fb6](https://github.com/Kreijstal/chromium/commit/a66b4fb672672ac865549ae271d9f1beee1c58d9) | 1,466 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [7dbdea06](https://github.com/Kreijstal/chromium/commit/7dbdea06998c078170010e3363857081fe64a70e) | 1,466 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -35,7 +35,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 a66b4fb672672ac865549ae271d9f1beee1c58d9
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 7dbdea06998c078170010e3363857081fe64a70e
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -93,9 +93,9 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 18 of the 160.0.8195.45 base package for the
-common MinGW fixes, including Dawn's Win32 surface support, and the
-AppContainer setup tool. The last three
+requires at least release 19 of the 160.0.8195.45 base package. It
+includes the fix for the separate renderer link, Dawn's Win32 surface
+support and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
 input to the builds.
@@ -158,6 +158,9 @@ python -B tests/chromium-160/compare_sources.py \
 ```
 
 The graph check includes both browser DLLs and the launcher dependencies.
+MinGW pulls every member of `common_lib` into each DLL. The check requires
+that archive to provide `ChromeContentClient` exactly once per DLL and
+rejects an extra object on either link line.
 It rejects MSVC warning switches on Blink's generated CSS sources and
 Dawn's UWP surface code in each MinGW build. It checks that Dawn retains
 the OpenGL and Vulkan backends.
@@ -201,6 +204,15 @@ use `private-check`. Both modes exit with an error on any failed source.
 python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --frontend --syntax-only
 python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --frontend --syntax-only
 python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --frontend --syntax-only
+```
+
+The Chromium startup check compiles the browser and renderer delegates
+with their own GN flags. It links each DLL's direct C++ objects with
+the content client and its PDF constants. It checks the entry point
+and the call to `content::ContentMain` before the full DLLs are ready.
+
+```sh
+python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --chromium-startup
 ```
 
 Check Electron's Windows launcher, browser startup and Node mode with a

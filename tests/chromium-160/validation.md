@@ -72,7 +72,7 @@ It does not establish that compiled objects are interchangeable.
 
 ```sh
 out=native-qt/real/fresh34/src/core/Release/AMD64
-python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --report link38/windows-full.json --expect 0840b49314fd174a3d0c31fc92bf9bab00427df0a6478b4933129da2dce70a0b
+python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --report link39/windows-full.json --expect 0840b49314fd174a3d0c31fc92bf9bab00427df0a6478b4933129da2dce70a0b
 ```
 
 ## Reproduce the checks
@@ -92,7 +92,7 @@ and dependency resolution against the installed SDKs. The checks verified
 1 Chromium, 13 Electron and 69 Qt checksums. Each recipe also pinned the
 two Microsoft Git inputs. Both commits were present in the source cache
 for each recipe. The generated package metadata selected
-`chromium-base-c160>=160.0.8195.45-18` at build time.
+`chromium-base-c160>=160.0.8195.45-19` at build time.
 
 ```sh
 set -e
@@ -121,7 +121,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 18 with zero altered files.
+base files at revision 19 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -205,6 +205,19 @@ The revision 18 checks passed all 57 Linux integration tests and the
 48-test Windows subset. The four Windows graphs passed with the same
 44 import libraries and all 150 V8 settings.
 
+Revision 19 fixes the [separate renderer link](#separate-renderer-link).
+The clean Electron and Qt source replays reproduced the expected build
+rules, including Electron's own resource changes. The 34 source checks,
+four SDK smoke tests and sandbox file selection test passed. The only
+change to the 6,015 installed files compared with revision 18 was
+`integration/mingw-chromium.patch` after excluding PE timestamps and
+checksums. All 40 import libraries matched byte for byte.
+The installed packages passed `pacman -Qkk` and the isolated sandbox
+installation and upgrade test. The Linux suite passed all 59 tests
+and the Windows subset passed all 50. The 14 live module audit tests
+passed on both hosts. The four regenerated graphs shared all 44 import
+libraries and 150 V8 settings. Both source inventories matched revision 18.
+
 The fresh GN directories below use each product's normal arguments.
 Build all four installed SDK generators before checking their bytes.
 
@@ -226,7 +239,7 @@ bash port/tests/chromium-160/test_transaction.sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 18
+# Revisions 3 through 19
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -253,6 +266,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-16` | `181ea9669637d5e448c73ce7c182e2740cfd7eea3ff7ac26c9889f19ba403b5f` |
 | `chromium-base-c160 160.0.8195.45-17` | `c495229041e0bca276f1431f6f502a3b287e15a567add89ecf13927915c4d132` |
 | `chromium-base-c160 160.0.8195.45-18` | `cf049af3f739497455a221a1c73107a1ef385338d7773e677522267f44f8e78c` |
+| `chromium-base-c160 160.0.8195.45-19` | `343571851209051f7f45fcd8d0d3d857c87bf8729789e2301c178d671d55adb5` |
 
 ### Application inputs
 
@@ -938,6 +952,55 @@ the test entry points. Code 7 is Chromium's missing-data result.
 These runs stop at the entry point. They do not exercise page rendering
 or a broker-launched renderer.
 
+### Separate renderer link
+
+The MinGW shared library rule passes the direct inputs to
+`ld --whole-archive`. The renderer linked `chrome_content_client.o`
+directly and also picked it up from `obj/chrome/common/libcommon_lib.a`.
+Both Windows objects had the same SHA-256 despite the renderer define.
+A partial link of the two objects reproduced 22 duplicate definitions
+on UCRT64 and with the Linux MinGW cross-compiler. Linking the archive
+alone produced all 22 `ChromeContentClient` definitions on both hosts.
+
+Revision 19 removes the direct source from the MinGW renderer target.
+The browser and renderer each link the archive once. The graph check
+rejected the original renderer and accepted the corrected link.
+The renderer now has 12,209 direct link inputs, down from 12,210.
+The Chromium browser and Electron application rules were byte-identical
+to their revision 18 versions on each host. Qt reordered generated moc
+inputs. All its input paths remained the same.
+The full DLL link and both live renderer modes remain open.
+
+The startup check uses the two separate delegate builds and the two
+objects from `common_lib`. Without the constants object the first
+partial link left `ChromeContentClient::kPDFInternalPluginPath`
+unresolved. With both objects, the five-object browser link and
+six-object renderer link passed on Linux MinGW and Windows using the
+same nine cross-compiled objects. Both defined `DllMain`, their
+respective `ChromeMain` or `ChromeRendererMain` entry point and the
+expected delegate and client methods. The call to `content::ContentMain`
+still depends on the full application link. A second run compiled all
+nine objects with UCRT64 GCC on Windows. The five-object browser link
+and six-object renderer link both passed again.
+
+```sh
+python3 -B tests/chromium-160/test_shared.py LinkGraph.test_chrome_content_client_in_whole_archive
+python3 -B tests/chromium-160/test_shared.py LinkGraph.test_chromium_dll_startup
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 chrome_content_client
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 --chromium-startup
+```
+
+The same audit found seven repeated source paths among Electron's
+objects and archive members. Its executable link uses `--start-group`,
+which lets the linker select individual members. A focused check
+compiled each path twice with its two Windows GN configurations and
+the Linux MinGW compiler. For the one jumbo member it compiled the source
+separately with the unit's flags. All seven pairs of objects matched
+byte for byte. On both hosts, a grouped partial link of those inputs
+yielded the same 343 public symbols as one copy of each. Forcing all
+archive members into that test produced 217 duplicate definitions.
+This test leaves the rest of the Electron executable out of the link.
+
 ### Vulkan and SwiftShader
 
 The original Qt ANGLE objects looked for the driver manifest two
@@ -1337,6 +1400,14 @@ The revision 18 patch makes `third_party:lcms2` a public dependency of
 setting. With `use_system_lcms2=true`, both sets of compiler flags now
 include `USE_SYSTEM_LCMS2`. Each product dropped exactly 26 C files from
 the native inventory. Every remaining input kept its revision 17 hash.
+A separate Linux MinGW cross-check passed all 1,147 C++ syntax
+checks in Electron's PDF targets. These comprised 1,067 PDFium inputs
+and 80 Chromium PDF inputs. The first run lacked a generated Mojo
+message ID header. Running its GN generator on Windows and copying
+the header to the test tree resolved the remaining failure. The
+cross-compiler also emitted a COFF object for PDFium's one C source,
+`jpeg_common.c`.
+
 On Windows, all five objects compiled in each of the three configurations.
 The updated Qt response files matched 138,707 WebEngineCore inputs and
 4,915 dictionary converter inputs on Linux and Windows. The core link
