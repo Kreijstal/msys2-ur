@@ -3752,3 +3752,700 @@ index 6449cd580b3994360b025023d7fbe1e47e8c65ae..750fea0bf16f6e22f5a255c7afe97f31
  }
  
  ExtensionFunction::ResponseAction WebrtcLoggingPrivateDiscardFunction::Run() {
+diff --git a/chrome/browser/gcm/gcm_profile_service_factory.cc b/chrome/browser/gcm/gcm_profile_service_factory.cc
+index 67df18f3cd2f7c14483b30849ab31e5906ee548d..2a0dd645ee855efa088faccc09de6b10dc4b3020 100644
+--- a/chrome/browser/gcm/gcm_profile_service_factory.cc
++++ b/chrome/browser/gcm/gcm_profile_service_factory.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/gcm/gcm_profile_service_factory.h"
+ 
+ #include <memory>
++#include <vector>
+ 
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+@@ -12,7 +13,14 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "build/build_config.h"
++#if BUILDFLAG(IS_QTWEBENGINE)
++#include "components/os_crypt/async/browser/dpapi_key_provider.h"
++#include "components/os_crypt/async/browser/os_crypt_async.h"
++#include "components/os_crypt/async/browser/os_crypt_win.h"
++#include "components/prefs/pref_service.h"
++#else
+ #include "chrome/browser/browser_process.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_key.h"
+ #include "chrome/browser/profiles/profiles_state.h"
+@@ -95,6 +103,15 @@ GCMProfileServiceFactory::ScopedTestingFactoryInstaller::
+ // static
+ GCMProfileService* GCMProfileServiceFactory::GetForProfile(
+     content::BrowserContext* profile) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (!profile || profile->IsOffTheRecord()) {
++    return nullptr;
++  }
++  // Existing handlers need the driver while shutting down. Never create it
++  // once the browser context starts shutting down.
++  return static_cast<GCMProfileService*>(GetInstance()->GetServiceForBrowserContext(
++      profile, /*create=*/!profile->ShutdownStarted()));
++#else
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   // On desktop, incognito profiles are checked with IsIncognitoProfile().
+   // It's possible for non-incognito profiles to also be off-the-record.
+@@ -111,6 +128,7 @@ GCMProfileService* GCMProfileServiceFactory::GetForProfile(
+ 
+   return static_cast<GCMProfileService*>(
+       GetInstance()->GetServiceForBrowserContext(profile, true));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ // static
+@@ -146,6 +164,40 @@ GCMProfileServiceFactory::BuildServiceInstanceForBrowserContext(
+     return testing_factory.Run(context);
+   }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (profile->IsOffTheRecord() || profile->ShutdownStarted()) {
++    return nullptr;
++  }
++  PrefService* prefs = profile->GetPrefs();
++  const auto status = prefs->GetInitializationStatus();
++  if (status != PrefService::INITIALIZATION_STATUS_SUCCESS &&
++      status != PrefService::INITIALIZATION_STATUS_CREATED_NEW_PREF_STORE) {
++    return nullptr;
++  }
++
++  // Never replace a key that could not be read. Only initialize a new
++  // Windows key when this store does not have one yet.
++  using os_crypt_async::InitResult;
++  switch (os_crypt_async::InitWithExistingKey(prefs)) {
++    case InitResult::kSuccess:
++      break;
++    case InitResult::kKeyDoesNotExist:
++      if (!os_crypt_async::Init(prefs)) {
++        return nullptr;
++      }
++      break;
++    case InitResult::kInvalidKeyFormat:
++    case InitResult::kDecryptionFailed:
++      return nullptr;
++  }
++  std::vector<std::pair<os_crypt_async::OSCryptAsync::Precedence,
++                        std::unique_ptr<os_crypt_async::KeyProvider>>> providers;
++  providers.emplace_back(
++      0, std::make_unique<os_crypt_async::DPAPIKeyProvider>(prefs));
++  auto profile_crypt =
++      std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
++#endif
++
+   const base::TaskPriority blocking_task_priority =
+       base::FeatureList::IsEnabled(features::kGCMBlockingTaskRunnerUserVisible)
+           ? base::TaskPriority::USER_VISIBLE
+@@ -174,8 +226,12 @@ GCMProfileServiceFactory::BuildServiceInstanceForBrowserContext(
+       gcm::GetProductCategoryForSubtypes(profile->GetPrefs()),
+       std::make_unique<GCMClientFactory>(), content::GetUIThreadTaskRunner({}),
+       content::GetIOThreadTaskRunner({}), blocking_task_runner,
++#if BUILDFLAG(IS_QTWEBENGINE)
++      std::move(profile_crypt));
++#else
+       g_browser_process->os_crypt_async());
+ #endif
++#endif
+ #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
+   // TODO(crbug.com/40260641): Removing image fetcher references here breaks
+   // tests: org.chromium.chrome.browser.ImageFetcherIntegrationTest Users of
+diff --git a/chrome/browser/gcm/instance_id/instance_id_profile_service_factory.cc b/chrome/browser/gcm/instance_id/instance_id_profile_service_factory.cc
+index 843207b988a9f4f8b54c4795476b641b319d83f8..fcdc1e29658b4ccb2a8c4d3bdc74357d135701b9 100644
+--- a/chrome/browser/gcm/instance_id/instance_id_profile_service_factory.cc
++++ b/chrome/browser/gcm/instance_id/instance_id_profile_service_factory.cc
+@@ -73,9 +73,11 @@ InstanceIDProfileServiceFactory::BuildServiceInstanceForBrowserContext(
+   bool is_incognito = profile->IsOffTheRecord();
+ #endif
+ 
+-  return std::make_unique<InstanceIDProfileService>(
+-      gcm::GCMProfileServiceFactory::GetForProfile(profile)->driver(),
+-      is_incognito);
++  auto* gcm = gcm::GCMProfileServiceFactory::GetForProfile(profile);
++  if (!gcm || !gcm->driver()) {
++    return nullptr;
++  }
++  return std::make_unique<InstanceIDProfileService>(gcm->driver(), is_incognito);
+ }
+ 
+ }  // namespace instance_id
+diff --git a/chrome/browser/profiles/profile_keyed_service_factory.cc b/chrome/browser/profiles/profile_keyed_service_factory.cc
+index 30a7e6a641e7b17a47fb5c66fb44d3d5899b9e78..de46b22967f0826d2f7317eccb1df60643d2a8d1 100644
+--- a/chrome/browser/profiles/profile_keyed_service_factory.cc
++++ b/chrome/browser/profiles/profile_keyed_service_factory.cc
+@@ -25,3 +25,11 @@ content::BrowserContext* ProfileKeyedServiceFactory::GetBrowserContextToUse(
+   Profile* profile = Profile::FromBrowserContext(context);
+   return profile_selections_.ApplyProfileSelection(profile);
+ }
++
++#if BUILDFLAG(IS_QTWEBENGINE)
++void ProfileKeyedServiceFactory::ResetForQtProfile(
++    content::BrowserContext* context) {
++  BrowserContextShutdown(context);
++  BrowserContextDestroyed(context);
++}
++#endif
+diff --git a/chrome/browser/profiles/profile_keyed_service_factory.h b/chrome/browser/profiles/profile_keyed_service_factory.h
+index 3ac7d5e195761351c3334f2f1b6c4f672db51632..f1e4791cf3d5cbb64690f35d87a1dc44eb86a3eb 100644
+--- a/chrome/browser/profiles/profile_keyed_service_factory.h
++++ b/chrome/browser/profiles/profile_keyed_service_factory.h
+@@ -55,6 +55,12 @@ class ScopedProfileSelectionsForFactoryTesting;
+ // `RefcountedProfileKeyedServiceFactory`.
+ class ProfileKeyedServiceFactory : public BrowserContextKeyedServiceFactory {
+  public:
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt can change the storage path or switch to private browsing while
++  // keeping the same BrowserContext. Release services tied to the old store.
++  void ResetForQtProfile(content::BrowserContext* context);
++#endif
++
+   ProfileKeyedServiceFactory(const ProfileKeyedServiceFactory&) = delete;
+   ProfileKeyedServiceFactory& operator=(const ProfileKeyedServiceFactory&) =
+       delete;
+diff --git a/chrome/browser/push_messaging/push_messaging_notification_manager.cc b/chrome/browser/push_messaging/push_messaging_notification_manager.cc
+index 6264065a7ae736e7e8a9d244d12d5c192a631ac7..03b308c56263073e3fdf5c66128855e8fa305ae2 100644
+--- a/chrome/browser/push_messaging/push_messaging_notification_manager.cc
++++ b/chrome/browser/push_messaging/push_messaging_notification_manager.cc
+@@ -18,8 +18,13 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
+ #include "build/chromeos_buildflags.h"
++#if BUILDFLAG(IS_QTWEBENGINE)
++#include "content/browser/web_contents/web_contents_impl.h"
++#include "content/public/browser/platform_notification_service.h"
++#else
+ #include "chrome/browser/notifications/platform_notification_service_factory.h"
+ #include "chrome/browser/notifications/platform_notification_service_impl.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/push_messaging/push_messaging_constants.h"
+@@ -54,7 +59,7 @@
+ #if BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
+-#else
++#elif !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"  // nogncheck crbug.com/40147906
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -104,7 +109,11 @@ NotificationDatabaseData CreateDatabaseData(
+ 
+ PushMessagingNotificationManager::PushMessagingNotificationManager(
+     Profile* profile)
++#if BUILDFLAG(IS_QTWEBENGINE)
++    : profile_(profile) {}
++#else
+     : profile_(profile), budget_database_(profile) {}
++#endif
+ 
+ PushMessagingNotificationManager::~PushMessagingNotificationManager() = default;
+ 
+@@ -162,6 +171,16 @@ void PushMessagingNotificationManager::DidCountVisibleNotifications(
+     }
+     return true;
+   });
++#elif BUILDFLAG(IS_QTWEBENGINE)
++  // Qt embeds pages in its own windows. Count only visible pages in the
++  // receiving profile, using the same origin check as the desktop code.
++  for (const auto& contents : content::WebContentsImpl::GetAllWebContents()) {
++    if (contents->GetBrowserContext() == profile_ &&
++        IsTabVisible(profile_, contents.get(), origin)) {
++      notification_needed = false;
++      break;
++    }
++  }
+ #else
+   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+       [this, &origin, &notification_needed](BrowserWindowInterface* browser) {
+@@ -186,6 +205,13 @@ void PushMessagingNotificationManager::DidCountVisibleNotifications(
+   }
+ 
+   if (notification_needed && !notification_shown) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    // Qt has no site engagement budget. Enforce userVisibleOnly when
++    // the worker did not show a notification and no matching page is visible.
++    ProcessSilentPush(origin, service_worker_registration_id,
++                      std::move(message_handled_callback),
++                      /*silent_push_allowed=*/false);
++#else
+     // If the worker needed to show a notification and didn't, see if a silent
+     // push was allowed.
+     budget_database_.SpendBudget(
+@@ -194,6 +220,7 @@ void PushMessagingNotificationManager::DidCountVisibleNotifications(
+                        weak_factory_.GetWeakPtr(), origin,
+                        service_worker_registration_id,
+                        std::move(message_handled_callback)));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+     return;
+   }
+ 
+@@ -258,8 +285,12 @@ void PushMessagingNotificationManager::ProcessSilentPush(
+   scoped_refptr<PlatformNotificationContext> notification_context =
+       GetStoragePartition(profile_, origin)->GetPlatformNotificationContext();
+   int64_t next_persistent_notification_id =
++#if BUILDFLAG(IS_QTWEBENGINE)
++      profile_->GetPlatformNotificationService()->ReadNextPersistentNotificationId();
++#else
+       PlatformNotificationServiceFactory::GetForProfile(profile_)
+           ->ReadNextPersistentNotificationId();
++#endif
+ 
+   notification_context->WriteNotificationData(
+       next_persistent_notification_id, service_worker_registration_id, origin,
+diff --git a/chrome/browser/push_messaging/push_messaging_notification_manager.h b/chrome/browser/push_messaging/push_messaging_notification_manager.h
+index a4aa15c602c5cc789f602d90c2a9b4cfc04119ad..6d96a6118a94ecf14c1a8e09d771ea7c5c597bae 100644
+--- a/chrome/browser/push_messaging/push_messaging_notification_manager.h
++++ b/chrome/browser/push_messaging/push_messaging_notification_manager.h
+@@ -16,7 +16,9 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/time/clock.h"
+ #include "build/chromeos_buildflags.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/push_messaging/budget_database.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "extensions/buildflags/buildflags.h"
+ 
+ class GURL;
+@@ -88,9 +90,11 @@ class PushMessagingNotificationManager {
+                                                   user_visible_only_bypass);
+   }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   void SetBudgetClockForTesting(std::unique_ptr<base::Clock> clock) {
+     budget_database_.SetClockForTesting(std::move(clock));
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+  private:
+   FRIEND_TEST_ALL_PREFIXES(PushMessagingNotificationManagerTest, IsTabVisible);
+@@ -135,7 +139,9 @@ class PushMessagingNotificationManager {
+   // Weak. This manager is owned by a keyed service on this profile.
+   raw_ptr<Profile> profile_;
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   BudgetDatabase budget_database_;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   base::WeakPtrFactory<PushMessagingNotificationManager> weak_factory_{this};
+ };
+diff --git a/chrome/browser/push_messaging/push_messaging_service_factory.cc b/chrome/browser/push_messaging/push_messaging_service_factory.cc
+index 337a07eb3407545d332512a8428f4556e89d6331..9e97d14653f11e2db02732296c5c888a095caec8 100644
+--- a/chrome/browser/push_messaging/push_messaging_service_factory.cc
++++ b/chrome/browser/push_messaging/push_messaging_service_factory.cc
+@@ -9,18 +9,22 @@
+ #include "base/functional/bind.h"
+ #include "base/memory/ptr_util.h"
+ #include "build/chromeos_buildflags.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/engagement/site_engagement_service_factory.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/gcm/gcm_profile_service_factory.h"
+ #include "chrome/browser/gcm/instance_id/instance_id_profile_service_factory.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/permissions/permission_manager_factory.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/push_messaging/push_messaging_service_impl.h"
+ #include "components/gcm_driver/instance_id/instance_id_profile_service.h"
+ #include "components/safe_browsing/buildflags.h"
+ 
+-#if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
++#if BUILDFLAG(SAFE_BROWSING_AVAILABLE) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/safe_browsing/safe_browsing_service.h"
+ #include "components/safe_browsing/core/common/safe_browsing_prefs.h"
+ #endif
+@@ -28,10 +32,47 @@
+ // static
+ PushMessagingServiceImpl* PushMessagingServiceFactory::GetForProfile(
+     content::BrowserContext* context) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (context->IsOffTheRecord() || context->ShutdownStarted() ||
++      !gcm::GCMProfileServiceFactory::GetForProfile(context)) {
++    return nullptr;
++  }
++#endif
+   return static_cast<PushMessagingServiceImpl*>(
+       GetInstance()->GetServiceForBrowserContext(context, true));
+ }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++void PushMessagingServiceFactory::ResetForProfile(
++    content::BrowserContext* profile) {
++  // Stop delivery before dropping the drivers and their preference store.
++  GetInstance()->ResetForQtProfile(profile);
++  instance_id::InstanceIDProfileServiceFactory::GetInstance()
++      ->ResetForQtProfile(profile);
++  gcm::GCMProfileServiceFactory::GetInstance()->ResetForQtProfile(profile);
++}
++
++void PushMessagingServiceFactory::NotificationPermissionChanged(
++    content::BrowserContext* profile,
++    const GURL& origin) {
++  if (!profile || profile->IsOffTheRecord() || profile->ShutdownStarted() ||
++      !origin.is_valid()) {
++    return;
++  }
++  // Permission changes alone must never create a push service.
++  auto* service = static_cast<PushMessagingServiceImpl*>(
++      GetInstance()->GetServiceForBrowserContext(profile, false));
++  if (service) {
++    const auto pattern = ContentSettingsPattern::FromURLNoWildcard(origin);
++    if (pattern.IsValid()) {
++      service->OnContentSettingChanged(
++          pattern, pattern,
++          ContentSettingsTypeSet(ContentSettingsType::NOTIFICATIONS));
++    }
++  }
++}
++#endif
++
+ // static
+ PushMessagingServiceFactory* PushMessagingServiceFactory::GetInstance() {
+   static base::NoDestructor<PushMessagingServiceFactory> instance;
+@@ -54,9 +95,11 @@ PushMessagingServiceFactory::PushMessagingServiceFactory()
+               .Build()) {
+   DependsOn(gcm::GCMProfileServiceFactory::GetInstance());
+   DependsOn(instance_id::InstanceIDProfileServiceFactory::GetInstance());
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   DependsOn(HostContentSettingsMapFactory::GetInstance());
+   DependsOn(PermissionManagerFactory::GetInstance());
+   DependsOn(site_engagement::SiteEngagementServiceFactory::GetInstance());
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ PushMessagingServiceFactory::~PushMessagingServiceFactory() = default;
+@@ -81,7 +124,7 @@ PushMessagingServiceFactory::BuildServiceInstanceForBrowserContext(
+   // longer be an ESB user, no Safe Browsing report will be sent.
+   scoped_refptr<safe_browsing::SafeBrowsingDatabaseManager> db_manager;
+ 
+-#if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
++#if BUILDFLAG(SAFE_BROWSING_AVAILABLE) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (g_browser_process && g_browser_process->safe_browsing_service() &&
+       safe_browsing::IsEnhancedProtectionEnabled(*profile->GetPrefs())) {
+     db_manager = g_browser_process->safe_browsing_service()->database_manager();
+diff --git a/chrome/browser/push_messaging/push_messaging_service_factory.h b/chrome/browser/push_messaging/push_messaging_service_factory.h
+index 9e4298eac3aae01744be45a21ff9f1adfdf0ec69..142318e6bcb11797fd90a153eaf86ce24098c7a0 100644
+--- a/chrome/browser/push_messaging/push_messaging_service_factory.h
++++ b/chrome/browser/push_messaging/push_messaging_service_factory.h
+@@ -8,6 +8,7 @@
+ #include "base/no_destructor.h"
+ #include "chrome/browser/profiles/profile_keyed_service_factory.h"
+ 
++class GURL;
+ class PushMessagingServiceImpl;
+ 
+ class PushMessagingServiceFactory : public ProfileKeyedServiceFactory {
+@@ -15,6 +16,11 @@ class PushMessagingServiceFactory : public ProfileKeyedServiceFactory {
+   static PushMessagingServiceImpl* GetForProfile(
+       content::BrowserContext* profile);
+   static PushMessagingServiceFactory* GetInstance();
++#if BUILDFLAG(IS_QTWEBENGINE)
++  static void ResetForProfile(content::BrowserContext* profile);
++  static void NotificationPermissionChanged(content::BrowserContext* profile,
++                                            const GURL& origin);
++#endif
+ 
+   PushMessagingServiceFactory(const PushMessagingServiceFactory&) = delete;
+   PushMessagingServiceFactory& operator=(const PushMessagingServiceFactory&) =
+diff --git a/chrome/browser/push_messaging/push_messaging_service_impl.cc b/chrome/browser/push_messaging/push_messaging_service_impl.cc
+index bb98abe5ef00caa49bb043092f209a7d6910975b..8092481f13b8c705c75fe52afbf3ecb7687b211d 100644
+--- a/chrome/browser/push_messaging/push_messaging_service_impl.cc
++++ b/chrome/browser/push_messaging/push_messaging_service_impl.cc
+@@ -21,14 +21,18 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/gcm/gcm_profile_service_factory.h"
+ #include "chrome/browser/gcm/instance_id/instance_id_profile_service_factory.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/lifetime/termination_notification.h"
+ #include "chrome/browser/permissions/permission_revocation_request.h"
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+ #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_selections.h"
+ #include "chrome/browser/push_messaging/push_messaging_app_identifier.h"
+@@ -77,7 +81,7 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "url/origin.h"
+ 
+-#if BUILDFLAG(ENABLE_BACKGROUND_MODE)
++#if BUILDFLAG(ENABLE_BACKGROUND_MODE) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "components/keep_alive_registry/keep_alive_types.h"
+ #include "components/keep_alive_registry/scoped_keep_alive.h"
+ #endif
+@@ -310,11 +314,13 @@ PushMessagingServiceImpl::PushMessagingServiceImpl(
+       notification_manager_(profile),
+       database_manager_(database_manager) {
+   CHECK(profile, base::NotFatalUntil::M162);
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   HostContentSettingsMapFactory::GetForProfile(profile_)->AddObserver(this);
+ 
+   on_app_terminating_subscription_ =
+       browser_shutdown::AddAppTerminatingCallback(base::BindOnce(
+           &PushMessagingServiceImpl::OnAppTerminating, base::Unretained(this)));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   refresh_observation_.Observe(&refresher_);
+ 
+   for (const auto& identifier : PushMessagingAppIdentifier::GetAll(profile_)) {
+@@ -387,11 +393,18 @@ void PushMessagingServiceImpl::OnMessage(const std::string& app_id,
+   // We won't have time to process and act on the message.
+   // TODO(peter) This should be checked at the level of the GCMDriver, so that
+   // the message is not consumed. See https://crbug.com/41254465
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (shutdown_started_ || profile_->ShutdownStarted() ||
++      profile_->IsOffTheRecord()) {
++    return;
++  }
++#else
+   if (g_browser_process->IsShuttingDown() || shutdown_started_) {
+     return;
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+-#if BUILDFLAG(ENABLE_BACKGROUND_MODE)
++#if BUILDFLAG(ENABLE_BACKGROUND_MODE) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (!in_flight_keep_alive_) {
+     auto profile_keep_alive = ScopedProfileKeepAlive::TryAcquire(
+         profile_, ProfileKeepAliveOrigin::kInFlightPushMessage);
+@@ -434,11 +447,19 @@ void PushMessagingServiceImpl::OnMessage(const std::string& app_id,
+       !origins_requesting_user_visible_requirement_bypass.contains(
+           app_identifier.origin());
+   if (IsPermissionSet(app_identifier.origin(), user_visible)) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    // Qt's notification permission store is authoritative. Delivery checks
++    // it again when this message reaches the front of the worker queue.
++    QueueMessageForDelivery(app_identifier.origin(),
++                            app_identifier.service_worker_registration_id(),
++                            PendingMessage(app_id, message));
++#else
+     messages_pending_permission_check_.emplace(app_id, message);
+     // Start abusive and disruptive origin verifications only if no other
+     // respective verification is in progress.
+     if (!origin_revocation_request_)
+       CheckOriginAndDispatchNextMessage();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   } else {
+     // Drop message and unregister if origin has lost push permission.
+     DeliverMessageCallback(app_id, app_identifier.origin(),
+@@ -448,6 +469,7 @@ void PushMessagingServiceImpl::OnMessage(const std::string& app_id,
+   }
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ void PushMessagingServiceImpl::CheckOriginAndDispatchNextMessage() {
+   if (messages_pending_permission_check_.empty())
+     return;
+@@ -496,17 +518,8 @@ void PushMessagingServiceImpl::OnCheckedOrigin(
+   // during abusive origin verification.
+   if (outcome == PermissionRevocationRequest::Outcome::PERMISSION_NOT_REVOKED &&
+       IsPermissionSet(origin, user_visible)) {
+-    std::queue<PendingMessage>& delivery_queue =
+-        message_delivery_queue_[{origin, service_worker_registration_id}];
+-    delivery_queue.push(std::move(message));
+-
+-    // Start delivering push messages to this service worker if this was the
+-    // first message. Otherwise just enqueue the message to be delivered once
+-    // all previous messages have been handled.
+-    if (delivery_queue.size() == 1) {
+-      DeliverNextQueuedMessageForServiceWorkerRegistration(
+-          origin, service_worker_registration_id);
+-    }
++    QueueMessageForDelivery(origin, service_worker_registration_id,
++                            std::move(message));
+   } else {
+     blink::mojom::PushEventStatus status;
+ 
+@@ -535,6 +548,25 @@ void PushMessagingServiceImpl::OnCheckedOrigin(
+   // Verify the next message in the queue.
+   CheckOriginAndDispatchNextMessage();
+ }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
++
++
++void PushMessagingServiceImpl::QueueMessageForDelivery(
++    const GURL& origin,
++    int64_t service_worker_registration_id,
++    PendingMessage message) {
++  std::queue<PendingMessage>& delivery_queue =
++      message_delivery_queue_[{origin, service_worker_registration_id}];
++  delivery_queue.push(std::move(message));
++
++  // Start delivering push messages to this service worker if this was the
++  // first message. Otherwise just enqueue the message to be delivered once
++  // all previous messages have been handled.
++  if (delivery_queue.size() == 1) {
++    DeliverNextQueuedMessageForServiceWorkerRegistration(
++        origin, service_worker_registration_id);
++  }
++}
+ 
+ void PushMessagingServiceImpl::
+     DeliverNextQueuedMessageForServiceWorkerRegistration(
+@@ -733,7 +765,7 @@ void PushMessagingServiceImpl::DidHandleMessage(
+     const std::string& app_id,
+     const std::string& push_message_id,
+     bool did_show_generic_notification) {
+-#if BUILDFLAG(ENABLE_BACKGROUND_MODE)
++#if BUILDFLAG(ENABLE_BACKGROUND_MODE) && !BUILDFLAG(IS_QTWEBENGINE)
+   // Reset before running callbacks below, so tests can verify keep-alive reset.
+   if (message_delivery_queue_.empty()) {
+     in_flight_keep_alive_.reset();
+@@ -1674,13 +1706,20 @@ void PushMessagingServiceImpl::SetContentSettingChangedCallbackForTesting(
+ // KeyedService methods -------------------------------------------------------
+ 
+ void PushMessagingServiceImpl::Shutdown() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  OnAppTerminating();
++  weak_factory_.InvalidateWeakPtrs();
++  refresh_observation_.Reset();
++#endif
+   GetGCMDriver()->RemoveAppHandler(push_messaging::kAppIdentifierPrefix);
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   HostContentSettingsMapFactory::GetForProfile(profile_)->RemoveObserver(this);
++#endif
+ }
+ 
+ void PushMessagingServiceImpl::OnAppTerminating() {
+   shutdown_started_ = true;
+-#if BUILDFLAG(ENABLE_BACKGROUND_MODE)
++#if BUILDFLAG(ENABLE_BACKGROUND_MODE) && !BUILDFLAG(IS_QTWEBENGINE)
+   in_flight_keep_alive_.reset();
+   in_flight_profile_keep_alive_.reset();
+ #endif  // BUILDFLAG(ENABLE_BACKGROUND_MODE)
+diff --git a/chrome/browser/push_messaging/push_messaging_service_impl.h b/chrome/browser/push_messaging/push_messaging_service_impl.h
+index 4f6dcb1880979fa6fcfda01dadcbfa318913056e..de8b6295a9c6d2adee71a935136f634189165f1c 100644
+--- a/chrome/browser/push_messaging/push_messaging_service_impl.h
++++ b/chrome/browser/push_messaging/push_messaging_service_impl.h
+@@ -22,7 +22,9 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/time/time.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/permissions/permission_revocation_request.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/push_messaging/push_messaging_notification_manager.h"
+ #include "chrome/browser/push_messaging/push_messaging_refresher.h"
+ #include "chrome/common/buildflags.h"
+@@ -265,14 +267,21 @@ class PushMessagingServiceImpl : public content::PushMessagingService,
+                         const std::string& push_message_id,
+                         bool did_show_generic_notification);
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   void OnCheckedOrigin(PendingMessage message,
+                        PermissionRevocationRequest::Outcome outcome);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   void DeliverNextQueuedMessageForServiceWorkerRegistration(
+       const GURL& origin,
+       int64_t service_worker_registration_id);
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   void CheckOriginAndDispatchNextMessage();
++#endif
++  void QueueMessageForDelivery(const GURL& origin,
++                               int64_t service_worker_registration_id,
++                               PendingMessage message);
+ 
+   // Subscribe methods ---------------------------------------------------------
+ 
+@@ -471,8 +480,10 @@ class PushMessagingServiceImpl : public content::PushMessagingService,
+   void OnAppTerminating();
+ 
+   raw_ptr<Profile> profile_;
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   std::unique_ptr<PermissionRevocationRequest> origin_revocation_request_;
+   std::queue<PendingMessage> messages_pending_permission_check_;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   // {Origin, ServiceWokerRegistratonId} key for message delivery queue. This
+   // ensures that we only deliver one message at a time per ServiceWorker.
+@@ -504,7 +515,7 @@ class PushMessagingServiceImpl : public content::PushMessagingService,
+ 
+   MessageDispatchedCallback message_dispatched_callback_for_testing_;
+ 
+-#if BUILDFLAG(ENABLE_BACKGROUND_MODE)
++#if BUILDFLAG(ENABLE_BACKGROUND_MODE) && !BUILDFLAG(IS_QTWEBENGINE)
+   // KeepAlive registered while we have in-flight push messages, to make sure
+   // we can finish processing them without being interrupted by BrowserProcess
+   // teardown.
+@@ -514,7 +525,9 @@ class PushMessagingServiceImpl : public content::PushMessagingService,
+   std::unique_ptr<ScopedProfileKeepAlive> in_flight_profile_keep_alive_;
+ #endif
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   base::CallbackListSubscription on_app_terminating_subscription_;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   // Callback used to be alerted of a new service worker subscription.
+   std::optional<base::RepeatingCallback<void(int64_t)>>
+diff --git a/components/gcm_driver/gcm_profile_service.cc b/components/gcm_driver/gcm_profile_service.cc
+index 63acf32fcd6c9074fef46c90a26e6cacbe3a79e5..449364e0af2108d323d8b3fa5c25ee4408671b4e 100644
+--- a/components/gcm_driver/gcm_profile_service.cc
++++ b/components/gcm_driver/gcm_profile_service.cc
+@@ -24,6 +24,9 @@
+ #include "components/gcm_driver/gcm_client_factory.h"
+ #include "components/gcm_driver/gcm_desktop_utils.h"
+ #include "components/gcm_driver/gcm_driver_desktop.h"
++#if BUILDFLAG(IS_QTWEBENGINE)
++#include "components/os_crypt/async/browser/os_crypt_async.h"
++#endif
+ #endif
+ 
+ namespace gcm {
+@@ -51,7 +54,13 @@ GCMProfileService::GCMProfileService(
+     const scoped_refptr<base::SequencedTaskRunner>& ui_task_runner,
+     const scoped_refptr<base::SequencedTaskRunner>& io_task_runner,
+     scoped_refptr<base::SequencedTaskRunner>& blocking_task_runner,
++#if BUILDFLAG(IS_QTWEBENGINE)
++    std::unique_ptr<os_crypt_async::OSCryptAsync> profile_crypt)
++    : os_crypt_async_(std::move(profile_crypt)) {
++  auto* os_crypt_async = os_crypt_async_.get();
++#else
+     os_crypt_async::OSCryptAsync* os_crypt_async) {
++#endif
+   driver_ = CreateGCMDriverDesktop(
+       std::move(gcm_client_factory), path.Append(gcm_driver::kGCMStoreDirname),
+       base::BindRepeating(get_socket_factory_callback,
+diff --git a/components/gcm_driver/gcm_profile_service.h b/components/gcm_driver/gcm_profile_service.h
+index 684a0e20ca22caa4d9b3f208849333fbb40c8a9d..81cb17fe4b31988e74f8d184bd37feedf504e8d5 100644
+--- a/components/gcm_driver/gcm_profile_service.h
++++ b/components/gcm_driver/gcm_profile_service.h
+@@ -62,7 +62,11 @@ class GCMProfileService : public KeyedService {
+       const scoped_refptr<base::SequencedTaskRunner>& ui_task_runner,
+       const scoped_refptr<base::SequencedTaskRunner>& io_task_runner,
+       scoped_refptr<base::SequencedTaskRunner>& blocking_task_runner,
++#if BUILDFLAG(IS_QTWEBENGINE)
++      std::unique_ptr<os_crypt_async::OSCryptAsync> os_crypt_async);
++#else
+       os_crypt_async::OSCryptAsync* os_crypt_async);
++#endif
+ #endif
+ 
+   GCMProfileService(const GCMProfileService&) = delete;
+@@ -80,6 +84,10 @@ class GCMProfileService : public KeyedService {
+   explicit GCMProfileService(std::unique_ptr<GCMDriver> driver);
+ 
+  private:
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // The key provider refers to the current Qt profile's preference store.
++  std::unique_ptr<os_crypt_async::OSCryptAsync> os_crypt_async_;
++#endif
+   std::unique_ptr<GCMDriver> driver_;
+ 
+   // WeakPtr generated by the factory must be dereferenced on the UI thread.

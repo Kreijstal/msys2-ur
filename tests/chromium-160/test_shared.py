@@ -401,6 +401,40 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_push_services(self):
+        names = (
+            "QtWebEngineCore::ProfileQt::GetPushMessagingService",
+            "QtWebEngineCore::ProfileAdapter::setPushServiceEnabled",
+            "QtWebEngineCore::PermissionManagerQt::ResetPermission",
+            "QtWebEngineCore::PlatformNotificationServiceQt::ReadNextPersistentNotificationId",
+            "PushMessagingServiceFactory::NotificationPermissionChanged",
+            "PushMessagingServiceFactory::ResetForProfile",
+            "PushMessagingServiceImpl::OnMessage",
+            "PushMessagingServiceImpl::DeliverNextQueuedMessageForServiceWorkerRegistration",
+            "PushMessagingServiceImpl::Shutdown",
+            "PushMessagingNotificationManager::ProcessSilentPush",
+            "gcm::GCMProfileServiceFactory::GetForProfile",
+            "instance_id::InstanceIDProfileServiceFactory::GetForProfile",
+            "os_crypt_async::DPAPIKeyProvider::GetKey",
+            "os_crypt_async::OSCryptAsync::GetInstance",
+            "os_crypt_async::InitWithExistingKey",
+        )
+        symbols = "".join(f" T {name}()\n" for name in names)
+        check_objects.check_qt_push(symbols)
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "definition"):
+                check_objects.check_qt_push(symbols.replace(f" T {name}(", f" U {name}("))
+        for name in (
+            "BudgetDatabase::SpendBudget(",
+            "ForEachCurrentBrowserWindowInterfaceOrderedByActivation(",
+            "PlatformNotificationServiceFactory::GetForProfile(",
+            "HostContentSettingsMapFactory::GetForProfile(",
+            "PermissionRevocationRequest::PermissionRevocationRequest(",
+            "g_browser_process",
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "desktop"):
+                check_objects.check_qt_push(symbols + f" U {name}\n")
+
     def test_windows_qt_extension_providers(self):
         names = []
         with tempfile.TemporaryDirectory() as tmp:
@@ -1070,8 +1104,11 @@ class LinkGraph(unittest.TestCase):
             )
 
     def test_qt_profile_and_permission_objects(self):
+        provider = "obj/components/os_crypt/async/browser/dpapi_key_provider/dpapi_key_provider.o"
         rule = (
             "build ./QtWebEngineCore.dll: solink "
+            + provider
+            + " "
             + " ".join(
                 f"obj/chrome/browser/profiles/profile/{name}.o"
                 for name in (
@@ -1092,6 +1129,8 @@ class LinkGraph(unittest.TestCase):
         )
         check_graph.check_qt_objects(rule)
         for bad in (
+            rule.replace(provider, "") + " | " + provider,
+            rule + " " + provider,
             rule.replace("/profile.o", "/other.o")
             + " | obj/chrome/browser/profiles/profile/profile.o",
             rule + " obj/qtcore/qtwebengine_sources/chrome_api_permissions.o",

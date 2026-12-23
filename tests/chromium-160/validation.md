@@ -11,7 +11,8 @@ The conformance check passed for Chromium, Electron, Qt WebEngineCore and
 the Qt URL test. It checked the paths of all 44 installed import libraries,
 150 V8 settings, the V8 header definitions and four SDK generator programs.
 Chromium's renderer DLL has the same import list as its browser DLL. Qt
-links one copy of each of the six checked profile and permission objects.
+links one copy of each of the six checked profile and permission objects
+and one Windows DPAPI key provider.
 The SDK input check found zero mismatches across 5,652 source and 1,552
 generated files for each consumer. The generated product version and
 build date headers are allowed to vary.
@@ -949,8 +950,8 @@ check rejects that reference and tests each generated registration.
 
 ```sh
 python3 -B tests/chromium-160/test_shared.py
-python3 -B tests/qt6-webengine/chromium-160/test_response.py
-bash tests/qt6-webengine/chromium-160/replay.sh "$sources" "$work"
+python3 -B mingw-w64-qt6-webengine/test_response.py
+bash mingw-w64-qt6-webengine/replay.sh "$sources" "$work"
 ```
 
 In the Windows UCRT64 checkout, `out` points to the regenerated GN
@@ -959,8 +960,8 @@ before the shared input check.
 
 ```sh
 (cd qt-recipe && MINGW_ARCH=ucrt64 makepkg-mingw --verifysource --holdver --noconfirm)
-python -B -u port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
-python -B -u port/tests/qt6-webengine/chromium-160/check_generated.py "$out"
+python -B -u port/mingw-w64-qt6-webengine/response_files.py "$out" --check
+python -B -u port/mingw-w64-qt6-webengine/check_generated.py "$out"
 ninja -C "$out" -j1 cppgen_plugin.exe protoc.exe protozero_descriptor_diff.exe protozero_plugin.exe
 python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-extensions
@@ -973,6 +974,35 @@ dictionary inputs on Windows and Linux. The Windows graph generated
 44 shared imports each. All 16 Windows extension test objects compiled
 and linked together. The MinGW cross-link passed with 317 objects.
 Extension invocation in a running Qt process still requires the DLL.
+
+### Qt push messaging
+
+The original partial link required five unavailable Chrome symbols.
+Three belonged to the site engagement budget, one to browser window
+enumeration and one to Chrome's notification service. Qt now uses the
+profile's own notification service and checks visible web contents in
+that profile. The revised 22-object MinGW link supplied all 15 checked
+definitions and dropped the desktop dependencies. The wider link passed
+with 324 objects, including 40 previously linked public API objects.
+The clean replay reproduced all 12 Chromium and five Qt changes.
+
+The previous WebEngineCore link command failed the new check for
+`dpapi_key_provider.o`. The updated GN graph contains one copy. Both
+Windows and Linux response files matched 138,753 WebEngineCore inputs
+and 4,915 dictionary converter inputs. Windows generated 223 files.
+The graph check used fresh Chromium and Qt output directories while
+the application builds continued in their original directories.
+All four graphs passed with 150 V8 settings and 44 shared imports.
+The installed SDK matched 5,652 source and 1,552 generated inputs.
+All 22 native Windows objects compiled and passed the partial link.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/FIX23
+python -B -u port/mingw-w64-qt6-webengine/response_files.py "$out" --check
+python -B -u port/mingw-w64-qt6-webengine/check_generated.py "$out"
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/fix24 --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-push
+```
 
 ### Qt frontend coverage
 
@@ -1031,6 +1061,22 @@ control used Chromium 140.0.7339.264. The non-elevated Windows 11 control
 used Chromium 140.0.7339.225 and logged GPU context warnings with GPU
 acceleration disabled. Linking and running this test against the new
 WebEngine DLLs remains open.
+
+After adding the inspector and push tests, the Linux control passed
+all ten entries. On Windows, four page loads timed out under concurrent
+compilation. The hidden renderer ran at idle priority even when the
+test process ran at normal priority. With `--disable-renderer-backgrounding`
+in the test harness, the same executable passed all ten entries in
+19.3 seconds. A clean rebuild and rerun passed in 22.5 seconds. The
+test compiled against the new Qt headers in both Windows build trees.
+It checks profile isolation and a local worker's empty subscription
+twice. Delivery from a push server remains untested.
+
+```sh
+xvfb-run -a bash mingw-w64-qt6-webengine/check_profile.sh --control "$scratch"
+bash port/mingw-w64-qt6-webengine/check_profile.sh --control "$PWD/control-final23"
+bash port/mingw-w64-qt6-webengine/check_profile.sh --compile native-qt/real/qt-build
+```
 
 ### Qt tools and plugins
 

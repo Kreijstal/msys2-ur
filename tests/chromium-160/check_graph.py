@@ -296,8 +296,8 @@ def installed_libraries(prefix):
 
 
 def check_qt_objects(rule):
-    # Qt lists these Chromium sources directly in its original GN template.
-    # The 160 dependencies already compile them with the Qt profile adapter.
+    # Check the final DLL edge. A transitive build dependency alone does
+    # not supply definitions for the profile adapter or the GCM driver.
     edges = re.findall(r"^build .*?: solink (.*)$", rule, re.MULTILINE)
     if len(edges) != 1:
         raise ValueError("expected one QtWebEngineCore link edge")
@@ -313,6 +313,7 @@ def check_qt_objects(rule):
             "chrome_permission_message_provider",
             "chrome_permission_message_rules",
         ),
+        "components/os_crypt/async/browser/dpapi_key_provider": ("dpapi_key_provider",),
     }
     for group, names in groups.items():
         for name in names:

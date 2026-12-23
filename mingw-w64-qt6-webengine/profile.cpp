@@ -52,6 +52,13 @@ class ProfileTest : public QObject
         if (!headers.contains("\r\n\r\n"))
             return;
         const auto path = headers.split(' ').value(1);
+        if (path == "/worker.js") {
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\n"
+                          "Connection: close\r\nCache-Control: no-store\r\n\r\n"
+                          "self.addEventListener('install', () => self.skipWaiting());");
+            socket->disconnectFromHost();
+            return;
+        }
         cookies[path].clear();
         for (const auto &line : headers.split('\n')) {
             if (line.toLower().startsWith("cookie:"))
@@ -184,6 +191,47 @@ private slots:
         permission.reset();
         QCOMPARE(profile->queryPermission(origin, type).state(), State::Ask);
         QVERIFY(profile->listPermissionsForOrigin(origin).isEmpty());
+    }
+
+    void pushService()
+    {
+        QWebEngineProfileBuilder builder;
+        builder.setPersistentStoragePath(directory.filePath("push-data"));
+        builder.setCachePath(directory.filePath("push-cache"));
+        std::unique_ptr<QWebEngineProfile> profile(builder.createProfile("push"));
+        QVERIFY(profile && !profile->isOffTheRecord());
+        QVERIFY(!profile->isPushServiceEnabled());
+        QWebEngineProfile other;
+        const auto type = QWebEnginePermission::PermissionType::Notifications;
+        using State = QWebEnginePermission::State;
+        // A local worker can query the profile without registering with a push server.
+        for (int i = 0; i < 2; ++i) {
+            profile->setPushServiceEnabled(true);
+            QVERIFY(profile->isPushServiceEnabled());
+            QVERIFY(!other.isPushServiceEnabled());
+            auto permission = profile->queryPermission(origin, type);
+            QCOMPARE(permission.state(), State::Ask);
+            permission.grant();
+            QCOMPARE(other.queryPermission(origin, type).state(), State::Ask);
+            QWebEnginePage page(profile.get());
+            QVERIFY(load(page, "/push"));
+            page.runJavaScript(QStringLiteral(R"JS(
+                (async () => {
+                    await navigator.serviceWorker.register('/worker.js');
+                    const registration = await navigator.serviceWorker.ready;
+                    const sub = await registration.pushManager.getSubscription();
+                    document.title = sub ? 'unexpected subscription' : 'no subscription';
+                })().catch(error => document.title = 'error ' + error);
+            )JS"));
+            QTRY_VERIFY_WITH_TIMEOUT(page.title() != QString("test"), 15000);
+            QCOMPARE(page.title(), QString("no subscription"));
+            permission.deny();
+            QCOMPARE(profile->queryPermission(origin, type).state(), State::Denied);
+            permission.reset();
+            QCOMPARE(profile->queryPermission(origin, type).state(), State::Ask);
+            profile->setPushServiceEnabled(false);
+            QVERIFY(!profile->isPushServiceEnabled());
+        }
     }
 
     void devTools()
