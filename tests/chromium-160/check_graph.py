@@ -170,6 +170,15 @@ def check_qt_chromium_sources(paths):
         p.endswith("/extensions/browser/zipfile_installer.cc") for p in paths
     ):
         raise ValueError("expected only the Chromium copy of zipfile_installer")
+    # Both schemas declare chrome.mojom.WebRtcLoggingClient. Their generated
+    # C++ files have different paths, so a source path comparison misses them.
+    for group, name in (
+        ("mojo_bindings", "webrtc_logging.mojom.o"),
+        ("mojo_bindings_shared_cpp_sources", "webrtc_logging.mojom-shared.o"),
+    ):
+        expected = f"obj/chrome/common/{group}/{name}"
+        if {path for path in paths if path.endswith(f"/{name}")} != {expected}:
+            raise ValueError(f"expected only the Chromium object for {name}")
 
 
 def check_inputs(inputs, out=None, prefix=None, *, target=None):

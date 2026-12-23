@@ -204,8 +204,18 @@ in two separate graphics stub DLLs.
 The Qt sign-in changes then added four provider objects for the
 network tracker, profile metrics and two OAuth features. The Linux and
 Windows graphs matched 143,336 WebEngineCore inputs and 4,915 converter
-inputs. WebEngineCore now uses 12,110 direct objects, 1,831 archives
+inputs. That build used 12,110 direct objects, 1,831 archives
 and 416 library arguments.
+
+The two WebRTC logging schemas generated different files for the same
+`chrome.mojom` interfaces. Linking their four MinGW objects with
+`ld -r --oformat pe-bigobj-x86-64` reproduced 48 duplicate definitions.
+Both graph checks rejected the old inputs. Using the Chromium 160
+bindings alone passed the same link with the 287 Qt objects described
+below. The Qt recipe now pulls 49 pinned integration files. Its Linux
+and Windows graphs match 143,319 WebEngineCore inputs and 4,915 converter
+inputs. The Qt link uses 12,108 direct objects, 1,831 archives and 416
+library arguments.
 
 The staging test failed when Chromium omitted the five data files and
 when the recipes copied locale metadata and generated inspector sources.

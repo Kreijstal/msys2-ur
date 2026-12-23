@@ -18,7 +18,7 @@ REQUIRED = {
     "gen/qtwebengine/browser/qtwebenginepage.mojom.h",
     "gen/qtwebengine/common/renderer_configuration.mojom.h",
     "gen/qtwebengine/common/plugin.mojom.h",
-    "gen/qtwebengine/common/media/webrtc_logging.mojom.h",
+    "gen/chrome/common/media/webrtc_logging.mojom.h",
     "gen/qtwebengine/userscript/userscript.mojom.h",
     "gen/qtwebengine/browser/extensions/webui/extensions_ui_qt.mojom.h",
     "gen/qtwebengine/common/extensions/api/generated_schemas.h",
@@ -84,6 +84,9 @@ def check_clipboard(inputs):
 
 def generated(inputs):
     targets = {line.strip().replace("\\", "/") for line in inputs.splitlines()}
+    duplicate = "gen/qtwebengine/common/media/webrtc_logging.mojom"
+    if any(t.startswith(duplicate) for t in targets):
+        raise ValueError("Duplicate Qt WebRTC logging bindings")
     missing = REQUIRED - targets
     if missing:
         raise ValueError(f"Missing Qt targets {sorted(missing)}")

@@ -90,6 +90,17 @@ class Responses(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing Qt targets"):
             check_generated.generated(inputs.replace("gen/chrome/", "other/"))
 
+    def test_single_webrtc_logging_schema(self):
+        inputs = "\n".join(check_generated.REQUIRED)
+        name = "gen/chrome/common/media/webrtc_logging.mojom.h"
+        self.assertIn(name, check_generated.generated(inputs))
+        with self.assertRaisesRegex(ValueError, "Missing Qt targets"):
+            check_generated.generated(inputs.replace(name, ""))
+        with self.assertRaisesRegex(ValueError, "Duplicate Qt WebRTC"):
+            check_generated.generated(
+                inputs + "\ngen\\qtwebengine\\common\\media\\webrtc_logging.mojom.cc"
+            )
+
     def test_single_clipboard_backend(self):
         win32 = "ui/base/clipboard/clipboard_win.cc\nui/base/clipboard/clipboard_util_win.cc"
         check_generated.check_clipboard(win32)
