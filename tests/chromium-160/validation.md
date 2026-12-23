@@ -59,7 +59,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 12 with zero altered files.
+base files at revision 13 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -89,13 +89,15 @@ groups. Revision 11 updates the system FFmpeg decoder lookup. Revision
 the previous revision gave the same result. For revisions 11 and 12,
 only the integration patch changed among the 6,015 files after
 normalizing PE timestamps and checksums. All 40 import libraries matched
-byte for byte.
+byte for byte. Revision 13 adds the four jumbo fixes described below.
+The same comparison against revision 12 passed. Clean replays for
+Electron and Qt reproduced all four corrected files in both trees.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 12
+# Revisions 3 through 13
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -116,6 +118,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-10` | `818a85fb6d8119a18447b43f172c7b744b94da870c0bc0d08bf8048f9f2e6c4a` |
 | `chromium-base-c160 160.0.8195.45-11` | `99c8c0d323746de7608e66e9a42c9f0904e88149a7b6d0415e4a6c573951d6b1` |
 | `chromium-base-c160 160.0.8195.45-12` | `0db2c793307ccf1efca41a0ecd98b6e18aef1892ee271aad27f54cbc854cf61f` |
+| `chromium-base-c160 160.0.8195.45-13` | `1614ca3d763353ea3873db7d1cfaf9bb714039134dd0724ad378ce6d915c52e3` |
 
 ### Application inputs
 
@@ -251,6 +254,42 @@ and could fall back to generated headers from the other build. They
 exclude files compiled only as members of a jumbo unit, generated
 sources and Qt-specific configurations. They do not measure native
 object or link completion.
+
+### Chromium jumbo builds
+
+The Windows GN rules contained 107 C++ jumbo units in each application
+across six targets. The first MinGW syntax pass reproduced four issues
+when the compiler saw the original combined sources.
+
+* The DevTools frame and WebContents maps both used the local helper
+  `GetAgentHostInstances`. The WebContents helper now has its own name.
+* WebID's email verifier and identity provider both used
+  `kBrandingIconsKey`. The verifier now uses a separate identifier and
+  still looks up the same JSON field.
+* An earlier include introduced `content::features`. The installed-app
+  provider now selects the global feature flags explicitly.
+* The CSS percentage template was instantiated before its float and
+  double specializations. The header now declares both specializations.
+
+After applying the common fixes, **12 of 12** focused Linux MinGW syntax
+checks passed using GCC 16.2, UCRT64 headers and the product's GN flags.
+Each product contributed four units. All twelve generated include lists
+matched the Windows outputs in order and content after normalizing line
+endings. The cross-check could use generated headers from a sibling
+product for missing inputs. Qt's source paths put two fixes in different
+groups. The [reproduction commands](README.md#reproduce-the-checks)
+account for that layout. The wider cross-check also passed all 107
+Electron jumbo units across those six targets.
+
+These smaller UCRT64 checks exercised the whole-unit command in all
+three native output directories. Each compiled a seven-file network
+unit with `-fsyntax-only`.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/out --jumbo --syntax-only net_jumbo_13
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --jumbo --syntax-only net_jumbo_9
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out --jumbo --syntax-only net_jumbo_13
+```
 
 ### Shared paint code
 

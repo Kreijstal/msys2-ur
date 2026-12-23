@@ -1,4 +1,4 @@
-"""Compile individual frontend sources using each product's MinGW GN rules."""
+"""Compile individual sources or whole jumbo units with the product's GN rules."""
 
 import argparse
 import os
@@ -33,6 +33,15 @@ FRONTENDS = {
     "qt": "qtcore/QtWebEngineCore",
 }
 
+JUMBO_GROUPS = (
+    "content/browser/browser",
+    "extensions/browser/browser_sources",
+    "net/net",
+    "services/network/network_service",
+    "third_party/blink/renderer/core/core",
+    "third_party/blink/renderer/platform/platform",
+)
+
 PRODUCTS = {
     "chromium": {
         **COMMON,
@@ -52,7 +61,9 @@ PRODUCTS = {
     },
     "electron": {
         **COMMON,
-        "chrome/browser/picture_in_picture/impl": ("picture_in_picture_window_manager",),
+        "chrome/browser/picture_in_picture/impl": (
+            "picture_in_picture_window_manager",
+        ),
         "chrome/browser/ui/views/overlay/impl": ("video_overlay_window_views",),
         "electron/electron_app": ("electron_main_win",),
         "electron/electron_lib": (
@@ -224,6 +235,29 @@ def frontend_rules(out, product):
     return {name: f"obj/{group}/{name}.o" for name in names}
 
 
+def jumbo_rules(out):
+    """Keep the original merge order and generated sources in each GN unit."""
+    rules = {}
+    for group in JUMBO_GROUPS:
+        rule = (out / f"obj/{group}.ninja").read_text(encoding="utf-8")
+        stem = Path(group).name
+        path = re.escape(group)
+        edges = re.findall(
+            rf"^build obj/{path}/(\S+_jumbo_\d+)\.o: cxx (\S+)",
+            rule,
+            re.MULTILINE,
+        )
+        expected = {
+            (f"{stem}_jumbo_{i}", f"gen/{group}_jumbo_{i}.cc")
+            for i in range(1, len(edges) + 1)
+        }
+        if not edges or set(edges) != expected:
+            raise ValueError(f"Missing or inconsistent jumbo compile rules in {group}")
+        for name, _ in edges:
+            rules[name] = f"obj/{group}/{name}.o"
+    return rules
+
+
 def compile_rules(out, paths):
     """Read single-object GN commands without scheduling dependencies."""
     targets = list(dict.fromkeys(paths))
@@ -257,20 +291,21 @@ def compile_rules(out, paths):
     return result
 
 
-def commands(out, product, sources, *, frontend=False):
-    rules = (
-        frontend_rules(out, product)
-        if frontend
-        else {
+def commands(out, product, sources, *, frontend=False, jumbo=False):
+    if jumbo:
+        rules = jumbo_rules(out)
+    elif frontend:
+        rules = frontend_rules(out, product)
+    else:
+        rules = {
             name: f"obj/{group}/{name}.o"
             for group, names in PRODUCTS[product].items()
             for name in names
         }
-    )
-    if product == "qt" and not frontend:
-        for group, members in QT_JUMBO.items():
-            path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
-            rules.update(dict.fromkeys(members, path))
+        if product == "qt":
+            for group, members in QT_JUMBO.items():
+                path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
+                rules.update(dict.fromkeys(members, path))
     if bad := set(sources) - rules.keys():
         raise ValueError(f"Unknown {product} sources {sorted(bad)}")
     names = sources or list(rules)
@@ -279,7 +314,7 @@ def commands(out, product, sources, *, frontend=False):
     for name in names:
         path = rules[name]
         command = result[path]
-        if path.endswith("_jumbo_1.o"):
+        if not jumbo and path.endswith("_jumbo_1.o"):
             with (out / "toolchain.ninja").open(encoding="utf-8") as lines:
                 command = jumbo_command(command, lines, name)
         entries[name] = command
@@ -320,6 +355,13 @@ def missing(deps, headers, command):
 
 def prepare(out, entries):
     flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
+
+    def generate(targets):
+        for i in range(0, len(targets), 100):
+            subprocess.run(
+                ["ninja", "-C", str(out), *flags, *targets[i : i + 100]], check=True
+            )
+
     # -MM -MG can find missing includes only after the source itself
     # exists. Ask GN for the moc and Electron-generated sources first.
     generated_sources = sorted(
@@ -327,10 +369,17 @@ def prepare(out, entries):
         for command in entries.values()
         if (source := command.rpartition(" -c ")[2]).startswith("gen/")
     )
-    if generated_sources:
-        subprocess.run(
-            ["ninja", "-C", str(out), *flags, *generated_sources], check=True
-        )
+    generate(generated_sources)
+    # The merge script writes include directives before GN generates
+    # their contents. Request just the generated C++ members of these units.
+    members = set()
+    for source in generated_sources:
+        if re.search(r"_jumbo_\d+\.cc$", source):
+            text = (out / source).read_text(encoding="utf-8")
+            members.update(
+                re.findall(r'^#include "(gen/[^"]+\.(?:cc|cpp))"', text, re.MULTILINE)
+            )
+    generate(sorted(members))
     headers = generated_headers(out)
     generated = set()
     pending = entries
@@ -356,10 +405,7 @@ def prepare(out, entries):
         print(
             f"Generating {len(targets)} dependencies for {len(retry)} files", flush=True
         )
-        for i in range(0, len(targets), 100):
-            subprocess.run(
-                ["ninja", "-C", str(out), *flags, *targets[i : i + 100]], check=True
-            )
+        generate(targets)
         generated.update(batch)
         pending = retry
 
@@ -369,10 +415,16 @@ def main():
     parser.add_argument("product", choices=PRODUCTS)
     parser.add_argument("out", type=Path, help="GN output directory on UCRT64")
     parser.add_argument("sources", nargs="*", help="Optional source basenames")
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--frontend",
         action="store_true",
         help="Select every C++ source in the frontend target",
+    )
+    selection.add_argument(
+        "--jumbo",
+        action="store_true",
+        help="Select complete jumbo units in the six shared Chromium targets",
     )
     parser.add_argument(
         "--syntax-only",
@@ -383,7 +435,9 @@ def main():
     out = args.out.resolve()
     dest = out / ("syntax-check" if args.syntax_only else "private-check")
     dest.mkdir(exist_ok=True)
-    entries = commands(out, args.product, args.sources, frontend=args.frontend)
+    entries = commands(
+        out, args.product, args.sources, frontend=args.frontend, jumbo=args.jumbo
+    )
     prepare(out, entries)
     failed = []
     for name, command in entries.items():
@@ -404,12 +458,13 @@ def main():
             failed.append(name)
         print(name, result.returncode, flush=True)
     mode = "syntax checks" if args.syntax_only else "objects"
+    kind = "jumbo" if args.jumbo else "frontend"
     if failed:
         raise SystemExit(
-            f"Failed {len(failed)}/{len(entries)} {args.product} frontend {mode}: "
+            f"Failed {len(failed)}/{len(entries)} {args.product} {kind} {mode}: "
             f"{failed}, see {dest}"
         )
-    print(f"PASS {len(entries)} {args.product} frontend {mode}")
+    print(f"PASS {len(entries)} {args.product} {kind} {mode}")
 
 
 if __name__ == "__main__":
