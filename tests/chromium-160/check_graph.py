@@ -148,12 +148,38 @@ def check_sdk_targets(out, paths, libraries):
                     raise ValueError(f"expected an empty SDK archive {archive}")
 
 
+def check_qt_chromium_sources(paths):
+    # The Qt template used to compile these a second time. Qt links the
+    # full Chromium archives, so duplicate definitions cannot be discarded.
+    for group, names in (
+        ("chrome/common/url_constants", ("webui_url_constants",)),
+        (
+            "components/security_interstitials/core/core",
+            ("pref_names", "ssl_error_options_mask"),
+        ),
+        ("ui/webui/webui", ("mojo_web_ui_controller", "webui_util")),
+    ):
+        for name in names:
+            if (
+                f"obj/{group}/{name}.o" not in paths
+                or f"obj/qtcore/qtwebengine_sources/{name}.o" in paths
+            ):
+                raise ValueError(f"expected only the Chromium object for {name}")
+    # The extensions target compiles this file as a member of a jumbo unit.
+    if "obj/qtcore/qtwebengine_sources/zipfile_installer.o" in paths or not any(
+        p.endswith("/extensions/browser/zipfile_installer.cc") for p in paths
+    ):
+        raise ValueError("expected only the Chromium copy of zipfile_installer")
+
+
 def check_inputs(inputs, out=None, prefix=None, *, target=None):
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
     }
     if target in {"chrome", "electron"}:
         check_resources(target, paths)
+    if target == "QtWebEngineCore":
+        check_qt_chromium_sources(paths)
     missing = REQUIRED - {PurePosixPath(path).name for path in paths}
     if missing:
         raise ValueError(f"missing shared libraries {sorted(missing)}")

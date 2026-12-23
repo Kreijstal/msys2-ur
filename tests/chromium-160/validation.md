@@ -219,6 +219,17 @@ The Chromium graph includes the version manifest, the two MEI preload
 files and the two isolated web app key distribution files. The Electron
 graph includes `resources/default_app.asar`.
 
+The Qt template also listed six files already in Chromium's URL
+constants, security interstitial, WebUI and extension targets. Removing
+those copies reduced the Windows link from 12,112 to 12,106 direct
+objects. All 1,831 archives and 416 library arguments were preserved.
+The new Windows and Linux GN graphs each generated 36,481 targets and
+the response files matched 143,328 WebEngineCore and 4,915 converter
+inputs. All four Windows graphs passed the shared SDK checks again.
+An audit of direct and merged C++ sources found only one remaining
+repeated source in the Qt dependency tree. Chromium uses `dummy_stub.cc`
+in two separate graphics stub DLLs.
+
 The staging test failed when Chromium omitted the five data files and
 when the recipes copied locale metadata and generated inspector sources.
 After switching to explicit runtime files, the tests passed on Linux
@@ -355,7 +366,7 @@ the native builds.
 | --- | --- | ---: | ---: |
 | Chromium | `browser_jumbo_14` | 81 | 7,175,488 |
 | Electron | `core_jumbo_33` | 94 | 5,352,648 |
-| Qt WebEngine | `browser_jumbo_14` | 107 | 8,201,384 |
+| Qt WebEngine | `browser_jumbo_14` | 107 | 8,206,524 |
 
 These smaller UCRT64 checks exercised the whole-unit command in all
 three native output directories. Each compiled a seven-file network
@@ -808,6 +819,12 @@ the profile adapter, favicon and autofill code, media controls and the
 WebContents adapter. The Windows graph selects Chromium's clipboard and
 enables Vulkan for the compositor. The clean source replay matched all
 132 Qt and 61 Chromium files compared with the checked trees.
+
+After synchronizing the generated Vulkan headers with Windows, GCC
+16.2 compiled all 164 private sources as optimized MinGW COFF objects.
+The relocatable link passed for those objects alone and together
+with the 40 Windows public API objects. The check excludes the rest of
+Chromium and cannot verify the final DLL's external references.
 
 On the regenerated Win32 graph, the SDK input gate reported zero
 mismatches, 235 generated files passed verification and all 40 public
