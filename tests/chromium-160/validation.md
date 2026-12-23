@@ -1004,6 +1004,22 @@ python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucr
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-push
 ```
 
+### Qt Windows spellcheck
+
+The first 324-object link left three `SpellingRequest` symbols unresolved.
+Qt selected the implementation only on macOS. Chromium 160 also uses the
+class on Windows. The corrected graph checks both feature flags and puts
+the request handler on the DLL link command. The new assertion rejected
+the previous graph. The 325-object MinGW cross-link resolved all three
+symbols. The native Windows check compiled and linked all seven spelling
+objects. The two response files matched 138,755 and 4,915 inputs on
+both hosts. All four Windows graphs and the clean source replay passed.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-spellcheck
+python3 -B tests/chromium-160/test_shared.py
+```
+
 ### Qt frontend coverage
 
 The MinGW cross-compiler accepted all 164 C++ translation units in the

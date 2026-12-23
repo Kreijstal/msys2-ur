@@ -213,6 +213,10 @@ to check the Qt accessibility factories alongside Chromium's tree and
 manager code. It also checks the accessibility page and spellchecker
 against the Qt profile.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-spellcheck`
+to check that the Windows spelling host links to Chromium's request
+handler and dictionary service.
+
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-extensions`
 to check both extension registries and link their providers, schemas and
 17 handlers. The test rejects duplicate or unexpected registrations,

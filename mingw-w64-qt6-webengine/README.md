@@ -127,6 +127,7 @@ python -B "$q/response_files.py" "$QT_OUT" --check
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-push
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-spellcheck
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
@@ -249,6 +250,12 @@ factories. Chromium still provides the Blink and platform entry points.
 The accessibility page lists web contents in its own browser context.
 There are no Chrome browser windows in the embedder. Spelling metrics
 use Qt's regular-profile check.
+
+The Windows spellcheck host needs Chromium's `SpellingRequest` when
+both the browser spellchecker and spelling service are compiled. The GN
+template follows the same condition as the host. The remote spelling
+preference stays off by default. The `--qt-spellcheck` test links the
+seven host and dictionary objects together.
 
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
