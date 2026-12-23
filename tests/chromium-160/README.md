@@ -432,6 +432,13 @@ and decode an AV1 key frame, then verify the decoded pixel. The c160
 renderer audit checks the identity of all seven media DLLs
 against the installed files and rejects mixed versions.
 
+All three live checks require Chromium `160.0.8195.45`. The Chromium
+driver repeats the page test in fresh profiles with `SeparateRendererBinary`
+enabled and disabled. A DevTools trace marker identifies the process running
+the test page even when spare renderers are present. The driver requires
+that process to load the packaged `chrome_renderer.dll` in the enabled
+run and `chrome.dll` in the disabled run.
+
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe --slot c160
 (

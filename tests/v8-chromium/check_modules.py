@@ -17,6 +17,14 @@ MEDIA_DLLS = (
 )
 
 
+def check_version(slot, version):
+    if slot == "c160":
+        if version != "160.0.8195.45":
+            raise ValueError(f"Expected Chromium 160.0.8195.45, got {version}")
+    elif not version.startswith(f"{slot[1:]}."):
+        raise ValueError(f"Expected {slot}, got Chromium {version}")
+
+
 def verify(role, modules, system_bin, slot):
     if not re.fullmatch(r"c[0-9]+", slot):
         raise ValueError(f"Invalid Chromium slot {slot!r}")
@@ -53,19 +61,25 @@ def verify_media(role, modules, system_bin):
 def check_processes(processes, system_bin, slot):
     if len(set(processes.values())) != len(processes) or min(processes.values()) <= 0:
         raise ValueError(f"Expected separate live processes, got {processes}")
+    snapshots = {}
     for role, pid in processes.items():
-        count = verify(role, loaded_modules(pid), system_bin, slot)
+        snapshots[role] = loaded_modules(pid)
+        count = verify(role, snapshots[role], system_bin, slot)
         print(f"PASS {role} PID {pid} loaded {count} {slot} DLLs from {system_bin}")
+    return snapshots
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--system-bin", type=Path, required=True)
     parser.add_argument("--slot", required=True)
+    parser.add_argument("--engine-version")
     parser.add_argument("--browser", type=int, required=True)
     parser.add_argument("--renderer", type=int, required=True)
     parser.add_argument("--gpu", type=int)
     args = parser.parse_args()
+    if args.engine_version is not None:
+        check_version(args.slot, args.engine_version)
     processes = {"browser": args.browser, "renderer": args.renderer}
     if args.gpu is not None:
         processes["GPU"] = args.gpu
