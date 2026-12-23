@@ -339,6 +339,10 @@ An audit later found two stale generated headers in both Linux Qt
 layouts. They disabled Vulkan in that cross-check. The Windows builds
 enabled Vulkan in both headers. The inventory of generated flags for
 Chromium and Electron matched the Windows files.
+After replacing the stale headers, both Qt layouts passed a new run
+with Vulkan enabled in `gpu/vulkan/buildflags.h` and `ui/gl/buildflags.h`.
+All 214 checks passed. Each layout contributed 22 content, 6 extensions,
+13 net, 3 network service, 51 Blink core and 12 Blink platform units.
 These results cover parsing and type checking. They exclude code
 generation, linking and application startup.
 
@@ -815,8 +819,7 @@ browser actuator feature target using the Windows GN flags and headers.
 An `ld -r --oformat pe-bigobj-x86-64` link of those 83 objects, 164
 private Qt objects and 40 public API objects passed. This checks for
 duplicate definitions. The full DLL link and runtime behavior remain
-open, including other Chrome services referenced by DevTools and push
-messaging.
+open, including services referenced by push messaging.
 
 ```sh
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-services
@@ -825,7 +828,8 @@ python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-services
 The extended service check also covers the event log uploader, text
 log uploader and text log handler. The Qt configuration rejects upload
 requests before dereferencing Chrome's browser process or its absent
-uploader. The cross-compiled set passed with 15 objects.
+uploader. The 15-object check passed with the MinGW cross-compiler
+and on Windows UCRT64.
 
 ### Qt printing
 
@@ -842,6 +846,27 @@ still needs runtime verification.
 ```sh
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-printing
 ```
+
+### Qt DevTools
+
+The original inspector objects referenced Chrome's global browser
+process, window collection, themes, sign-in UI, file dialogs and
+other desktop services. They failed the new symbol check. The updated
+Qt binding passed the 18-object partial link on Windows UCRT64 and with
+the Linux MinGW cross-compiler. The 289-object cross-link also passed.
+A clean replay reproduced all six DevTools files.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-devtools
+bash port/tests/qt6-webengine/chromium-160/check_profile.sh --compile native-qt/real/qt-build
+xvfb-run -a bash tests/qt6-webengine/chromium-160/check_profile.sh --control "$scratch"
+bash port/tests/qt6-webengine/chromium-160/check_profile.sh --control "$PWD/control-qt20"
+```
+
+The expanded profile test compiled with the generated Windows headers.
+The installed controls passed all nine Qt Test entries, including a
+DevTools preference request on two consecutive attachments. The c160
+service callbacks, save and cancel checks require the finished DLL.
 
 ### Qt frontend coverage
 
@@ -894,7 +919,7 @@ ninja -n -C native-qt/verify/qt-build -j1
 bash port/tests/qt6-webengine/chromium-160/check_profile.sh --compile native-qt/verify/qt-build
 ```
 
-Both installed controls passed all eight Qt Test entries including
+Before adding the inspector test, both controls passed eight entries including
 the shared AV1 encode/decode fixture. The Linux
 control used Chromium 140.0.7339.264. The non-elevated Windows 11 control
 used Chromium 140.0.7339.225 and logged GPU context warnings with GPU

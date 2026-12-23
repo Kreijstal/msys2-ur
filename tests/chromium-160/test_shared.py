@@ -399,6 +399,42 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_devtools(self):
+        definitions = (
+            "QtWebEngineCore::DevToolsFrontendQt::Show(...)",
+            "QtWebEngineCore::DevToolsFrontendQt::OpenInNewTab(...)",
+            "QtWebEngineCore::WebUIControllerFactoryQt::CreateWebUIControllerForURL(...)",
+            "DevToolsUI::GetTrustPolicy()",
+            "DevToolsDataSource::StartDataRequest(...)",
+            "DevToolsUIBindings::IsValidFrontendURL(...)",
+            "DevToolsUIBindings::ReadyToCommitNavigation(...)",
+            "DevToolsUIBindings::DispatchHttpRequest(...)",
+            "DevToolsUIBindings::GetHostConfigDictionary(...)",
+            "DevToolsUIBindings::SaveToFile(...)",
+            "DevToolsFileHelper::ConnectAutomaticFileSystem(...)",
+            "DevToolsHttpServiceRegistry::Request(...)",
+            "DevToolsHttpServiceRegistry::RequestAsStream(...)",
+        )
+        symbols = "".join(f"0000 T {name}\n" for name in definitions)
+        check_objects.check_qt_devtools(symbols)
+        for name in definitions:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_devtools(symbols.replace(name, ""))
+        for name in (
+            "g_browser_process",
+            "DevToolsSelectFileDialog::SelectFile(...)",
+            "FileSystemAccessPermissionContextFactory::GetForProfile(...)",
+            "ThemeServiceFactory::GetForProfile(...)",
+            "AidaClient::CanUseAida(...)",
+            "GlobalBrowserCollection::GetInstance()",
+            "about_flags::GetCurrentFlagsState()",
+            "chrome::ShowTabModal(...)",
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                ValueError, "Chrome desktop"
+            ):
+                check_objects.check_qt_devtools(symbols + f"     U {name}\n")
+
     def test_windows_qt_printing(self):
         definitions = (
             "QtWebEngineCore::PrintViewManagerBaseQt::CreateNewPrintJob(...)",
