@@ -925,6 +925,76 @@ class SourceComparison(unittest.TestCase):
         self.assertEqual(set(report["differences"]), {"b.cc", "c.cc"})
         self.assertIsNone(report["differences"]["c.cc"]["electron"])
 
+    def test_native_source_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out/chromium"
+            out.mkdir(parents=True)
+            entry = "chrome/app/chrome_exe_main_win.cc"
+            (root / "chrome/app").mkdir(parents=True)
+            version = root / "chrome/VERSION"
+            version.write_text("MAJOR=160\nMINOR=0\nBUILD=8195\nPATCH=45\n")
+            sources = [entry, "a.cc", "b.c", "c.S", "d.asm", "e.rs", "f.cpp"]
+            for name in sources:
+                (root / name).write_bytes(name.encode())
+            paths = ["../../" + s for s in ["chrome/VERSION", *sources]]
+            paths += ["gen/a.cc", "obj/a.o", "../../third_party/unused.h"]
+            result = compare_sources.inventory(out, "chromium", paths)
+            self.assertEqual(set(result), set(sources))
+            self.assertEqual(result["e.rs"], hashlib.sha256(b"e.rs").hexdigest())
+            with self.assertRaisesRegex(ValueError, "missing"):
+                compare_sources.inventory(out, "electron", paths)
+            with self.assertRaisesRegex(ValueError, "one chrome/VERSION"):
+                compare_sources.inventory(out, "chromium", paths + ["../other/chrome/VERSION"])
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                compare_sources.inventory(out, "chromium", paths + ["../../../outside.cc"])
+            version.write_text("MAJOR=159\n")
+            with self.assertRaisesRegex(ValueError, "160.0.8195.45"):
+                compare_sources.inventory(out, "chromium", paths)
+
+    def test_full_source_fingerprint(self):
+        inputs = {
+            "chromium": {"a.cc": "1", "b.cc": "2", "c.rs": "3"},
+            "electron": {"b.cc": "4", "a.cc": "1", "c.rs": "5"},
+            "qt": {"a.cc": "1", "b.cc": "2", "d.c": "6"},
+        }
+        result = compare_sources.full_report(inputs)
+        self.assertEqual((result["common"], result["identical"]), (2, 1))
+        self.assertEqual(set(result["differences"]), {"b.cc", "c.rs"})
+        expected = result["sha256"]
+        inputs["chromium"] = dict(reversed(list(inputs["chromium"].items())))
+        self.assertEqual(compare_sources.full_report(inputs)["sha256"], expected)
+        for action in ("modify", "rename", "drop"):
+            candidate = copy.deepcopy(inputs)
+            qt = candidate["qt"]
+            if action == "modify":
+                qt["a.cc"] = "7"
+            elif action == "rename":
+                qt["e.c"] = qt.pop("d.c")
+            else:
+                del qt["d.c"]
+            with self.subTest(action=action):
+                self.assertNotEqual(compare_sources.full_report(candidate)["sha256"], expected)
+
+    def test_inventory_mismatch_keeps_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            args = SimpleNamespace(
+                chromium=path, electron=path, qt=path, report=path / "report.json",
+                expect="0" * 64,
+            )
+            with (
+                patch.object(compare_sources.subprocess, "check_output", return_value=""),
+                patch.object(compare_sources, "inventory", return_value={"a.cc": "1"}),
+                patch("builtins.print"),
+            ):
+                with self.assertRaisesRegex(SystemExit, "Source inputs changed"):
+                    compare_sources.audit(args)
+                report = json.loads(args.report.read_text())
+                self.assertEqual(report["identical"], 1)
+                args.expect = report["sha256"]
+                compare_sources.audit(args)
+
 
 class LinkGraph(unittest.TestCase):
     def test_blink_generated_css_flags(self):

@@ -50,6 +50,31 @@ All three products differed on the other five inputs. This is a sample
 of the named targets. For example, Blink modules depends on many more
 targets that compile their own sources.
 
+### Native source inventory
+
+The full application graphs list 37,308 native source inputs under the
+Chromium checkout for Chromium, 28,911 for Electron and 28,452 for Qt.
+All 94,671 path and content hashes matched between Linux and Windows.
+The comparison uses unique file paths per product. It excludes generated
+files outside the source tree, headers and the separate Qt frontend.
+
+| Inputs present in all three graphs | Common paths | Byte-identical | Different |
+| --- | ---: | ---: | ---: |
+| C, C++ and assembly | 24,040 | 23,825 | 215 |
+| Rust | 3,884 | 3,884 | 0 |
+| Total | 27,924 | 27,709 | 215 |
+
+Of the 215, Electron changed 174, Qt changed 28 and both changed 13.
+Another 41 paths appeared in only two graphs with different contents.
+The 256 paths with differences all occur in the Electron or Qt patch
+lists or in Qt's replacement profile. This checks which files changed.
+It does not establish that compiled objects are interchangeable.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/FIX23
+python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix24 --electron native-electron/out --qt "$out" --report link27/windows-full.json --expect dac5c19a5a1da8b560d722d9b3d752d0c32ada8b7c20f60317a4abe490312fa0
+```
+
 ## Reproduce the checks
 
 The [source instructions](README.md) describe how to prepare the trees.
