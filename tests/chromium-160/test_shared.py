@@ -120,7 +120,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-16",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-17",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -413,6 +413,29 @@ class ElectronBuild(unittest.TestCase):
             for prefix in ("electron", "gin_helper", "asar", "node::mojom"):
                 with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, "Unresolved"):
                     check_electron.check_frontend(symbols, [f"{prefix}::Missing()"])
+
+    def test_webnn_native_dispatch(self):
+        graph = " U LiteRtAcceleratorImpl\n U dawn::native::GetProcs()\n"
+        # A partial link can include the implementation even if nobody calls it.
+        with self.assertRaisesRegex(ValueError, "GetProcs"):
+            check_objects.check_webnn_graph(" U LiteRtAcceleratorImpl\n")
+        with self.assertRaisesRegex(ValueError, "LiteRtAcceleratorImpl"):
+            check_objects.check_webnn_graph(" U dawn::native::GetProcs()\n")
+        with self.assertRaisesRegex(ValueError, "GetProcs"):
+            check_objects.check_webnn_graph(graph.replace("GetProcs", "GetProcsAutogen"))
+        check_objects.check_webnn_graph(graph)
+        symbols = (
+            " R LiteRtAcceleratorImpl\n T litert::ml_drift::CreateDelegate()\n"
+            " T dawnProcSetProcs\n T wgpuCreateInstance\n"
+            " T dawn::native::GetProcs()\n T dawn::native::GetProcsAutogen()\n"
+            " T dawn::native::vulkan::Connect()\n T dawn::native::opengl::Connect()\n"
+        )
+        check_objects.check_webnn_link(symbols)
+        for line in symbols.splitlines(keepends=True):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_objects.check_webnn_link(symbols.replace(line, ""))
+        with self.assertRaisesRegex(ValueError, "dawnProcSetProcs"):
+            check_objects.check_webnn_link(symbols + " U dawnProcSetProcs\n")
 
     def test_windows_startup_link(self):
         definitions = (

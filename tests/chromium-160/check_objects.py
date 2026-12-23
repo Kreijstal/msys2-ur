@@ -78,6 +78,26 @@ ELECTRON_LIB_STARTUP = (
 )
 ELECTRON_STARTUP = ("electron_main_win", *ELECTRON_LIB_STARTUP)
 
+WEBNN_DAWN = {
+    "services/webnn/webnn_service": ("graph_impl_litert",),
+    "third_party/litert/litert_runtime_accelerators": ("gpu_registry",),
+    "third_party/litert/ml_drift_webgpu_accelerator": (
+        "ml_drift_delegate_create", "ml_drift_webgpu_accelerator",
+    ),
+    "third_party/litert/ml_drift_delegate": ("delegate_webgpu", "gpu_backend_webgpu"),
+    "third_party/ml_drift/ml_drift": ("instance", "environment"),
+    "third_party/dawn/src/dawn/proc_static": ("dawn_proc",),
+    "third_party/dawn/src/dawn/native/static": (
+        "DawnNative", "OpenGLBackend", "VulkanBackend",
+    ),
+    "third_party/dawn/src/dawn/native/sources": ("BackendGL", "BackendVk", "ProcTable"),
+}
+WEBNN_OBJECTS = {
+    name: f"obj/{group}/{name}.o"
+    for group, names in WEBNN_DAWN.items()
+    for name in names
+}
+
 PRODUCTS = {
     "chromium": {
         **COMMON,
@@ -725,6 +745,31 @@ def check_electron_startup(symbols):
             raise ValueError(f"Missing external Electron startup reference {symbol}")
 
 
+def check_webnn_graph(symbols):
+    # Looking at the merged object alone would miss a disconnected call site.
+    for name in ("LiteRtAcceleratorImpl", "dawn::native::GetProcs()"):
+        if not re.search(rf" U {re.escape(name)}$", symbols, re.MULTILINE):
+            raise ValueError(f"WebNN does not reference {name}")
+
+
+def check_webnn_link(symbols):
+    for kind, name in (
+        ("R", "LiteRtAcceleratorImpl"),
+        ("T", "litert::ml_drift::CreateDelegate("),
+        ("T", "dawnProcSetProcs"),
+        ("T", "wgpuCreateInstance"),
+        ("T", "dawn::native::GetProcs()"),
+        ("T", "dawn::native::GetProcsAutogen()"),
+        ("T", "dawn::native::vulkan::Connect("),
+        ("T", "dawn::native::opengl::Connect("),
+    ):
+        pattern = re.escape(name) + ("" if name.endswith("(") else "$")
+        if not re.search(f" {kind} {pattern}", symbols, re.MULTILINE) or re.search(
+            f" U {pattern}", symbols, re.MULTILINE
+        ):
+            raise ValueError(f"Missing or unresolved WebNN symbol {name}")
+
+
 def link_objects(dest, sources, name, check):
     files = [dest / f"{source}.o" for source in sources]
     linked = dest / f"{name}.o"
@@ -883,8 +928,10 @@ def compile_rules(out, paths):
     return result
 
 
-def commands(out, product, sources, *, frontend=False, jumbo=False):
-    if jumbo:
+def commands(out, product, sources, *, frontend=False, jumbo=False, webnn=False):
+    if webnn:
+        rules = WEBNN_OBJECTS
+    elif jumbo:
         units = jumbo_rules(out)
         sources = jumbo_selection(out, units, sources)
         rules = {name: obj for name, (obj, _) in units.items()}
@@ -1035,6 +1082,11 @@ def main():
         help="Select the jumbo units containing the known MinGW regressions",
     )
     selection.add_argument(
+        "--webnn-dawn",
+        action="store_true",
+        help="Verify LiteRT's WebNN accelerator and native Dawn procedure table",
+    )
+    selection.add_argument(
         "--electron-startup",
         action="store_true",
         help="Link the Windows launcher with Electron's browser and Node startup paths",
@@ -1090,6 +1142,8 @@ def main():
         help="Check C++ without generating objects",
     )
     args = parser.parse_intermixed_args()
+    if args.webnn_dawn and (args.sources or args.syntax_only):
+        parser.error("--webnn-dawn requires a link without sources or --syntax-only")
     if args.electron_startup:
         if args.product != "electron" or args.sources or args.syntax_only:
             parser.error(
@@ -1120,7 +1174,8 @@ def main():
     dest = out / ("syntax-check" if args.syntax_only else "private-check")
     dest.mkdir(exist_ok=True)
     entries = commands(
-        out, args.product, args.sources, frontend=args.frontend, jumbo=args.jumbo
+        out, args.product, args.sources, frontend=args.frontend, jumbo=args.jumbo,
+        webnn=args.webnn_dawn,
     )
     prepare(out, entries)
     if args.qt_extensions:
@@ -1144,12 +1199,18 @@ def main():
             failed.append(name)
         print(name, result.returncode, flush=True)
     mode = "syntax checks" if args.syntax_only else "objects"
-    kind = "jumbo" if args.jumbo else "frontend"
+    kind = "WebNN" if args.webnn_dawn else "jumbo" if args.jumbo else "frontend"
     if failed:
         raise SystemExit(
             f"Failed {len(failed)}/{len(entries)} {args.product} {kind} {mode}: "
             f"{failed}, see {dest}"
         )
+    if args.webnn_dawn:
+        graph = dest / "graph_impl_litert.o"
+        check_webnn_graph(
+            subprocess.check_output(["nm", "-g", "-C", graph], text=True)
+        )
+        link_objects(dest, WEBNN_OBJECTS, "webnn-dawn", check_webnn_link)
     if args.electron_startup:
         link_objects(
             dest, ELECTRON_STARTUP, "electron-startup", check_electron_startup

@@ -25918,28 +25918,10 @@ index d1509b5a0447a9d0435c1831dae7718775dccd70..fcb936e14775e78fe0b1cf15dccc251c
  }
  
 diff --git a/services/webnn/BUILD.gn b/services/webnn/BUILD.gn
-index 5e04de42862813b82cac9ecd9de75d309f987091..6078021bf3d7860c0f8aa9bcdddf00d5ec60a5d7 100644
+index 5e04de42862813b82cac9ecd9de75d309f987091..597ebabd5e4c2cea14794d363e60c23d46000b65 100644
 --- a/services/webnn/BUILD.gn
 +++ b/services/webnn/BUILD.gn
-@@ -180,11 +180,15 @@ component("webnn_service") {
- 
-     if (webnn_use_litert) {
-       deps += [
--        "//third_party/dawn/src/dawn:proc",
--        "//third_party/dawn/src/dawn/native",
-         "//third_party/litert",
-         "//third_party/litert:buildflags",
-       ]
-+      if (use_dawn) {
-+        deps += [
-+          "//third_party/dawn/src/dawn:proc",
-+          "//third_party/dawn/src/dawn/native",
-+        ]
-+      }
-       if (build_litert_with_ml_drift) {
-         deps += [ "//third_party/litert:ml_drift_webgpu_accelerator" ]
-       }
-@@ -239,7 +243,11 @@ component("webnn_service") {
+@@ -239,7 +239,11 @@ component("webnn_service") {
        "//third_party/windows_app_sdk_headers",
      ]
  
@@ -26122,37 +26104,6 @@ index 205941d3e08baa5143a3facd35afd1073525cfbf..3fbc4d0551a2cbd7e119e5dfc6d8aef5
      };
      ScopedWcharType package_dependency_id;
      HRESULT hr = try_create_package_dependency_proc_(
-diff --git a/services/webnn/tflite/graph_impl_litert.cc b/services/webnn/tflite/graph_impl_litert.cc
-index 9676c3e169ab7b6df2a05fe65a7c9a88e81ab301..f040298429c88cb2afebebe34087e37e16469764 100644
---- a/services/webnn/tflite/graph_impl_litert.cc
-+++ b/services/webnn/tflite/graph_impl_litert.cc
-@@ -37,8 +37,10 @@
- #include "services/webnn/webnn_graph_impl.h"
- #include "services/webnn/webnn_switches.h"
- #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
-+#if BUILDFLAG(WEBNN_USE_DAWN)
- #include "third_party/dawn/include/dawn/native/DawnNative.h"
- #include "third_party/dawn/include/dawn/webgpu.h"
-+#endif
- #include "third_party/flatbuffers/src/include/flatbuffers/flatbuffers.h"
- #include "third_party/litert/buildflags.h"
- #include "third_party/litert/src/litert/c/litert_common.h"
-@@ -226,6 +228,7 @@ class GraphImplLiteRt::ComputeResources {
-           ::litert::EnvironmentOptions::Tag::kSystemGpuAcceleratorHandle,
-           static_cast<const void*>(&LiteRtAcceleratorImpl));
- #endif
-+#if BUILDFLAG(WEBNN_USE_DAWN)
-       const DawnProcTable* dawn_procs =
-           self->webgpu_resources_
-               ? static_cast<const DawnProcTable*>(
-@@ -260,6 +263,7 @@ class GraphImplLiteRt::ComputeResources {
-               reinterpret_cast<int64_t>(flush_callback));
-         }
-       }
-+#endif  // BUILDFLAG(WEBNN_USE_DAWN)
-     }
-     ASSIGN_OR_RETURN(
-         self->env_,
 diff --git a/skia/BUILD.gn b/skia/BUILD.gn
 index 5650652415f6b9948b28c266dd6393f81721fdf7..55f275860438aeb4caa08a6edef9e05f3916715a 100644
 --- a/skia/BUILD.gn
