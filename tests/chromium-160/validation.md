@@ -201,6 +201,12 @@ An audit of direct and merged C++ sources found only one remaining
 repeated source in the Qt dependency tree. Chromium uses `dummy_stub.cc`
 in two separate graphics stub DLLs.
 
+The Qt sign-in changes then added four provider objects for the
+network tracker, profile metrics and two OAuth features. The Linux and
+Windows graphs matched 143,336 WebEngineCore inputs and 4,915 converter
+inputs. WebEngineCore now uses 12,110 direct objects, 1,831 archives
+and 416 library arguments.
+
 The staging test failed when Chromium omitted the five data files and
 when the recipes copied locale metadata and generated inspector sources.
 After switching to explicit runtime files, the tests passed on Linux
@@ -780,6 +786,31 @@ duplicate definitions before the patch and passed after it. The
 unoptimized browser object contained 54,157 sections. A second link
 using the optimized browser and Qt override objects also passed.
 A clean source replay reproduced the three patched files exactly.
+
+### Qt profile and WebRTC services
+
+The first MinGW compile failed in `chrome_signin_client`,
+`force_signin_verifier`, `webrtc_event_log_manager_common` and
+`webrtc_logging_controller`. The Qt profile lacks Chrome's desktop
+profile manager and enterprise policy APIs. System zlib also declares
+`next_in` as mutable. The initial partial link test exposed a reference
+to `g_browser_process` in the network callback helper's metrics timer.
+Qt now keeps network connection observation and omits the timer.
+
+The native UCRT64 and cross MinGW service checks both passed with all
+12 objects. A clean replay reproduced all 12 changed source files.
+GCC 16.2 compiled
+all 83 additional sources in the six Qt support targets and Chromium's
+browser actuator feature target using the Windows GN flags and headers.
+An `ld -r --oformat pe-bigobj-x86-64` link of those 83 objects, 164
+private Qt objects and 40 public API objects passed. This checks for
+duplicate definitions. The full DLL link and runtime behavior remain
+open, including other Chrome services referenced by DevTools and push
+messaging.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-services
+```
 
 ### Qt frontend coverage
 

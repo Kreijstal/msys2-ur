@@ -125,6 +125,7 @@ QT_OUT="$QT_BUILD_DIR/src/core/Release/AMD64"
 CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
@@ -172,6 +173,13 @@ the Qt offscreen implementation for hardware rendering and Chromium's
 Win32 implementation when the caller requests SwiftShader. The
 `--qt-factories` check verifies the symbols and partially links the
 competing objects before the full DLL build.
+
+Qt registers the Chromium 160 identity preferences through
+`IdentityManager::RegisterProfilePrefs`. Network callbacks use the
+content network tracker without the Chrome metrics timer. Qt profiles
+do not use Chrome's desktop account sign-in, enterprise policies or
+remote WebRTC diagnostic logging. The `--qt-services` check partially
+links 12 objects and verifies the service definitions and dependencies.
 
 The GN template depends on Chromium's URL constants, security
 interstitials, WebUI and extension targets. The shared graph check
@@ -259,7 +267,7 @@ xvfb-run -a bash "$q/check_profile.sh" --control "$scratch"
 
 ## Release criteria still open
 
-* Compile the remaining private Qt sources and check the CMake exports,
+* Check the private Qt objects in the native build and verify CMake exports,
   response files and final link with the full module build.
 * Finish the Chromium-side Qt adaptations for windowing, sandbox, GPU,
   network, PDF, extensions and remaining frontend APIs. A raw three-way

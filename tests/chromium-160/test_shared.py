@@ -397,6 +397,37 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_services(self):
+        definitions = (
+            "T ChromeSigninClient::ChromeSigninClient(Profile*)",
+            "T IdentityManagerFactory::GetForProfile(Profile*)",
+            "T ProfileMetricsServiceFactory::GetForProfile(Profile*)",
+            "T WaitForNetworkCallbackHelperChrome::WaitForNetworkCallbackHelperChrome(bool)",
+            "R browser_actuator::kBrowserActuatorOAuth2ScopeParam[abi:cxx11]",
+            "R site_token_provider::features::kSiteTokenOAuth2Scope[abi:cxx11]",
+            "T webrtc_event_logging::DoesProfileDefaultToLoggingEnabled(...)",
+            "T WebRtcLoggingController::IsWebRtcTextLogAllowed(...)",
+        )
+        symbols = "".join(f"0000 {line}\n" for line in definitions)
+        check_objects.check_qt_services(symbols)
+        for line in definitions:
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_services(symbols.replace(line, "U" + line[1:]))
+        for dependency in (
+            "g_browser_process",
+            "CookieSettingsFactory::GetForProfile(Profile*)",
+            "ProfileManager::GetProfileByPath(...)",
+            "WebDataServiceFactory::GetTokenWebDataForProfile(...)",
+        ):
+            with self.subTest(dependency=dependency), self.assertRaisesRegex(
+                ValueError, "Chrome desktop"
+            ):
+                check_objects.check_qt_services(symbols + f"     U {dependency}\n")
+        providers = check_objects.QT_SERVICES
+        self.assertNotEqual(
+            providers["browser_actuator_features"], providers["site_token_features"]
+        )
+
     def test_windows_qt_factories(self):
         qt = (
             "0000 T content::CreateWebContentsView(content::WebContentsImpl*)\n"

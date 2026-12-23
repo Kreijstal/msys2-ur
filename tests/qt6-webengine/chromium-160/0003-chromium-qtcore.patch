@@ -1360,3 +1360,593 @@ index 2a82f1f7b719b3c132b94e0630d007e8b17ba8e7..809a0eb9d0ee535449f08dff562b624d
 +#endif  // !BUILDFLAG(IS_QTWEBENGINE)
  
  }  // namespace gpu
+diff --git a/chrome/browser/media/webrtc/webrtc_event_log_manager.cc b/chrome/browser/media/webrtc/webrtc_event_log_manager.cc
+index 8879a8231545f37946b907c15409e7b1e58b76ca..a139830c01ed5d4b46eb2db188cc211ef2e8282f 100644
+--- a/chrome/browser/media/webrtc/webrtc_event_log_manager.cc
++++ b/chrome/browser/media/webrtc/webrtc_event_log_manager.cc
+@@ -16,7 +16,9 @@
+ #include "base/task/thread_pool.h"
+ #include "build/android_buildflags.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif
+ #include "chrome/browser/media/webrtc/rtc_diagnostic_logging_utils.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/pref_names.h"
+@@ -117,7 +119,8 @@ class PeerConnectionTrackerProxyImpl
+ // necessarily for any given user profile.
+ // Certain platforms (mobile) are blocked from remote-bound logging.
+ bool IsRemoteLoggingFeatureEnabled() {
+-#if BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_DESKTOP_ANDROID)
++#if (BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_DESKTOP_ANDROID)) || \
++    BUILDFLAG(IS_QTWEBENGINE)
+   bool enabled = false;
+ #else
+   bool enabled = true;
+@@ -518,7 +521,8 @@ WebRtcEventLogManager::CreateRemoteLogFileWriterFactory() {
+   if (remote_log_file_writer_factory_for_testing_) {
+     return std::move(remote_log_file_writer_factory_for_testing_);
+   } else {
+-#if !BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_DESKTOP_ANDROID)
++#if (!BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_DESKTOP_ANDROID)) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+     return std::make_unique<GzippedLogFileWriterFactory>(
+         std::make_unique<GzipLogCompressorFactory>(
+             std::make_unique<DefaultGzippedSizeEstimator::Factory>()));
+diff --git a/chrome/browser/media/webrtc/webrtc_event_log_manager_common.cc b/chrome/browser/media/webrtc/webrtc_event_log_manager_common.cc
+index c21a4dfd170d16468d13f8a6d8e32bf94f895a5f..9f2e912c521fd1bfbc4d2fd2f5f547fa8e0c91a8 100644
+--- a/chrome/browser/media/webrtc/webrtc_event_log_manager_common.cc
++++ b/chrome/browser/media/webrtc/webrtc_event_log_manager_common.cc
+@@ -21,9 +21,13 @@
+ #include "base/unguessable_token.h"
+ #include "base/uuid.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/policy/profile_policy_connector.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "components/policy/core/common/policy_service.h"
++#endif
+ #include "components/webrtc_logging/browser/text_log_list.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -657,7 +661,9 @@ LogCompressor::Result GzipLogCompressor::CompressInternal(
+     CHECK(input.empty(), base::NotFatalUntil::M161);
+     stream_.next_in = nullptr;
+   } else {
+-    stream_.next_in = reinterpret_cast<z_const Bytef*>(input.c_str());
++    // System zlib may declare next_in as mutable. deflate only reads it.
++    stream_.next_in =
++        const_cast<Bytef*>(reinterpret_cast<const Bytef*>(input.c_str()));
+   }
+ 
+   CHECK_LE(input.length(),
+@@ -1067,6 +1073,10 @@ size_t ExtractRemoteBoundWebRtcEventLogWebAppIdFromPath(
+ 
+ bool DoesProfileDefaultToLoggingEnabled(const Profile* const profile,
+                                         webrtc_logging::ApiType api_type) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt profiles have no Chrome enterprise logging policy.
++  return false;
++#else
+   if (api_type == webrtc_logging::ApiType::kWeb) {
+     return false;
+   }
+@@ -1105,6 +1115,7 @@ bool DoesProfileDefaultToLoggingEnabled(const Profile* const profile,
+   return policy_connector->policy_service()->IsInitializationComplete(
+              policy::POLICY_DOMAIN_CHROME) &&
+          policy_connector->IsManaged();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ }  // namespace webrtc_event_logging
+diff --git a/chrome/browser/media/webrtc/webrtc_logging_controller.cc b/chrome/browser/media/webrtc/webrtc_logging_controller.cc
+index 178a204155794fa095ee6d963486d24e7a009b01..66b27c281ceae92680c33ff816c5640ea9b7ad7f 100644
+--- a/chrome/browser/media/webrtc/webrtc_logging_controller.cc
++++ b/chrome/browser/media/webrtc/webrtc_logging_controller.cc
+@@ -893,6 +893,10 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
+     content::BrowserContext* browser_context,
+     webrtc_logging::ApiType api_type,
+     const url::Origin& origin) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt does not expose Chrome's diagnostic log collection preferences.
++  return false;
++#else
+   if (!browser_context) {
+     return false;
+   }
+@@ -926,6 +930,7 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
+   }
+ 
+   return false;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ base::FilePath WebRtcLoggingController::GetLogDirectoryAndEnsureExists(
+diff --git a/chrome/browser/metrics/profile_metrics_service_factory.cc b/chrome/browser/metrics/profile_metrics_service_factory.cc
+index 3a0fa993505ce719cd471ce355d01d6e0189c8f8..b6bfafa18174ba0ecedba18da01702baeeea6d88 100644
+--- a/chrome/browser/metrics/profile_metrics_service_factory.cc
++++ b/chrome/browser/metrics/profile_metrics_service_factory.cc
+@@ -42,6 +42,10 @@ ProfileMetricsServiceFactory::~ProfileMetricsServiceFactory() = default;
+ std::unique_ptr<KeyedService>
+ ProfileMetricsServiceFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt profile paths do not encode Chrome profile indices.
++  return std::make_unique<metrics::ProfileMetricsService>();
++#else
+   if (!base::FeatureList::IsEnabled(metrics::features::kPerProfileMetrics)) {
+     return std::make_unique<metrics::ProfileMetricsService>();
+   }
+@@ -82,4 +86,5 @@ ProfileMetricsServiceFactory::BuildServiceInstanceForBrowserContext(
+   }
+ 
+   return std::make_unique<metrics::ProfileMetricsService>(profile_index);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+diff --git a/chrome/browser/signin/chrome_signin_client.cc b/chrome/browser/signin/chrome_signin_client.cc
+index b7eb3fba79aaef8a74a52b7f23011401e944aadb..3d45d7acfada41ff258ec7ca23ffc5c8d3718617 100644
+--- a/chrome/browser/signin/chrome_signin_client.cc
++++ b/chrome/browser/signin/chrome_signin_client.cc
+@@ -20,12 +20,15 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/enterprise/util/managed_browser_utils.h"
+ #include "chrome/browser/metrics/chrome_metrics_service_accessor.h"
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile_attributes_entry.h"
+ #include "chrome/browser/profiles/profile_attributes_storage.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+@@ -35,6 +38,7 @@
+ #include "chrome/browser/signin/force_signin_verifier.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/signin/signin_util.h"
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/common/buildflags.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_features.h"
+@@ -47,6 +51,7 @@
+ #include "components/policy/core/browser/browser_policy_connector.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/signin/core/browser/cookie_settings_util.h"
++#include "components/signin/public/base/bound_session_oauth_multilogin_delegate.h"
+ #include "components/signin/public/base/consent_level.h"
+ #include "components/signin/public/base/signin_buildflags.h"
+ #include "components/signin/public/base/signin_client.h"
+@@ -79,12 +84,13 @@
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
+ #endif
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #endif
+ 
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/lifetime/application_lifetime_desktop.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/profiles/profile_picker.h"
+@@ -94,12 +100,13 @@
+ #include "chrome/browser/signin/wait_for_network_callback_helper_chrome.h"
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#if (BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/signin/signin_hats_util.h"
+ #include "chrome/browser/ui/hats/survey_config.h"
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ 
+-#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS)
++#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/signin/bound_session_credentials/bound_session_cookie_refresh_service.h"
+ #include "chrome/browser/signin/bound_session_credentials/bound_session_cookie_refresh_service_factory.h"
+ #include "chrome/browser/signin/bound_session_credentials/bound_session_oauth_multilogin_delegate_impl.h"
+@@ -166,7 +173,8 @@ signin_metrics::ProfileSignout kAlwaysAllowedSignoutSources[] = {
+     signin_metrics::ProfileSignout::kUserDeclinedEnterpriseSignalsDisclaimer,
+ };
+ 
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#if (BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ // Returns the HaTS survey trigger corresponding to the given `access_point`, or
+ // the empty string if there is no such survey.
+ std::string HatsSurveyTriggerForAccessPoint(
+@@ -302,6 +310,9 @@ ChromeSigninClient::ChromeSigninClient(Profile* profile)
+     : wait_for_network_callback_helper_(
+ #if BUILDFLAG(IS_CHROMEOS)
+           std::make_unique<WaitForNetworkCallbackHelperAsh>()
++#elif BUILDFLAG(IS_QTWEBENGINE)
++          // Qt has a content network tracker but no Chrome metrics service.
++          std::make_unique<WaitForNetworkCallbackHelperChrome>(true)
+ #else
+           std::make_unique<WaitForNetworkCallbackHelperChrome>(
+               profile->AsTestingProfile())
+@@ -326,9 +337,14 @@ void ChromeSigninClient::DoFinalInit() {
+ 
+ // static
+ bool ChromeSigninClient::ProfileAllowsSigninCookies(Profile* profile) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // The Qt embedder has no Chrome account sign-in or cookie settings service.
++  return false;
++#else
+   scoped_refptr<content_settings::CookieSettings> cookie_settings =
+       CookieSettingsFactory::GetForProfile(profile);
+   return signin::SettingsAllowSigninCookies(cookie_settings.get());
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ PrefService* ChromeSigninClient::GetPrefs() {
+@@ -364,20 +380,28 @@ bool ChromeSigninClient::AreSigninCookiesAllowed() {
+ }
+ 
+ bool ChromeSigninClient::AreSigninCookiesDeletedOnExit() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return true;
++#else
+   scoped_refptr<content_settings::CookieSettings> cookie_settings =
+       CookieSettingsFactory::GetForProfile(profile_);
+   return signin::SettingsDeleteSigninCookiesOnExit(cookie_settings.get());
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void ChromeSigninClient::AddContentSettingsObserver(
+     content_settings::Observer* observer) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   HostContentSettingsMapFactory::GetForProfile(profile_)->AddObserver(observer);
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void ChromeSigninClient::RemoveContentSettingsObserver(
+     content_settings::Observer* observer) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   HostContentSettingsMapFactory::GetForProfile(profile_)->RemoveObserver(
+       observer);
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ bool ChromeSigninClient::IsClearPrimaryAccountAllowed() const {
+@@ -393,7 +417,8 @@ void ChromeSigninClient::PreSignOut(
+   DCHECK(!on_signout_decision_reached_) << "SignOut already in-progress!";
+   on_signout_decision_reached_ = std::move(on_signout_decision_reached);
+ 
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   // `signout_source_metric` is `signin_metrics::ProfileSignout::kAbortSignin`
+   // if the user declines sync in the signin process. In case the user accepts
+   // the managed account but declines sync, we should keep the window open.
+@@ -451,7 +476,7 @@ void ChromeSigninClient::DelayNetworkCall(base::OnceClosure callback) {
+ std::unique_ptr<GaiaAuthFetcher> ChromeSigninClient::CreateGaiaAuthFetcher(
+     GaiaAuthConsumer* consumer,
+     gaia::GaiaSource source) {
+-#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS)
++#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (BoundSessionCookieRefreshService* bound_session_cookie_refresh_service =
+           BoundSessionCookieRefreshServiceFactory::GetForProfile(profile_);
+       bound_session_cookie_refresh_service) {
+@@ -481,7 +506,7 @@ void ChromeSigninClient::OnPrimaryAccountChanged(
+         break;
+       case signin::PrimaryAccountChangeEvent::Type::kSet:
+         CHECK(event_details.GetSetPrimaryAccountAccessPoint().has_value());
+-#if !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+         signin_metrics::AccessPoint access_point =
+             event_details.GetSetPrimaryAccountAccessPoint().value();
+ 
+@@ -503,7 +528,7 @@ void ChromeSigninClient::OnPrimaryAccountChanged(
+ 
+ std::unique_ptr<signin::BoundSessionOAuthMultiLoginDelegate>
+ ChromeSigninClient::CreateBoundSessionOAuthMultiloginDelegate() const {
+-#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS)
++#if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS) && !BUILDFLAG(IS_QTWEBENGINE)
+   BoundSessionCookieRefreshService* bound_session_cookie_refresh_service =
+       BoundSessionCookieRefreshServiceFactory::GetForProfile(profile_);
+   if (bound_session_cookie_refresh_service) {
+@@ -522,6 +547,9 @@ signin::OAuthConsumer ChromeSigninClient::GetOAuthConsumerFromId(
+ 
+ bool ChromeSigninClient::IsAccountSignedInOnOtherProfile(
+     const GaiaId& gaia_id) const {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return false;
++#else
+   if (gaia_id.empty() || !g_browser_process ||
+       !g_browser_process->profile_manager()) {
+     return false;
+@@ -535,6 +563,7 @@ bool ChromeSigninClient::IsAccountSignedInOnOtherProfile(
+         return !entry->IsOmitted() && entry->GetPath() != profile_->GetPath() &&
+                entry->GetGAIAId() == gaia_id;
+       });
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ SigninClient::SignoutDecision ChromeSigninClient::GetSignoutDecision(
+@@ -564,7 +593,7 @@ SigninClient::SignoutDecision ChromeSigninClient::GetSignoutDecision(
+ #endif
+ 
+ // Android allows signing out of Managed accounts.
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+   // Check if managed user.
+   if (enterprise_util::UserAcceptedAccountManagement(profile_)) {
+     // Disallow signout regardless of consent level of the primary account.
+@@ -575,7 +604,8 @@ SigninClient::SignoutDecision ChromeSigninClient::GetSignoutDecision(
+ }
+ 
+ void ChromeSigninClient::VerifySyncToken() {
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   // We only verify the token once when Profile is just created.
+   if (signin_util::IsForceSigninEnabled() && !force_signin_verifier_) {
+     force_signin_verifier_ = std::make_unique<ForceSigninVerifier>(
+@@ -586,7 +616,8 @@ void ChromeSigninClient::VerifySyncToken() {
+ #endif
+ }
+ 
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ void ChromeSigninClient::OnTokenFetchComplete(bool token_is_valid) {
+   // If the token is valid we do need to do anything special and let the user
+   // proceed.
+@@ -609,7 +640,7 @@ void ChromeSigninClient::OnTokenFetchComplete(bool token_is_valid) {
+ }
+ #endif
+ 
+-#if !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+ void ChromeSigninClient::RecordOpenTabCount(
+     signin_metrics::AccessPoint access_point,
+     signin::ConsentLevel consent_level) {
+@@ -655,7 +686,8 @@ void ChromeSigninClient::OnCloseBrowsersSuccess(
+     const signin_metrics::ProfileSignout signout_source_metric,
+     bool should_sign_out,
+     const base::FilePath& profile_path) {
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   if (signin_util::IsForceSigninEnabled() && force_signin_verifier_.get()) {
+     force_signin_verifier_->Cancel();
+   }
+@@ -686,6 +718,7 @@ void ChromeSigninClient::OnCloseBrowsersAborted(
+ 
+ void ChromeSigninClient::LockForceSigninProfile(
+     const base::FilePath& profile_path) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   ProfileAttributesEntry* entry =
+       g_browser_process->profile_manager()
+           ->GetProfileAttributesStorage()
+@@ -694,10 +727,12 @@ void ChromeSigninClient::LockForceSigninProfile(
+     return;
+   }
+   entry->LockForceSigninProfile(true);
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void ChromeSigninClient::ShowUserManager(const base::FilePath& profile_path) {
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   ProfilePicker::Show(ProfilePicker::Params::FromEntryPoint(
+       ProfilePicker::EntryPoint::kProfileLocked));
+ #endif
+diff --git a/chrome/browser/signin/chrome_signin_client.h b/chrome/browser/signin/chrome_signin_client.h
+index 8515d4881cfbe419b17b7829c517d47850964af6..bebe55a7f9e4c87879e5777b5956f5cf78eb6911 100644
+--- a/chrome/browser/signin/chrome_signin_client.h
++++ b/chrome/browser/signin/chrome_signin_client.h
+@@ -18,7 +18,8 @@
+ 
+ class WaitForNetworkCallbackHelper;
+ 
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ class ForceSigninVerifier;
+ #endif
+ class Profile;
+@@ -105,13 +106,14 @@ class ChromeSigninClient : public SigninClient {
+       const base::FilePath& profile_path);
+   void OnCloseBrowsersAborted(const base::FilePath& profile_path);
+ 
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   // Used as the `on_token_fetch_complete` callback in the
+   // `ForceSigninVerifier`.
+   void OnTokenFetchComplete(bool token_is_valid);
+ #endif
+ 
+-#if !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+   void RecordOpenTabCount(signin_metrics::AccessPoint access_point,
+                           signin::ConsentLevel consent_level);
+ #endif
+@@ -124,7 +126,8 @@ class ChromeSigninClient : public SigninClient {
+   base::OnceCallback<void(SignoutDecision)> on_signout_decision_reached_;
+ 
+   bool should_display_user_manager_ = true;
+-#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+   std::unique_ptr<ForceSigninVerifier> force_signin_verifier_;
+ #endif
+ 
+diff --git a/chrome/browser/signin/chrome_signin_client_factory.cc b/chrome/browser/signin/chrome_signin_client_factory.cc
+index a6bd882aa2313815f03b836c95038501b3c887c7..c08aacc4576bec2a70dd5b54460531bd5f084289 100644
+--- a/chrome/browser/signin/chrome_signin_client_factory.cc
++++ b/chrome/browser/signin/chrome_signin_client_factory.cc
+@@ -4,7 +4,9 @@
+ 
+ #include "chrome/browser/signin/chrome_signin_client_factory.h"
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "extensions/buildflags/buildflags.h"
+ 
+@@ -25,8 +27,10 @@ ChromeSigninClientFactory::ChromeSigninClientFactory()
+               .WithAshInternals(ProfileSelection::kOriginalOnly)
+               .WithIsolatedMode(ProfileSelection::kOwnInstance)
+               .Build()) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   // Used to keep track of bookmark metrics on Signin/Sync.
+   DependsOn(BookmarkModelFactory::GetInstance());
++#endif
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // Used to keep track of extensions metrics on Signin/Sync.
+   DependsOn(extensions::ExtensionRegistryFactory::GetInstance());
+diff --git a/chrome/browser/signin/force_signin_verifier.cc b/chrome/browser/signin/force_signin_verifier.cc
+index d25a309811933e6396077252265341f1ae1a5a4a..c74ee80cae4e6d8add3cc70f1a73150ebb74a23d 100644
+--- a/chrome/browser/signin/force_signin_verifier.cc
++++ b/chrome/browser/signin/force_signin_verifier.cc
+@@ -10,12 +10,14 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/time/time.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile_attributes_entry.h"
+ #include "chrome/browser/profiles/profile_attributes_storage.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/ui/profiles/profile_picker.h"
+ #include "chrome/browser/ui/ui_features.h"
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ #include "components/signin/public/base/consent_level.h"
+ #include "components/signin/public/base/signin_metrics.h"
+ #include "components/signin/public/identity_manager/access_token_info.h"
+diff --git a/chrome/browser/signin/identity_manager_factory.cc b/chrome/browser/signin/identity_manager_factory.cc
+index 469c1bb0ca6b2967e3e4afe90b8ca24ab8624062..830b14cbc2c51612e4cf28dbb4ae2a80deaf1e0b 100644
+--- a/chrome/browser/signin/identity_manager_factory.cc
++++ b/chrome/browser/signin/identity_manager_factory.cc
+@@ -11,7 +11,9 @@
+ #include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/image_fetcher/image_decoder_impl.h"
+ #include "chrome/browser/metrics/profile_metrics_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -25,7 +27,7 @@
+ #include "components/sync/base/features.h"
+ #include "content/public/browser/network_service_instance.h"
+ 
+-#if BUILDFLAG(ENABLE_DICE_SUPPORT)
++#if BUILDFLAG(ENABLE_DICE_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/webdata_services/web_data_service_factory.h"
+ #include "components/content_settings/core/browser/cookie_settings.h"
+@@ -44,7 +46,7 @@
+ #include "chromeos/ash/components/account_manager/account_manager_factory.h"
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "base/functional/bind.h"
+ #include "chrome/browser/signin/signin_util_win.h"
+ #endif
+@@ -67,7 +69,7 @@ IdentityManagerFactory::IdentityManagerFactory()
+               .WithAshInternals(ProfileSelection::kOriginalOnly)
+               .WithIsolatedMode(ProfileSelection::kOwnInstance)
+               .Build()) {
+-#if BUILDFLAG(ENABLE_DICE_SUPPORT)
++#if BUILDFLAG(ENABLE_DICE_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+   DependsOn(WebDataServiceFactory::GetInstance());
+ #if BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS)
+   DependsOn(UnexportableKeyServiceFactory::GetInstance());
+@@ -123,7 +125,9 @@ IdentityManagerFactory::BuildServiceInstanceForBrowserContext(
+ 
+   signin::IdentityManagerBuildParams params;
+   params.image_decoder = std::make_unique<ImageDecoderImpl>();
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   params.local_state = g_browser_process->local_state();
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+   params.network_connection_tracker = content::GetNetworkConnectionTracker();
+   params.pref_service = profile->GetPrefs();
+   params.signin_client = ChromeSigninClientFactory::GetForProfile(profile);
+@@ -133,7 +137,7 @@ IdentityManagerFactory::BuildServiceInstanceForBrowserContext(
+   // its parent profile.
+   if (!profile->IsOffTheRecord()) {
+     params.profile_path = profile->GetPath();
+-#if BUILDFLAG(ENABLE_DICE_SUPPORT)
++#if BUILDFLAG(ENABLE_DICE_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+     scoped_refptr<content_settings::CookieSettings> cookie_settings =
+         CookieSettingsFactory::GetForProfile(profile);
+     params.delete_signin_cookies_on_exit =
+@@ -145,7 +149,7 @@ IdentityManagerFactory::BuildServiceInstanceForBrowserContext(
+         UnexportableKeyServiceFactory::GetForProfileAndPurpose(
+             profile, unexportable_keys::KeyPurpose::kRefreshTokenBinding);
+ #endif  // BUILDFLAG(ENABLE_BOUND_SESSION_CREDENTIALS)
+-#endif  // #if BUILDFLAG(ENABLE_DICE_SUPPORT)
++#endif  // #if BUILDFLAG(ENABLE_DICE_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+     if (ash::ProfileHelper::IsUserProfile(profile)) {
+@@ -156,7 +160,7 @@ IdentityManagerFactory::BuildServiceInstanceForBrowserContext(
+     }
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+     params.reauth_callback = base::BindRepeating(
+         &signin_util::ReauthWithCredentialProviderIfPossible,
+         base::Unretained(profile));
+diff --git a/chrome/browser/signin/wait_for_network_callback_helper_chrome.cc b/chrome/browser/signin/wait_for_network_callback_helper_chrome.cc
+index ed54c2fa31b8dec0e5f0e534c6490fa4d54db562..4464931f4cc9f1a7748ff37b0863670eef5070dd 100644
+--- a/chrome/browser/signin/wait_for_network_callback_helper_chrome.cc
++++ b/chrome/browser/signin/wait_for_network_callback_helper_chrome.cc
+@@ -6,7 +6,10 @@
+ 
+ #include "base/metrics/histogram_functions.h"
+ #include "base/strings/stringprintf.h"
++#include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif
+ #include "content/public/browser/network_service_instance.h"
+ #include "services/network/public/cpp/network_connection_tracker.h"
+ #include "services/network/public/cpp/network_quality_tracker.h"
+@@ -14,6 +17,7 @@
+ WaitForNetworkCallbackHelperChrome::WaitForNetworkCallbackHelperChrome(
+     bool should_disable_metrics_for_testing) {
+   network_connection_observer_.Observe(content::GetNetworkConnectionTracker());
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   // Metrics timer causes `TaskEnvironment::FastForwardUntilNoTasksRemain()` to
+   // spin forever in testing environments.
+   if (!should_disable_metrics_for_testing) {
+@@ -21,6 +25,7 @@ WaitForNetworkCallbackHelperChrome::WaitForNetworkCallbackHelperChrome(
+     metrics_timer_.Start(FROM_HERE, base::Minutes(30), this,
+                          &WaitForNetworkCallbackHelperChrome::LogMetrics);
+   }
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ WaitForNetworkCallbackHelperChrome::~WaitForNetworkCallbackHelperChrome() =
+@@ -65,6 +70,7 @@ void WaitForNetworkCallbackHelperChrome::DelayNetworkCall(
+   delayed_callbacks_.push_back(std::move(callback));
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ void WaitForNetworkCallbackHelperChrome::LogMetrics() {
+   net::EffectiveConnectionType ect =
+       g_browser_process->network_quality_tracker()
+@@ -75,3 +81,4 @@ void WaitForNetworkCallbackHelperChrome::LogMetrics() {
+                     net::GetNameForEffectiveConnectionType(ect)}),
+       delayed_callbacks_.size());
+ }
++#endif  // !BUILDFLAG(IS_QTWEBENGINE)
