@@ -82,6 +82,12 @@ ELECTRON_LIB_STARTUP = (
 )
 ELECTRON_STARTUP = ("electron_main_win", *ELECTRON_LIB_STARTUP)
 
+CHROMIUM_DLLS = {
+    "chrome_dll": "ChromeMain",
+    "chrome_renderer": "ChromeRendererMain",
+}
+CONTENT_CLIENT = ("chrome_content_client", "chrome_content_client_constants")
+
 WEBNN_DAWN = {
     "services/webnn/webnn_service": ("graph_impl_litert",),
     "third_party/litert/litert_runtime_accelerators": ("gpu_registry",),
@@ -118,6 +124,7 @@ PRODUCTS = {
             "tab_strip_collection_controller",
         ),
         "chrome/chrome_initial": ("chrome_exe_main_win", "main_dll_loader_win"),
+        "chrome/common/common_lib": CONTENT_CLIENT,
     },
     "electron": {
         **COMMON,
@@ -718,6 +725,23 @@ def check_qt_services(symbols):
             raise ValueError(f"Qt service requires Chrome desktop symbol {symbol}")
 
 
+def check_chromium_startup(symbols, entry):
+    """Follow each DLL's own delegate through the call to Chromium content."""
+    for symbol in (
+        f"T {entry}",
+        "T DllMain",
+        "T ChromeMainDelegate::BasicStartupComplete()",
+        "T ChromeMainDelegate::CreateContentClient()",
+        "T ChromeContentClient::ChromeContentClient()",
+        "R ChromeContentClient::kPDFInternalPluginPath",
+        "U content::ContentMain(content::ContentMainParams)",
+    ):
+        if not re.search(rf" {re.escape(symbol)}$", symbols, re.MULTILINE):
+            raise ValueError(f"{entry} missing {symbol}")
+    if re.search(r" U Chrome(ContentClient|MainDelegate)::", symbols):
+        raise ValueError(f"{entry} has unresolved client or delegate references")
+
+
 def check_electron_startup(symbols):
     """Resolve both paths from wWinMain up to the Chromium and Node libraries."""
     if not re.search(r" T wWinMain$", symbols, re.MULTILINE):
@@ -848,7 +872,10 @@ def jumbo_command(command, lines, name):
 
 def frontend_rules(out, product):
     """Discover the direct C++ compile edges, including generated sources."""
-    group = FRONTENDS[product]
+    return group_rules(out, FRONTENDS[product])
+
+
+def group_rules(out, group):
     rule = (out / f"obj/{group}.ninja").read_text(encoding="utf-8")
     names = re.findall(
         rf"^build obj/{re.escape(group)}/([^ /]+)\.o: cxx ", rule, re.MULTILINE
@@ -932,8 +959,24 @@ def compile_rules(out, paths):
     return result
 
 
-def commands(out, product, sources, *, frontend=False, jumbo=False, webnn=False):
-    if webnn:
+def chromium_startup_rules(out):
+    # Both DLLs compile dllmain.cc and chrome_main_delegate.cc. The latter
+    # uses different flags, so keep the two sets of outputs separate.
+    rules = {
+        name: f"obj/chrome/common/common_lib/{name}.o" for name in CONTENT_CLIENT
+    }
+    for group in CHROMIUM_DLLS:
+        for name, path in group_rules(out, f"chrome/{group}").items():
+            rules[f"{group}-{name}"] = path
+    return rules
+
+
+def commands(
+    out, product, sources, *, frontend=False, jumbo=False, webnn=False, chromium_startup=False
+):
+    if chromium_startup:
+        rules = chromium_startup_rules(out)
+    elif webnn:
         rules = WEBNN_OBJECTS
     elif jumbo:
         units = jumbo_rules(out)
@@ -1091,6 +1134,11 @@ def main():
         help="Verify LiteRT's WebNN accelerator and native Dawn procedure table",
     )
     selection.add_argument(
+        "--chromium-startup",
+        action="store_true",
+        help="Link both Windows DLL entry points with their delegates and content client",
+    )
+    selection.add_argument(
         "--electron-startup",
         action="store_true",
         help="Link the Windows launcher with Electron's browser and Node startup paths",
@@ -1148,6 +1196,10 @@ def main():
     args = parser.parse_intermixed_args()
     if args.webnn_dawn and (args.sources or args.syntax_only):
         parser.error("--webnn-dawn requires a link without sources or --syntax-only")
+    if args.chromium_startup and (
+        args.product != "chromium" or args.sources or args.syntax_only
+    ):
+        parser.error("--chromium-startup requires chromium without sources or --syntax-only")
     if args.electron_startup:
         if args.product != "electron" or args.sources or args.syntax_only:
             parser.error(
@@ -1179,7 +1231,7 @@ def main():
     dest.mkdir(exist_ok=True)
     entries = commands(
         out, args.product, args.sources, frontend=args.frontend, jumbo=args.jumbo,
-        webnn=args.webnn_dawn,
+        webnn=args.webnn_dawn, chromium_startup=args.chromium_startup,
     )
     prepare(out, entries)
     if args.qt_extensions:
@@ -1215,6 +1267,13 @@ def main():
             subprocess.check_output(["nm", "-g", "-C", graph], text=True)
         )
         link_objects(dest, WEBNN_OBJECTS, "webnn-dawn", check_webnn_link)
+    if args.chromium_startup:
+        for group, entry in CHROMIUM_DLLS.items():
+            names = [name for name in entries if name.startswith(group + "-")]
+            link_objects(
+                dest, [*names, *CONTENT_CLIENT], group + "-startup",
+                lambda symbols, entry=entry: check_chromium_startup(symbols, entry),
+            )
     if args.electron_startup:
         link_objects(
             dest, ELECTRON_STARTUP, "electron-startup", check_electron_startup
