@@ -1,11 +1,15 @@
-"""Generate and validate Electron 46 resources and Node's actual configuration."""
+"""Validate Electron 46 resources, Node configuration and frontend objects."""
 
 import argparse
 import json
 import os
 import shlex
 import subprocess
-from pathlib import Path
+import tempfile
+from pathlib import Path, PurePosixPath
+
+from check_graph import installed_libraries
+from check_objects import check_electron_startup
 
 ELECTRON = "gen/electron/"
 NODE = "gen/third_party/electron_node/"
@@ -66,15 +70,125 @@ def check_config(config, features):
             raise ValueError(f"Wrong Node configuration for {key}")
 
 
+def frontend_objects(inputs):
+    files = []
+    for path in inputs.splitlines():
+        if not path.startswith("obj/electron/") or not path.endswith(".o"):
+            continue
+        if path.endswith(".rc.o"):
+            continue
+        if ".." in PurePosixPath(path).parts or "\\" in path or '"' in path:
+            raise ValueError(f"Unexpected Electron object path {path}")
+        files.append(path)
+    if not files or len(files) != len(set(files)):
+        raise ValueError("Missing or repeated Electron objects")
+    return sorted(files)
+
+
+def external_symbols(raw):
+    # A COFF relocatable link can retain undefined records for COMDAT
+    # functions it also defines. Match the exact linker names before
+    # demangling to distinguish constructor variants and overloads.
+    defined, undefined = set(), set()
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] == "U":
+            undefined.add(fields[1])
+        elif len(fields) == 3:
+            defined.add(fields[2])
+    return sorted(undefined - defined)
+
+
+def check_frontend(symbols, unresolved):
+    check_electron_startup(symbols)
+    for symbol in (
+        "electron::ElectronBrowserClient::ElectronBrowserClient(",
+        "electron::ElectronRendererClient::ElectronRendererClient(",
+        "electron::api::BrowserWindow::BrowserWindow(",
+        "electron::SerializedValue::SerializedValue(",
+        "electron::mojom::ElectronApiIPCProxy::Invoke(",
+        "node::mojom::NodeServiceProxy::Initialize(",
+        "ImpressionEvent::ImpressionEvent()",
+        "IsWindowSharingBlockedByDataProtection(",
+        "SpellingRequest::CombineResults(",
+        "printing::PrintJob::StartPrinting()",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Electron frontend definition {symbol}")
+    for symbol in unresolved:
+        if symbol.startswith(("electron::", "gin_helper::", "asar::", "node::mojom::")):
+            raise ValueError(f"Unresolved Electron frontend symbol {symbol}")
+
+
+def check_v8_references(names, demangled, provided):
+    required = {
+        raw for raw, symbol in zip(names, demangled, strict=True)
+        if symbol.startswith("v8::")
+    }
+    if not any(name.startswith("__imp_") for name in required):
+        raise ValueError("No direct V8 DLL imports in Electron frontend")
+    if missing := required - provided:
+        raise ValueError(f"V8 SDK does not provide {sorted(missing)}")
+    print(f"PASS {len(required)} Electron V8 references in c160 import libraries")
+
+
+def link_frontend(root, files, prefix):
+    # Use paths relative to the output directory so distinct objects with
+    # the same basename survive. Keep the command below the Windows limit.
+    for name in files:
+        if not (root / name).is_file():
+            raise ValueError(f"Build {name} before checking the frontend")
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        response = Path(tmp) / "objects.rsp"
+        response.write_text("".join(f'"{name}"\n' for name in files), encoding="utf-8")
+        linked = Path(tmp) / "frontend.o"
+        subprocess.run(
+            ["ld", "-r", "--oformat", "pe-bigobj-x86-64", "-o", linked, f"@{response}"],
+            cwd=root, check=True,
+        )
+        raw = subprocess.check_output(["nm", "-g", linked], text=True)
+        names = external_symbols(raw)
+        # Strip the import prefix only for demangling. The exact COFF
+        # reference must exist in the installed import library.
+        undecorated = "\n".join(name.removeprefix("__imp_") for name in names)
+        unresolved = subprocess.check_output(
+            ["c++filt"], input=undecorated + "\n", text=True
+        ).splitlines()
+        symbols = subprocess.check_output(["nm", "-g", "-C", linked], text=True)
+        check_frontend(symbols, unresolved)
+        libraries = sorted(
+            lib for lib in installed_libraries(prefix) if lib.name.startswith("libv8")
+        )
+        table = subprocess.check_output(["nm", "-g", "--defined-only", *libraries], text=True)
+        provided = {p[2] for line in table.splitlines() if len(p := line.split()) == 3}
+        check_v8_references(names, unresolved, provided)
+    print(f"PASS Electron frontend partial link ({len(files)} objects)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--js2c", action="store_true", help="also compile and run Node's js2c"
     )
+    mode.add_argument(
+        "--link-frontend", action="store_true",
+        help="link the existing Electron objects without invoking any build rules",
+    )
+    parser.add_argument("--objects", type=Path, help="separate root containing obj/electron")
+    parser.add_argument("--prefix", type=Path, help="installed UCRT64 prefix for --link-frontend")
     args = parser.parse_args()
+    if args.link_frontend and not args.prefix:
+        parser.error("--link-frontend requires --prefix")
+    if (args.objects or args.prefix) and not args.link_frontend:
+        parser.error("--objects and --prefix require --link-frontend")
     ninja = ["ninja", "-C", str(args.out)]
     inputs = subprocess.check_output([*ninja, "-t", "inputs", "electron"], text=True)
+    if args.link_frontend:
+        return link_frontend(
+            (args.objects or args.out).resolve(), frontend_objects(inputs), args.prefix
+        )
     targets = generated(inputs)
     if args.js2c:
         targets.append(NODE + "node_javascript.cc")

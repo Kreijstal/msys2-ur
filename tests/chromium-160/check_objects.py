@@ -62,6 +62,21 @@ JUMBO_REGRESSIONS = (
     "third_party/blink/renderer/core/editing/visible_units.cc",
 )
 
+ELECTRON_LIB_STARTUP = (
+    "command_line_args",
+    "electron_command_line",
+    "fuses",
+    "electron_content_client",
+    "electron_main_delegate",
+    "electron_bindings",
+    "javascript_environment",
+    "node_bindings",
+    "node_bindings_win",
+    "node_main",
+    "node_service",
+)
+ELECTRON_STARTUP = ("electron_main_win", *ELECTRON_LIB_STARTUP)
+
 PRODUCTS = {
     "chromium": {
         **COMMON,
@@ -87,14 +102,9 @@ PRODUCTS = {
         "chrome/browser/ui/views/overlay/impl": ("video_overlay_window_views",),
         "electron/electron_app": ("electron_main_win",),
         "electron/electron_lib": (
-            "node_main",
-            "electron_bindings",
-            "node_bindings",
-            "node_service",
-            "electron_main_delegate",
+            *ELECTRON_LIB_STARTUP,
             "electron_api_msix_updater",
             "certificate_viewer_win",
-            "javascript_environment",
             "electron_api_menu_views",
             "accessibility_ui",
             "native_window_views_win",
@@ -683,7 +693,38 @@ def check_qt_services(symbols):
             raise ValueError(f"Qt service requires Chrome desktop symbol {symbol}")
 
 
-def link_qt_objects(dest, sources, name, check):
+def check_electron_startup(symbols):
+    """Resolve both paths from wWinMain up to the Chromium and Node libraries."""
+    if not re.search(r" T wWinMain$", symbols, re.MULTILINE):
+        raise ValueError("Missing Electron entry point wWinMain")
+    for symbol in (
+        "electron::CheckCommandLineArguments(",
+        "electron::ElectronCommandLine::Init(",
+        "electron::fuses::IsRunAsNodeEnabled()",
+        "electron::ElectronContentClient::ElectronContentClient(",
+        "electron::ElectronMainDelegate::BasicStartupComplete()",
+        "electron::ElectronBindings::BindProcess(",
+        "electron::JavascriptEnvironment::JavascriptEnvironment(",
+        "electron::NodeBindings::Create(",
+        "electron::NodeBindings::CreateEnvironment(",
+        "electron::NodeBindingsWin::PollEvents()",
+        "electron::NodeMain()",
+        "electron::NodeService::Initialize(",
+    ):
+        if f" T {symbol}" not in symbols or f" U {symbol}" in symbols:
+            raise ValueError(f"Missing or unresolved Electron startup symbol {symbol}")
+    for symbol in (
+        "content::ContentMain(",
+        "node::InitializeOncePerProcess(",
+        "node::LoadEnvironment(",
+        "node::SpinEventLoop(",
+        "node::TearDownOncePerProcess()",
+    ):
+        if f" U {symbol}" not in symbols:
+            raise ValueError(f"Missing external Electron startup reference {symbol}")
+
+
+def link_objects(dest, sources, name, check):
     files = [dest / f"{source}.o" for source in sources]
     linked = dest / f"{name}.o"
     subprocess.run(
@@ -993,6 +1034,11 @@ def main():
         help="Select the jumbo units containing the known MinGW regressions",
     )
     selection.add_argument(
+        "--electron-startup",
+        action="store_true",
+        help="Link the Windows launcher with Electron's browser and Node startup paths",
+    )
+    selection.add_argument(
         "--qt-factories",
         action="store_true",
         help="Compile and partially link the Qt and Chromium Windows factories",
@@ -1043,6 +1089,12 @@ def main():
         help="Check C++ without generating objects",
     )
     args = parser.parse_intermixed_args()
+    if args.electron_startup:
+        if args.product != "electron" or args.sources or args.syntax_only:
+            parser.error(
+                "--electron-startup requires electron without sources or --syntax-only"
+            )
+        args.sources = list(ELECTRON_STARTUP)
     for flag, sources in (
         ("qt-factories", QT_FACTORIES),
         ("qt-services", QT_SERVICES),
@@ -1097,24 +1149,28 @@ def main():
             f"Failed {len(failed)}/{len(entries)} {args.product} {kind} {mode}: "
             f"{failed}, see {dest}"
         )
+    if args.electron_startup:
+        link_objects(
+            dest, ELECTRON_STARTUP, "electron-startup", check_electron_startup
+        )
     if args.qt_factories:
         link_qt_factories(dest)
     if args.qt_services:
-        link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
+        link_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
     if args.qt_extensions:
-        link_qt_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
+        link_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
     if args.qt_push:
-        link_qt_objects(dest, QT_PUSH, "qt-push", check_qt_push)
+        link_objects(dest, QT_PUSH, "qt-push", check_qt_push)
     if args.qt_capture:
-        link_qt_objects(dest, QT_CAPTURE, "qt-capture", check_qt_capture)
+        link_objects(dest, QT_CAPTURE, "qt-capture", check_qt_capture)
     if args.qt_spellcheck:
-        link_qt_objects(dest, QT_SPELLCHECK, "qt-spellcheck", check_qt_spellcheck)
+        link_objects(dest, QT_SPELLCHECK, "qt-spellcheck", check_qt_spellcheck)
     if args.qt_accessibility:
-        link_qt_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
+        link_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
     if args.qt_devtools:
-        link_qt_objects(dest, QT_DEVTOOLS, "qt-devtools", check_qt_devtools)
+        link_objects(dest, QT_DEVTOOLS, "qt-devtools", check_qt_devtools)
     if args.qt_printing:
-        link_qt_objects(dest, QT_PRINTING, "qt-printing", check_qt_printing)
+        link_objects(dest, QT_PRINTING, "qt-printing", check_qt_printing)
     print(f"PASS {len(entries)} {args.product} {kind} {mode}")
 
 

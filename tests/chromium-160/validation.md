@@ -662,6 +662,38 @@ NINJAFLAGS="-j1 -k 2" bash port/tests/chromium-160/sandbox-probe/run.sh native-c
 
 ### Electron startup and graphics
 
+Windows compiled and linked the 12 startup objects in a separate GN
+directory. The check covers the Win32 entry point, command line, Node
+mode fuse, browser delegate, Node service and Windows event loop. It
+checks the calls out to Chromium and Node without starting an application.
+
+The wider test used MinGW GCC 16.2 on Linux with the Windows GN flags,
+headers and generated sources. The frontend and launcher alone left
+references to the IPC bindings and `SerializedValue`. Adding the 18
+shell objects resolved those references. With the Chromium UI and
+spellcheck objects included, the complete selection had 490 C++ objects.
+
+| Electron target group | Objects |
+| --- | ---: |
+| Windows launcher | 1 |
+| Electron library | 364 |
+| Shell, extension registries and IPC | 18 |
+| Chromium sources selected by Electron | 107 |
+
+Both hosts ran `ld -r` on this same set of cross-compiled objects. The
+test matched the exact COFF names before demangling. No references in
+`electron::`, `gin_helper::`, `asar::` or `node::mojom::` remained unresolved.
+All 297 V8 references matched the c160 import libraries, including 291
+DLL imports and six serializer and deserializer functions. The test
+excludes the resource object and leaves external libraries such as Node
+and Chromium content for the final executable link.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/gen27 --electron-startup
+python -B -u port/tests/chromium-160/check_electron.py native-electron/gen27 --link-frontend --objects link27/inputs27 --prefix "$(cygpath -am /ucrt64)"
+python -B port/tests/chromium-160/test_shared.py ElectronBuild
+```
+
 The shared V8 build embeds its startup data. With external startup data
 disabled, GN skips the snapshot checksum header. Electron checks that
 header only for builds that can load a separate snapshot. The following
