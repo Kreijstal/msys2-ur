@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [edfa9cfe](https://github.com/Kreijstal/chromium/commit/edfa9cfe6988a5eaffa24dd86f83969eb60d0b1c) | 1,467 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [a66b4fb6](https://github.com/Kreijstal/chromium/commit/a66b4fb672672ac865549ae271d9f1beee1c58d9) | 1,466 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 edfa9cfe6988a5eaffa24dd86f83969eb60d0b1c
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 a66b4fb672672ac865549ae271d9f1beee1c58d9
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -92,7 +92,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 16 of the 160.0.8195.45 base package for the
+requires at least release 17 of the 160.0.8195.45 base package for the
 common MinGW fixes, including Dawn's Win32 surface support, and the
 AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
@@ -132,7 +132,9 @@ Compare the effective compiler inputs, final link rules and V8 configuration.
 the installed manifests. It also rejects private objects for shared base
 targets and checks that the corresponding GN archives stay empty. The
 Rust C++ bridge remains local because base does not export it. Provide
-the URL probe graph with `--qt-probe`.
+the URL probe graph with `--qt-probe`. Stage all four generator executables
+in each fresh graph before checking it. Run the staging step only when
+Ninja is idle in the corresponding output directory.
 The Electron check generates its resources and Mojo bindings, checks the
 native module ABI, compiles Node's js2c and generates the builtin sources.
 
@@ -140,6 +142,9 @@ native module ABI, compiles Node's js2c and generates the builtin sources.
 export NODEJS_EXECUTABLE="$(cygpath -m "$MINGW_PREFIX/bin/node.exe")"
 export ELECTRON_V8_EMBEDDER_STRING="-electron.27ffcd7390799f67"
 export RUSTC_BOOTSTRAP=1
+for out in "$chrome/out" "$electron/out" "$QT_OUT"; do
+    ninja -C "$out" -j2 protoc.exe cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe
+done
 python -B tests/chromium-160/check_electron.py tests/chromium-160/electron/src/out --js2c
 python -B tests/chromium-160/check_graph.py \
     --prefix "$MINGW_PREFIX" \
@@ -152,8 +157,9 @@ python -B tests/chromium-160/compare_sources.py \
 ```
 
 The graph check includes both browser DLLs and the launcher dependencies.
-It rejects MSVC warning switches on Blink's generated CSS sources in
-each of the three MinGW builds.
+It rejects MSVC warning switches on Blink's generated CSS sources and
+Dawn's UWP surface code in each MinGW build. It checks that Dawn retains
+the OpenGL and Vulkan backends.
 It requires all four application link commands to select the system
 libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus
 and FLAC. The URL-only Qt probe does not link the media stack.
@@ -175,7 +181,7 @@ The command writes the report even when the fingerprint differs.
 python -B tests/chromium-160/compare_sources.py --all-inputs \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
     --report "$chrome/out/native-inputs.json" \
-    --expect dac5c19a5a1da8b560d722d9b3d752d0c32ada8b7c20f60317a4abe490312fa0
+    --expect bec465085608c2db60bdae390e6c2d433692cdced42431b3f3147d1e33bac468
 ```
 
 The frontend checks compile selected sources from the original Ninja
@@ -372,6 +378,22 @@ ninja -C "$electron/out" -j2 electron_node_probe
 (source tests/chromium-160/electron/PKGBUILD
  srcdir="$electron"
  _test_embedding)
+```
+
+### WebNN and the native Dawn procedure table
+
+The shared configuration sets `use_dawn=false` and `skia_use_dawn=false`.
+LiteRT's ML Drift accelerator still depends on native Dawn. WebNN must
+pass the Dawn procedure table to LiteRT when it requests a GPU context.
+The check below verifies the references in the WebNN object before the
+partial link. The link can include a definition even if its caller is
+missing. It then checks the accelerator, dispatch functions and both
+graphics backends in the combined object.
+
+```sh
+python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --webnn-dawn
+python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --webnn-dawn
+python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --webnn-dawn
 ```
 
 ### ANGLE and the Vulkan loader

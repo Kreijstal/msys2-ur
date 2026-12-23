@@ -71,8 +71,8 @@ lists or in Qt's replacement profile. This checks which files changed.
 It does not establish that compiled objects are interchangeable.
 
 ```sh
-out=native-qt/real/qt-build/src/core/Release/FIX23
-python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix24 --electron native-electron/out --qt "$out" --report link27/windows-full.json --expect dac5c19a5a1da8b560d722d9b3d752d0c32ada8b7c20f60317a4abe490312fa0
+out=native-qt/real/fresh34/src/core/Release/AMD64
+python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --report link36/windows-full.json --expect bec465085608c2db60bdae390e6c2d433692cdced42431b3f3147d1e33bac468
 ```
 
 ## Reproduce the checks
@@ -92,7 +92,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 16 with zero altered files.
+base files at revision 17 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -157,6 +157,14 @@ checks and four SDK smoke tests passed. Of 6,015 payload files, only
 PE timestamps and checksums. The isolated install and upgrade passed.
 Pacman found all 70 distinct build and runtime requirements.
 
+Revision 17 restores the [WebNN procedure table](#webnn-and-litert) for
+LiteRT. Both clean source replays matched the fork's WebNN build rules
+and implementation. All 34 source checks and four SDK smoke tests passed.
+Comparing the 6,015 files against revision 16 after normalizing PE
+timestamps and checksums found only the change to
+`integration/mingw-chromium.patch`. The isolated install and upgrade
+passed again, with all 70 build and runtime requirements satisfied.
+
 The fresh GN directories below use each product's normal arguments.
 Build all four installed SDK generators before checking their bytes.
 
@@ -165,10 +173,11 @@ out=native-qt/real/qt-build/src/core/Release/FIX33
 ninja -C native-electron/out -j2 -k 3 obj/third_party/dawn/src/dawn/native/sources/{ProcTable,Device,Surface}.o
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 ProcTable Device Surface
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" ProcTable Device Surface
-for tree in native-chromium/fix33 native-electron/fix33 "$out" native-qt/url-out; do
+out=native-qt/real/fresh34/src/core/Release/AMD64
+for tree in native-chromium/fix33 native-electron/fix34 "$out" native-qt/url-out; do
   ninja -C "$tree" -j1 protoc.exe cppgen_plugin.exe protozero_plugin.exe protozero_descriptor_diff.exe
 done
-python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/fix33 --electron native-electron/fix33 --qt "$out" --qt-probe native-qt/url-out
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --qt-probe native-qt/url-out
 python -B port/tests/chromium-160/test_shared.py ElectronBuild SourceComparison LinkGraph
 bash port/tests/chromium-160/test_transaction.sh
 ```
@@ -177,7 +186,7 @@ bash port/tests/chromium-160/test_transaction.sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 16
+# Revisions 3 through 17
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -202,6 +211,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-14` | `8cf4689deed483bbe6f16b80073a9d33c32096b1a5be2284703e38defa13f234` |
 | `chromium-base-c160 160.0.8195.45-15` | `8973edcd024f578128c340b33a40584b744678048ccea4c202ac5c627628a4f4` |
 | `chromium-base-c160 160.0.8195.45-16` | `181ea9669637d5e448c73ce7c182e2740cfd7eea3ff7ac26c9889f19ba403b5f` |
+| `chromium-base-c160 160.0.8195.45-17` | `c495229041e0bca276f1431f6f502a3b287e15a567add89ecf13927915c4d132` |
 
 ### Application inputs
 
@@ -520,6 +530,43 @@ python -B -u port/tests/chromium-160/check_objects.py electron native-electron/o
 python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/out ffmpeg_glue ffmpeg_audio_decoder ffmpeg_common
 ninja -C "$out" -f qt.ninja -j1 -k 2 obj/media/filters/filters/ffmpeg_glue.o obj/media/filters/filters/ffmpeg_audio_decoder.o obj/media/ffmpeg/ffmpeg/ffmpeg_common.o
 python -B -u port/tests/chromium-160/check_audio.py "$out" native-electron/out native-chromium/out
+```
+
+### WebNN and LiteRT
+
+The three graphs select the same 1,263 object paths for this check.
+Their compiler flags vary. For example, Chromium and Qt define Dawn's
+Vulkan validation layer flag and Electron omits it. The comparison
+matched the object paths and source paths, including generated files.
+
+| Input directory | C++ objects |
+| --- | ---: |
+| Dawn, including Tint | 745 |
+| LiteRT | 275 |
+| ML Drift | 140 |
+| WebNN services | 103 |
+
+The MinGW GCC 16.2 syntax check passed for all 1,263 inputs on Linux
+using Electron's Windows GN definitions, UCRT64 headers and generated
+files. The native Windows check below covers a smaller set. It follows
+WebNN's GPU request through LiteRT to the Dawn procedure table.
+
+Revision 16 linked the ML Drift accelerator with Dawn, but the
+MinGW patch omitted the call to `dawn::native::GetProcs()` when
+`use_dawn=false`. The accelerator needs the procedure table independently
+of Chromium's WebGPU setting. The new check rejected the old
+`graph_impl_litert.o` even though a partial link already contained the
+definition of `GetProcs()`. Revision 17 restores the upstream call
+and direct GN dependencies. It leaves the renderer's WebGPU setting
+unchanged. Chromium, Electron and Qt each compiled 15 objects on Windows
+and passed the caller and partial link checks. Running a WebNN model
+with GPU acceleration still requires a functional application.
+
+```sh
+out=native-qt/real/fresh34/src/core/Release/AMD64
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/fix34 --webnn-dawn
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 --webnn-dawn
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --webnn-dawn
 ```
 
 ### WebNN and Blink
@@ -1261,8 +1308,16 @@ objects, so unresolved references in those objects remain possible.
 | Electron | 277 | 7 |
 | Qt WebEngineCore | 274 | 7 |
 
+The repeat with revision 17 used fresh GN directories. The Qt response
+file check needs the Rust system libraries staged in that directory.
+
 ```sh
-python -B -u port/tests/chromium-160/check_media.py --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/out --electron native-electron/out --qt "$out"
+out=native-qt/real/fresh34/src/core/Release/AMD64
+mapfile -t libs < <(sed -n 's/^build \(prebuilt_rustc_sysroot\/[^:]*\): copy .*/\1/p' "$out/toolchain.ninja" | tr -d '\r')
+test "${#libs[@]}" = 24
+ninja -C "$out" -j1 "${libs[@]}" protoc.exe cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe
+python -B -u port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
+python -B -u port/tests/chromium-160/check_media.py --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out"
 ```
 
 ### Live DLL audit controls
