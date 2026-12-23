@@ -834,6 +834,23 @@ class LinkGraph(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, archive):
                 check_graph.check_sdk_targets(out, inputs, libraries)
 
+    def test_qt_chromium_sources(self):
+        paths = {
+            "obj/chrome/common/url_constants/webui_url_constants.o",
+            "obj/components/security_interstitials/core/core/pref_names.o",
+            "obj/components/security_interstitials/core/core/ssl_error_options_mask.o",
+            "obj/ui/webui/webui/mojo_web_ui_controller.o",
+            "obj/ui/webui/webui/webui_util.o",
+            "../chromium/extensions/browser/zipfile_installer.cc",
+        }
+        check_graph.check_qt_chromium_sources(paths)
+        for path in paths:
+            name = Path(path).stem
+            duplicate = f"obj/qtcore/qtwebengine_sources/{name}.o"
+            for bad in (paths - {path}, paths | {duplicate}):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, name):
+                    check_graph.check_qt_chromium_sources(bad)
+
     def test_qt_profile_and_permission_objects(self):
         rule = (
             "build ./QtWebEngineCore.dll: solink "

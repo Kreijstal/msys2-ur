@@ -173,6 +173,12 @@ Win32 implementation when the caller requests SwiftShader. The
 `--qt-factories` check verifies the symbols and partially links the
 competing objects before the full DLL build.
 
+The GN template depends on Chromium's URL constants, security
+interstitials, WebUI and extension targets. The shared graph check
+requires the original sources or objects and rejects a second copy
+in `qtwebengine_sources`. The final CMake link uses `--whole-archive`,
+so it cannot discard duplicate archive members.
+
 The extension checks require Qt's API and permission tables and Chrome's
 renderer bindings resource pack. Qt includes the pack for the WebRTC
 desktop capture binding. Qt manages local unpacked extensions. An attempt
