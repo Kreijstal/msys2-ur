@@ -163,12 +163,15 @@ rejects an extra object on either link line.
 It rejects MSVC warning switches on Blink's generated CSS sources and
 Dawn's UWP surface code in each MinGW build. It checks that Dawn retains
 the OpenGL and Vulkan backends.
-It requires all four application link commands to select the system
-libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus,
-FLAC and Little CMS. PDFium's ICC transform and its callers must select
-the system header. The checks reject the bundled Little CMS sources
-and objects even when the link includes `-llcms2`. The URL-only Qt probe
-does not link the media stack.
+The four application links must include the same 38 system library flags.
+These cover media, compression, XML, image formats, fonts and other shared
+dependencies. The check scans the inputs for bundled library sources,
+objects and archives even when the linker also has the system flag.
+Chromium's adapters under `third_party/zlib/google` and
+`third_party/libxml/chromium` are expected. PDFium's ICC transform and
+its callers must select the system Little CMS header. The Qt URL probe
+needs only a subset of the application libraries.
+
 The source report expands the GN jumbo actions and compares SHA-256 hashes
 for direct C++ inputs to seven targets. A null value means a product omits
 the file. The report lists generated sources separately. Identical direct
@@ -370,9 +373,13 @@ Little CMS. The test compares loaded DLLs to installed files by identity.
 With `--pdfium`, it also builds PDFium's ICC transform and allocator
 using each product's flags. It checks an invalid profile, a floating-point
 RGB conversion and a two-pixel BGR scanline.
+With `--xml-gzip`, it compiles Chromium's XML reader, writer, XML utilities
+and portable gzip helper using the product's GN commands. It writes XML
+with escaped characters, compresses it, reads it back and rejects a bad
+gzip checksum. It also checks the loaded libxml2 and zlib DLLs.
 
 ```sh
-python -B tests/chromium-160/check_media.py --pdfium --prefix "$MINGW_PREFIX" \
+python -B tests/chromium-160/check_media.py --pdfium --xml-gzip --prefix "$MINGW_PREFIX" \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT"
 ```
 

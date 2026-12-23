@@ -1447,7 +1447,8 @@ class LinkGraph(unittest.TestCase):
             prefix = root / "test prefix"
             imports = {prefix / name for name in names}
             paths = " ".join(path.as_posix().replace(" ", "$ ") for path in imports)
-            rule = f"  libs = {paths} -laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus -llcms2\n"
+            system = " ".join(check_graph.MEDIA_LIBS | check_graph.SYSTEM_LIBS)
+            rule = f"  libs = {paths} {system}\n"
             self.assertEqual(check_graph.check_link(rule, imports), names)
             with self.assertRaisesRegex(ValueError, "wrong SDK import paths"):
                 check_graph.check_link(rule.replace("test$ prefix", "fixture"), imports)
@@ -1456,7 +1457,7 @@ class LinkGraph(unittest.TestCase):
 
     def test_application_link(self):
         libs = " ".join(check_graph.REQUIRED)
-        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus -llcms2"
+        media = " ".join(check_graph.MEDIA_LIBS | check_graph.SYSTEM_LIBS)
         rule = f"build app: link | {libs}\n  libs = {libs} {media}\n"
         self.assertEqual(check_graph.check_link(rule), check_graph.REQUIRED)
         for bad in (
@@ -1466,6 +1467,54 @@ class LinkGraph(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 check_graph.check_link(bad)
+
+    def test_unbundled_inputs(self):
+        inputs = "\n".join(check_graph.REQUIRED)
+        for path in (
+            "third_party/zlib/google/compression_utils_portable.cc",
+            "obj/third_party/zlib/google/libzip.a",
+            "third_party/libxml/chromium/xml_writer.cc",
+            "obj/third_party/libxml/xml_reader/xml_reader.o",
+            "obj/third_party/libxml/libxml_utils.a",
+            "third_party/vulkan_memory_allocator/vma.cpp",
+            "third_party/webrtc/modules/audio_coding/codecs/opus/opus_interface.cc",
+            "gen/shim_headers/zlib_shim/third_party/zlib/zlib.h",
+        ):
+            inputs += "\n" + path
+        check_graph.check_inputs(inputs)
+        for path in (
+            "third_party/zlib/adler32.c",
+            "obj/third_party/zlib/zlib/deflate.o",
+            "third_party/zlib/contrib/minizip/unzip.c",
+            "obj/third_party/libxml/libxml.a",
+            r"obj\third_party\libxml\libxml\parser.o",
+            "third_party/libxml/src/xmlreader.c",
+            "third_party/libxslt/src/libxslt/transform.c",
+            "third_party/brotli/src/c/dec/decode.c",
+            "third_party/zstd/src/lib/common/error_private.c",
+            "obj/third_party/ffmpeg/ffmpeg/avcodec.o",
+            "third_party/pdfium/third_party/libtiff/src/tif_zip.c",
+            "obj/third_party/pdfium/third_party/fx_libopenjpeg/j2k.o",
+            "third_party/expat/src/expat/lib/xmlparse.c",
+            "third_party/harfbuzz/src/src/hb-buffer.cc",
+            "base/third_party/double_conversion/double-conversion/strtod.cc",
+            "third_party/libpng/png.c",
+            "obj/third_party/vulkan-loader/src/loader/loader.o",
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "bundled"):
+                check_graph.check_inputs(inputs + "\n../" + path)
+
+    def test_system_link_arguments(self):
+        flags = check_graph.REQUIRED | check_graph.MEDIA_LIBS | check_graph.SYSTEM_LIBS
+        self.assertTrue({"-lxml2", "-lz", "-lminizip", "-lzip", "-lzstd"} <= flags)
+        rule = "  libs = " + " ".join(sorted(flags)) + "\n"
+        check_graph.check_link(rule)
+        for flag in check_graph.SYSTEM_LIBS:
+            broken = "  libs = " + " ".join((flags - {flag}) | {flag + "_other"}) + "\n"
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "system"):
+                check_graph.check_link(broken)
+        with self.assertRaisesRegex(ValueError, "bundled"):
+            check_graph.check_link("build app: link obj/third_party/zlib/libzlib.a\n" + rule)
 
     def test_qt_media_link_uses_exported_arguments(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1527,7 +1576,7 @@ class LinkGraph(unittest.TestCase):
             with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "media"):
                 check_graph.check_link(rule)
         self.assertEqual(
-            check_graph.check_link(probe, media=False), check_graph.REQUIRED
+            check_graph.check_link(probe, application=False), check_graph.REQUIRED
         )
 
     def test_inputs(self):

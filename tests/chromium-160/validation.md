@@ -1436,9 +1436,39 @@ python -B -u port/tests/qt6-webengine/chromium-160/response_files.py "$out" --ch
 python -B -u port/tests/chromium-160/check_media.py --pdfium --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out"
 ```
 
+### System library checks
+
+The revision 19 graphs on Linux and Windows passed the check for 38
+common system library flags. All four links retained the 44 shared SDK
+imports. Scanning the native inputs found three Chromium XML adapters and
+six ZIP and compression adapters per application. The check accepts these
+and rejects sources, objects and archives from the bundled libraries.
+For example, adding a private zlib archive alongside `-lz` fails.
+
+The Windows probe compiled Chromium's XML reader, writer, XML utilities
+and portable gzip helper in each configuration. It recovered the original
+text with XML escaping after compression and decompression. Corrupting
+the gzip CRC produced `Z_DATA_ERROR`. Each of the four probes loaded
+`libxml2-16.dll` and `zlib1.dll` from the installed UCRT64 prefix alongside
+the eight DLLs above. All three PDFium conversion tests also passed.
+This tests the adapters in small executables. The complete application
+links and runtime checks remain open.
+
+```sh
+out=native-qt/real/fresh34/src/core/Release/AMD64
+prefix="$(cygpath -am /ucrt64)"
+apps=(--prefix "$prefix" --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out")
+python -B -u port/tests/chromium-160/check_graph.py "${apps[@]}" --v8-config "$prefix/share/v8-c160/v8-sdk-config.json" --qt-probe native-qt/url-out
+python -B -u port/tests/chromium-160/check_media.py --pdfium --xml-gzip "${apps[@]}"
+python3 -B tests/chromium-160/test_shared.py
+python -B port/tests/chromium-160/test_shared.py ElectronBuild SourceComparison LinkGraph
+```
+
+The expanded test suite passed 61 checks on Linux and 52 on Windows.
+
 ### Live DLL audit controls
 
-The module audit passed 14 tests on Windows and Linux. They cover mixed
+The module audit passed 15 tests on Windows and Linux. They cover mixed
 versions, copied DLLs, duplicate codecs, the exact Chromium version, both
 renderer modes, and missing, lost or ambiguous trace evidence.
 

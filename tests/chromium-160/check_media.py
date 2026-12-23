@@ -1,4 +1,4 @@
-"""Resolve the application library lists and verify deployed UCRT64 media DLLs."""
+"""Exercise Chromium adapters and verify DLL resolution on all four UCRT64 links."""
 
 import argparse
 import os
@@ -15,6 +15,34 @@ import check_objects
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "v8-chromium"))
 import check_modules
+
+XML_GZIP_DLLS = ("libxml2", "zlib1")
+
+
+def compile_probe(out, stage, paths, source, *, generate=False):
+    """Compile the probe with the first object's defines and include paths."""
+    commands = check_objects.compile_rules(out, paths)
+    flags = commands[paths[0]].rpartition(" -c ")[0]
+    commands[source.stem + ".o"] = f'{flags} -c "{source}"'
+    if generate:
+        check_objects.prepare(out, commands)
+    objects = []
+    for path, command in commands.items():
+        obj = stage / Path(path).name
+        subprocess.run(command + f' -o "{obj}"', cwd=out, check=True)
+        objects.append(obj)
+    return objects
+
+
+def build_xml_gzip(out, stage):
+    """Compile the adapters with the defines and include paths of each product."""
+    root = "obj/third_party"
+    gzip = f"{root}/zlib/google/compression_utils_portable/compression_utils_portable.o"
+    paths = [gzip] + [
+        f"{root}/libxml/{name}/{name}.o"
+        for name in ("libxml_utils", "xml_reader", "xml_writer")
+    ]
+    return compile_probe(out, stage, paths, HERE / "xml-gzip-probe.cc")
 
 
 def qt_response(out, stage, libraries):
@@ -39,7 +67,7 @@ def qt_response(out, stage, libraries):
     return "@" + str(probe)
 
 
-def build(out, target, stage, installed):
+def build(out, target, stage, installed, adapters=()):
     rule = (out / "obj" / check_graph.LINKS[target]).read_text()
     check_graph.check_link(rule, installed)
     libraries = check_graph.link_libraries(rule)
@@ -57,11 +85,13 @@ def build(out, target, stage, installed):
         [
             *driver,
             "g++",
+            *(["-DCHECK_XML_GZIP"] if adapters else []),
             "-x",
             "c",
             HERE / "media-imports.c",
             "-x",
             "none",
+            *adapters,
             "-o",
             exe,
             "-Wl,--start-group",
@@ -75,7 +105,7 @@ def build(out, target, stage, installed):
     return exe, len(libraries)
 
 
-def audit(exe, system_bin):
+def audit(exe, system_bin, extra=()):
     env = os.environ.copy()
     env["PATH"] = str(system_bin) + os.pathsep + env["PATH"]
     with subprocess.Popen(
@@ -92,9 +122,10 @@ def audit(exe, system_bin):
                 raise RuntimeError(
                     f"{exe.name} could not initialize its media libraries"
                 )
-            check_modules.verify_media(
-                exe.stem, check_modules.loaded_modules(process.pid), system_bin
-            )
+            modules = check_modules.loaded_modules(process.pid)
+            check_modules.verify_media(exe.stem, modules, system_bin)
+            if extra:
+                check_modules.verify_libraries(exe.stem, modules, system_bin, extra)
             process.stdin.write(b"q")
             process.stdin.flush()
             if process.wait(timeout=10):
@@ -114,15 +145,7 @@ def check_icc(out, stage, prefix):
         f"{root}/fxcrt/fxcrt/{name}.o"
         for name in ("fx_memory", "fx_memory_pa", "alias")
     ]
-    commands = check_objects.compile_rules(out, paths)
-    source = HERE / "icc-probe.cc"
-    commands["probe.o"] = commands[transform].rpartition(" -c ")[0] + f' -c "{source}"'
-    check_objects.prepare(out, commands)
-    objects = []
-    for path, command in commands.items():
-        obj = stage / Path(path).name
-        subprocess.run(command + f' -o "{obj}"', cwd=out, check=True)
-        objects.append(obj)
+    objects = compile_probe(out, stage, paths, HERE / "icc-probe.cc", generate=True)
     allocator = (
         "base_allocator_partition_allocator_src_partition_alloc_allocator_core-c160"
     )
@@ -156,6 +179,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prefix", type=Path, required=True)
     parser.add_argument(
+        "--xml-gzip",
+        action="store_true",
+        help="Exercise Chromium's XML and gzip adapters on every application link",
+    )
+    parser.add_argument(
         "--pdfium",
         action="store_true",
         help="Also compile and run PDFium ICC conversions",
@@ -170,15 +198,18 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for product, target in check_graph.TARGETS.items():
             out = getattr(args, product).resolve()
+            stage = Path(tmp).resolve()
             if args.pdfium:
-                check_icc(out, Path(tmp).resolve(), prefix)
+                check_icc(out, stage, prefix)
+            adapters = build_xml_gzip(out, stage) if args.xml_gzip else ()
+            extra = XML_GZIP_DLLS if adapters else ()
             targets = (target, "chrome_renderer") if target == "chrome" else (target,)
             for name in targets:
-                exe, count = build(out, name, Path(tmp).resolve(), installed)
-                audit(exe, prefix / "bin")
+                exe, count = build(out, name, stage, installed, adapters)
+                audit(exe, prefix / "bin", extra)
                 print(
                     f"PASS {name} resolved {count} link inputs and loaded "
-                    f"{len(check_modules.MEDIA_DLLS)} shared media and color management DLLs"
+                    f"{len(check_modules.MEDIA_DLLS) + len(extra)} shared DLLs"
                 )
 
 
