@@ -334,6 +334,41 @@ QT_ACCESSIBILITY = (
 )
 
 
+QT_PUSH = {
+    name: f"obj/{group}/{name}.o"
+    for group, names in {
+        "qtcore/QtWebEngineCore": (
+            "profile_qt",
+            "profile_adapter",
+            "pref_service_adapter",
+            "permission_manager_qt",
+            "platform_notification_service_qt",
+        ),
+        "qtcore/qtwebengine_sources": (
+            "gcm_product_util",
+            "gcm_profile_service_factory",
+            "instance_id_profile_service_factory",
+            "push_messaging_app_identifier",
+            "push_messaging_notification_manager",
+            "push_messaging_refresher",
+            "push_messaging_service_factory",
+            "push_messaging_service_impl",
+            "push_messaging_unsubscribed_entry",
+        ),
+        "chrome/browser/profiles/profile": (
+            "profile",
+            "profile_selections",
+            "profile_keyed_service_factory",
+        ),
+        "components/gcm_driver/gcm_driver": ("gcm_profile_service",),
+        "components/gcm_driver/instance_id/instance_id": ("instance_id_profile_service",),
+        "components/os_crypt/async/browser/browser": ("os_crypt_async", "os_crypt_win"),
+        "components/os_crypt/async/browser/dpapi_key_provider": ("dpapi_key_provider",),
+    }.items()
+    for name in names
+}
+
+
 # Keep distinct names for the two generated registries and schema bundles.
 QT_EXTENSIONS = {
     "extensions_browser_client_qt": "obj/qtcore/QtWebEngineCore/extensions_browser_client_qt.o",
@@ -416,6 +451,39 @@ def check_qt_extensions(symbols):
     ):
         if f" U {symbol}" in symbols:
             raise ValueError(f"Qt requires Chrome desktop symbol {symbol}")
+
+
+def check_qt_push(symbols):
+    """Keep delivery and permission handling inside the receiving Qt profile."""
+    for symbol in (
+        "QtWebEngineCore::ProfileQt::GetPushMessagingService(",
+        "QtWebEngineCore::ProfileAdapter::setPushServiceEnabled(",
+        "QtWebEngineCore::PermissionManagerQt::ResetPermission(",
+        "QtWebEngineCore::PlatformNotificationServiceQt::ReadNextPersistentNotificationId(",
+        "PushMessagingServiceFactory::NotificationPermissionChanged(",
+        "PushMessagingServiceFactory::ResetForProfile(",
+        "PushMessagingServiceImpl::OnMessage(",
+        "PushMessagingServiceImpl::DeliverNextQueuedMessageForServiceWorkerRegistration(",
+        "PushMessagingServiceImpl::Shutdown(",
+        "PushMessagingNotificationManager::ProcessSilentPush(",
+        "gcm::GCMProfileServiceFactory::GetForProfile(",
+        "instance_id::InstanceIDProfileServiceFactory::GetForProfile(",
+        "os_crypt_async::DPAPIKeyProvider::GetKey(",
+        "os_crypt_async::OSCryptAsync::GetInstance(",
+        "os_crypt_async::InitWithExistingKey(",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt push definition for {symbol}")
+    for symbol in (
+        "BudgetDatabase::",
+        "ForEachCurrentBrowserWindow",
+        "PlatformNotificationServiceFactory::",
+        "HostContentSettingsMapFactory::",
+        "PermissionRevocationRequest::",
+        "g_browser_process",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt push requires Chrome desktop symbol {symbol}")
 
 
 def check_qt_accessibility(symbols):
@@ -728,6 +796,7 @@ def commands(out, product, sources, *, frontend=False, jumbo=False):
             rules.update(QT_SERVICES)
             rules.update(QT_DEVTOOLS)
             rules.update(QT_EXTENSIONS)
+            rules.update(QT_PUSH)
             for group, members in QT_JUMBO.items():
                 path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
                 rules.update(dict.fromkeys(members, path))
@@ -871,6 +940,11 @@ def main():
         help="Compile and partially link Qt profile, sign-in and WebRTC services",
     )
     selection.add_argument(
+        "--qt-push",
+        action="store_true",
+        help="Link Qt profile and notification services with Chromium push messaging",
+    )
+    selection.add_argument(
         "--qt-extensions",
         action="store_true",
         help="Link Qt's extension providers, generated registries, schemas and handlers",
@@ -900,6 +974,7 @@ def main():
         ("qt-factories", QT_FACTORIES),
         ("qt-services", QT_SERVICES),
         ("qt-extensions", QT_EXTENSIONS),
+        ("qt-push", QT_PUSH),
         ("qt-accessibility", QT_ACCESSIBILITY),
         ("qt-devtools", QT_DEVTOOLS),
         ("qt-printing", QT_PRINTING),
@@ -953,6 +1028,8 @@ def main():
         link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
     if args.qt_extensions:
         link_qt_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
+    if args.qt_push:
+        link_qt_objects(dest, QT_PUSH, "qt-push", check_qt_push)
     if args.qt_accessibility:
         link_qt_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
     if args.qt_devtools:

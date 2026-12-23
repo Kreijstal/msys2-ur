@@ -190,6 +190,12 @@ and both OAuth feature definitions. It rejects references to Chrome's
 desktop profile manager, global browser process and account services
 that Qt does not provide.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-push`
+to partially link 22 push, notification and profile objects. This verifies
+the Qt permission callbacks, the Chromium messaging drivers and the Windows
+key provider. It rejects dependencies on Chrome browser windows, its global
+browser process and its notification services.
+
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing`
 to link the seven Qt and Chromium print objects. This checks the
 document spooler, Qt locale and job manager and rejects Chrome's

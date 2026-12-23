@@ -126,6 +126,7 @@ CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-push
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
@@ -183,6 +184,19 @@ remote WebRTC diagnostic logging. The `--qt-services` check partially
 links 15 objects and verifies the service definitions and dependencies.
 If a client requests a diagnostic upload, Qt reports that the uploader
 is unavailable and completes the request without sending logs.
+
+Push messaging is off by default. A regular profile can opt in through
+`QWebEngineProfile::setPushServiceEnabled(true)`. The driver uses Chromium's
+Windows DPAPI key provider with that profile's preferences. It leaves an
+unreadable key untouched. Changing profile storage or switching to private
+browsing stops the old messaging services before Qt replaces their store.
+
+Qt notification permission governs delivery. The service rechecks it when
+a queued message reaches the worker. Qt has no Chrome Safe Browsing
+revocation service or silent push budget. When a worker must show a
+notification, only a visible page in the same profile and origin counts
+as an alternative. The `--qt-push` test checks the Windows objects and
+the graph test requires the key provider on the final DLL link command.
 
 Qt's print view manager passes its own job manager into Chromium.
 The Qt worker uses the complete document supplied by the print view.
@@ -280,6 +294,9 @@ and creates its own HTTP server on loopback. It checks network cookie
 allow, block and filter removal, isolation across private profiles,
 notification permission persistence and reset, find results, consecutive
 PDF jobs to memory and disk and WebChannel in two JavaScript worlds.
+The push test enables and disables the service twice. A local service
+worker queries the empty subscription list without subscribing to a push
+server. It checks that a second profile retains its own settings.
 It attaches the bundled inspector twice and requests preferences from
 each document. The c160 test also checks the HTTP service rejection
 callbacks, the file picker's suggested name, an actual save and a

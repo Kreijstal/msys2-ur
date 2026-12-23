@@ -80,5 +80,7 @@ if [[ $mode == --run || $mode == --installed ]]; then
     QTWEBENGINE_RESOURCES_PATH=$(cygpath -am "$resources")
     QTWEBENGINE_LOCALES_PATH=$(cygpath -am "$locales")
 fi
-export QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu
+# Most pages in this test have no view. Keep their renderers scheduled
+# while a parallel build occupies the Windows worker.
+export QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --disable-renderer-backgrounding"
 timeout 240 ./profile.exe
