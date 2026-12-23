@@ -95,7 +95,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 14 with zero altered files.
+base files at revision 15 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -133,11 +133,27 @@ and the only payload change from revision 13 after normalizing PE
 timestamps and checksums was the common Chromium patch. The four graph
 checks and isolated pacman install and upgrade passed again.
 
+Revision 15 fixes the MSVC-only `/wd4065` switch on Blink's generated
+CSS sources. All three of the failing Electron objects compiled after GN
+regenerated the MinGW rules. The two clean source replays reproduced
+the updated BUILD.gn. Scanning the compiler flags of linked objects in
+freshly generated graphs on Linux found no MSVC switches in 6,468
+Chromium, 3,891 Electron and 3,856 Qt rules. The graph test now checks
+this Blink rule on all three products. All 34 base source checks passed.
+Comparing the 6,015 files against revision 14 gave identical import
+libraries and only a changed Chromium patch after PE normalization.
+
+```sh
+ninja -C native-electron/out -j2 -k 2 obj/third_party/blink/renderer/core/core_generated_cc_only/{css_primitive_value_unit_trie,css_property_keywords,cssom_keywords}.o
+(cd mingw-w64-chromium-base-c160 && MINGW_ARCH=ucrt64 makepkg-mingw --verifysource --noconfirm)
+python3 -B tests/chromium-160/test_shared.py
+```
+
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 14
+# Revisions 3 through 15
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -160,6 +176,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-12` | `0db2c793307ccf1efca41a0ecd98b6e18aef1892ee271aad27f54cbc854cf61f` |
 | `chromium-base-c160 160.0.8195.45-13` | `1614ca3d763353ea3873db7d1cfaf9bb714039134dd0724ad378ce6d915c52e3` |
 | `chromium-base-c160 160.0.8195.45-14` | `8cf4689deed483bbe6f16b80073a9d33c32096b1a5be2284703e38defa13f234` |
+| `chromium-base-c160 160.0.8195.45-15` | `8973edcd024f578128c340b33a40584b744678048ccea4c202ac5c627628a4f4` |
 
 ### Application inputs
 
