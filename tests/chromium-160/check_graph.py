@@ -46,6 +46,16 @@ MEDIA_LIBS = {
 }
 
 
+def check_blink_flags(out):
+    """GCC treats MSVC warning switches on the generated CSS rule as files."""
+    rule = out / "obj/third_party/blink/renderer/core/core_generated_cc_only.ninja"
+    for line in rule.read_text(encoding="utf-8").splitlines():
+        if line.startswith(("cflags =", "cflags_cc =")):
+            for flag in line.split()[2:]:
+                if re.fullmatch(r"/wd\d+", flag.strip('"'), re.IGNORECASE):
+                    raise ValueError(f"{rule} passes MSVC warning switch {flag} to MinGW")
+
+
 def check_angle(out, target):
     """ANGLE uses the directory of the module containing its static code."""
     vk = out / "obj/third_party/angle/src/common/vulkan"
@@ -413,6 +423,7 @@ def main():
         rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
         linked = check_link(rule, installed, media=target != "qt_url_probe")
         if target != "qt_url_probe":
+            check_blink_flags(out)
             check_angle(out, target)
         if target == "chrome":
             launcher = out / "obj/chrome/chrome_initial.ninja"

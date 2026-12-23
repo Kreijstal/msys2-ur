@@ -118,7 +118,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-14",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-15",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -854,6 +854,19 @@ class SourceComparison(unittest.TestCase):
 
 
 class LinkGraph(unittest.TestCase):
+    def test_blink_generated_css_flags(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            rule = out / "obj/third_party/blink/renderer/core/core_generated_cc_only.ninja"
+            rule.parent.mkdir(parents=True)
+            rule.write_text("cflags = -Wall\ncflags_cc = -Wno-switch\n")
+            check_graph.check_blink_flags(out)
+            for flags in ("cflags = -Wall /wd4065", 'cflags_cc = "/WD4065" -O2'):
+                with self.subTest(flags=flags):
+                    rule.write_text(flags)
+                    with self.assertRaisesRegex(ValueError, "MSVC warning switch"):
+                        check_graph.check_blink_flags(out)
+
     def test_application_resources(self):
         common = {
             "chrome_100_percent.pak",

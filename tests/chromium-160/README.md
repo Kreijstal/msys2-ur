@@ -15,7 +15,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [c8d314a3](https://github.com/Kreijstal/chromium/commit/c8d314a32de6131083388cb17f11b7c5c2034f65) | 1,467 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [edfa9cfe](https://github.com/Kreijstal/chromium/commit/edfa9cfe6988a5eaffa24dd86f83969eb60d0b1c) | 1,467 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -34,7 +34,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 c8d314a32de6131083388cb17f11b7c5c2034f65
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 edfa9cfe6988a5eaffa24dd86f83969eb60d0b1c
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -92,7 +92,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 14 of the 160.0.8195.45 base package for the
+requires at least release 15 of the 160.0.8195.45 base package for the
 common MinGW fixes and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
@@ -151,6 +151,8 @@ python -B tests/chromium-160/compare_sources.py \
 ```
 
 The graph check includes both browser DLLs and the launcher dependencies.
+It rejects MSVC warning switches on Blink's generated CSS sources in
+each of the three MinGW builds.
 It requires all four application link commands to select the system
 libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus
 and FLAC. The URL-only Qt probe does not link the media stack.
