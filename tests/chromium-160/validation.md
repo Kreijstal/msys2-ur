@@ -226,6 +226,32 @@ sources. The check used GCC 16.2, UCRT64 headers and the Electron GN
 definitions and include paths. The count excludes Chromium dependencies
 and linker inputs from other targets.
 
+### Changed Chromium C++ sources
+
+The MinGW cross-compiler accepted **4,589 distinct source paths** from
+the 159 to 160 update. Of these, 2,299 used Chromium flags and 2,290
+used Electron flags. This includes the 301 Windows-specific checks and
+the 549 checks described below. The final batch added 3,739 paths.
+
+The selection compared Git blob IDs in the two fork snapshots taken on
+22 December. It kept new or changed `.cc` and `.cpp` paths with direct
+`cxx` rules that appeared in the inputs of the selected application.
+The audit matched each path to its product, compiler exit code zero and
+an empty diagnostics log. The input lists came from these commands in
+the respective source trees.
+
+```sh
+ninja -C out/chromium -t inputs chrome
+ninja -C out/electron -t inputs electron
+```
+
+These were Linux MinGW GCC 16.2 syntax checks with UCRT64 headers,
+GN definitions and include paths. The checks used one product per path
+and could fall back to generated headers from the other build. They
+exclude files compiled only as members of a jumbo unit, generated
+sources and Qt-specific configurations. They do not measure native
+object or link completion.
+
 ### Shared paint code
 
 The full Electron build exposed a GCC error in `cc/paint/paint_op_buffer.cc`.
