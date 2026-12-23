@@ -202,8 +202,8 @@ document spooler, Qt locale and job manager and rejects Chrome's
 out-of-process printer query and PDF conversion services.
 
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-devtools`
-to partially link the 18 inspector objects. This checks that the Qt
-delegate, WebUI, frontend navigation, file helper and HTTP dispatcher
+to partially link the 19 inspector objects. This checks that the Qt
+delegate, WebUI, navigation, file helper, visual logging and HTTP dispatcher
 are present without pulling in Chrome desktop services. The profile test
 checks the actual inspector after the WebEngine DLL has been built.
 
@@ -215,6 +215,11 @@ against the Qt profile.
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-spellcheck`
 to check that the Windows spelling host links to Chromium's request
 handler and dictionary service.
+
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-capture`
+to check five WebRTC and desktop capture objects. The Windows desktop
+test in the Qt recipe links the same window policy object and changes
+capture protection on a test window without reading its contents.
 
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-extensions`
 to check both extension registries and link their providers, schemas and

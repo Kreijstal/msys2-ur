@@ -399,6 +399,26 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_capture(self):
+        names = (
+            "T QtWebEngineCore::DesktopMediaControllerPrivate::selectWindow(int)",
+            "T QtWebEngineCore::MediaCaptureDevicesDispatcher::handleMediaAccessPermissionResponse(...)",
+            "T QtWebEngineCore::MediaCaptureDevicesDispatcher::processDesktopCaptureAccessRequest(...)",
+            "T NativeDesktopMediaList::Refresh(bool)",
+            "T WebRtcTextLogHandler::StartLogging(...)",
+            "T IsWindowSharingBlockedByDataProtection(content::DesktopMediaID const&)",
+            "U __imp_GetWindowDisplayAffinity",
+            "U kAudioServiceSandbox",
+        )
+        symbols = "".join(f" {name}\n" for name in names)
+        check_objects.check_qt_capture(symbols)
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_capture(symbols.replace(name, ""))
+        for name in ("IsAudioServiceSandboxEnabled()", "g_browser_process"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "desktop"):
+                check_objects.check_qt_capture(symbols + f" U {name}\n")
+
     def test_windows_qt_spellcheck(self):
         names = (
             "SpellCheckHostChromeImpl::RequestTextCheck(",
@@ -544,6 +564,8 @@ class SourceComparison(unittest.TestCase):
             "DevToolsUIBindings::DispatchHttpRequest(...)",
             "DevToolsUIBindings::GetHostConfigDictionary(...)",
             "DevToolsUIBindings::SaveToFile(...)",
+            "ImpressionEvent::ImpressionEvent()",
+            "ImpressionEvent::~ImpressionEvent()",
             "DevToolsFileHelper::ConnectAutomaticFileSystem(...)",
             "DevToolsHttpServiceRegistry::Request(...)",
             "DevToolsHttpServiceRegistry::RequestAsStream(...)",
@@ -1120,10 +1142,15 @@ class LinkGraph(unittest.TestCase):
 
     def test_qt_profile_and_permission_objects(self):
         provider = "obj/components/os_crypt/async/browser/dpapi_key_provider/dpapi_key_provider.o"
-        spelling = "obj/qtcore/qtwebengine_spellcheck_sources/"
+        qt_objects = (
+            "obj/qtcore/qtwebengine_spellcheck_sources/spell_check_host_chrome_impl.o",
+            "obj/qtcore/qtwebengine_spellcheck_sources/spelling_request.o",
+            "obj/qtcore/qtwebengine_sources/window_capture_win.o",
+            "obj/qtcore/devtools_sources/visual_logging.o",
+        )
         rule = (
             "build ./QtWebEngineCore.dll: solink "
-            + f"{spelling}spell_check_host_chrome_impl.o {spelling}spelling_request.o "
+            + " ".join(qt_objects) + " "
             + provider
             + " "
             + " ".join(
@@ -1145,10 +1172,9 @@ class LinkGraph(unittest.TestCase):
             )
         )
         check_graph.check_qt_objects(rule)
-        for name in ("spell_check_host_chrome_impl", "spelling_request"):
-            path = f"{spelling}{name}.o"
+        for path in qt_objects:
             for bad in (rule.replace(path, "") + " | " + path, rule + " " + path):
-                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "spellcheck"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "exactly one Qt object"):
                     check_graph.check_qt_objects(bad)
         for bad in (
             rule.replace(provider, "") + " | " + provider,

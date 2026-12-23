@@ -991,6 +991,35 @@ python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-spellcheck
 python3 -B tests/chromium-160/test_shared.py
 ```
 
+### Qt WebRTC capture and DevTools
+
+The 325-object MinGW check exposed four unresolved symbols in the
+DevTools dispatcher, WebRTC log and desktop source list. The Qt build
+now links Chromium's visual logging implementation. WebRTC reports the
+audio sandbox feature that the Qt embedder uses. The window protection
+check uses the native window handle and rejects failed affinity queries.
+
+The new 327-object partial link passed the capture, DevTools, spelling,
+push, printing, accessibility, extensions and services checks. Windows
+compiled and partially linked the five capture and 19 inspector objects.
+The new Qt graph matched 138,759 core inputs and 4,915 dictionary inputs
+on both hosts. The four consumer graphs passed and the clean replay
+matched the edited sources.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/FIX23
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-capture
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-devtools
+python -B port/tests/qt6-webengine/chromium-160/check_capture.py "$out" --compile-only
+# On the Windows 11 desktop
+"$out/private-check/check_capture.exe"
+```
+
+The desktop test passed eight cases. It changed a real window's affinity
+from unrestricted to monitor only, excluded it from capture and restored
+it. It checked a destroyed handle, a null handle, a picker session and a
+screen. This test exercises the policy without opening a capture stream.
+
 ### Qt frontend coverage
 
 The MinGW cross-compiler accepted all 164 C++ translation units in the
