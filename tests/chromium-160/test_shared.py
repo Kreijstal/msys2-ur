@@ -119,7 +119,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-12",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-13",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -434,6 +434,26 @@ class SourceComparison(unittest.TestCase):
             self.assertEqual(first[-1], "gen/electron/fuses.cc")
             self.assertEqual(len(run.call_args_list), 3)
 
+    def test_jumbo_generated_members(self):
+        merged = "gen/content/browser/browser_jumbo_1.cc"
+        generated = "gen/content/browser/devtools/protocol/audits.cc"
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(check_objects, "generated_headers", return_value=set()),
+            patch.object(check_objects.subprocess, "run") as run,
+        ):
+            out = Path(tmp)
+            (out / merged).parent.mkdir(parents=True)
+            (out / merged).write_text(
+                f'#include "{generated}"\n#include "../chromium/content/browser/other.cc"\n'
+            )
+            run.return_value.stdout = ""
+            check_objects.prepare(out, {"browser_jumbo_1": f"g++ -c {merged}"})
+            calls = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(
+                [cmd[-1] for cmd in calls if cmd[0] == "ninja"], [merged, generated]
+            )
+
     def test_qt_makepkg_layout(self):
         relative = "url/url_util.cc"
         for root in (
@@ -507,6 +527,40 @@ class SourceComparison(unittest.TestCase):
         for bad in [line.replace("/a.cc", "/aa.cc"), line + " ../other/a.cc"]:
             with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
                 check_objects.jumbo_command(command, [bad], "a")
+
+    def test_compile_whole_jumbo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for group in check_objects.JUMBO_GROUPS:
+                rule = out / f"obj/{group}.ninja"
+                rule.parent.mkdir(parents=True, exist_ok=True)
+                name = Path(group).name
+                rule.write_text(
+                    f"build obj/{group}/other.o: cxx ../src/other.cc\n"
+                    f"build obj/{group}/{name}_jumbo_1.o: cxx gen/{group}_jumbo_1.cc | deps\n"
+                )
+            target = "obj/net/net/net_jumbo_1.o"
+            command = "g++ -DNET -c gen/net/net_jumbo_1.cc"
+            with patch.object(
+                check_objects, "compile_rules", return_value={target: command}
+            ) as compile_rules:
+                result = check_objects.commands(out, "qt", ["net_jumbo_1"], jumbo=True)
+                self.assertEqual(result, {"net_jumbo_1": command})
+                self.assertEqual(list(compile_rules.call_args.args[1]), [target])
+                with self.assertRaisesRegex(ValueError, "Unknown"):
+                    check_objects.commands(out, "electron", ["other"], jumbo=True)
+            rule = out / "obj/net/net.ninja"
+            text = rule.read_text()
+            mismatch = text.replace("_1.o", "_2.o").replace("_1.cc", "_3.cc")
+            for invalid in (
+                "",
+                text.replace("_1.", "_2."),
+                text + text,
+                text + mismatch,
+            ):
+                rule.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, "net/net"):
+                    check_objects.jumbo_rules(out)
 
     def test_jumbo_action(self):
         names = {"gen/net/net_jumbo_1.cc", "gen/net/net_jumbo_2.cc"}
