@@ -124,6 +124,7 @@ export QT_BUILD_DIR="$QT_WORK/qt-build"
 QT_OUT="$QT_BUILD_DIR/src/core/Release/AMD64"
 CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
@@ -163,6 +164,14 @@ before the test checks the binary dictionary signature.
 On Windows, Chromium's native clipboard owns `Clipboard::Create`. The
 graph check requires `clipboard_win.cc` and rejects Qt's second clipboard
 implementation before it can introduce a duplicate symbol at link time.
+
+The Windows port uses Chromium's font enumeration and drag data provider.
+Qt supplies `CreateWebContentsView` so embedded pages get a Qt view.
+Qt also implements Chromium 160's three-argument Vulkan factory. It uses
+the Qt offscreen implementation for hardware rendering and Chromium's
+Win32 implementation when the caller requests SwiftShader. The
+`--qt-factories` check verifies the symbols and partially links the
+competing objects before the full DLL build.
 
 The extension checks require Qt's API and permission tables and Chrome's
 renderer bindings resource pack. Qt includes the pack for the WebRTC

@@ -102,6 +102,9 @@ PRODUCTS = {
     },
     "qt": {
         **COMMON,
+        "content/common/common": ("font_list_win",),
+        "gpu/vulkan/init/init": ("vulkan_factory",),
+        "ui/base/base": ("os_exchange_data_provider_factory",),
         "components/favicon/core/core": ("favicon_handler",),
         "components/favicon/core/history_implementation": ("favicon_service_impl",),
         "ui/base/clipboard/clipboard": ("clipboard_win",),
@@ -117,6 +120,7 @@ PRODUCTS = {
             "refcounted_profile_keyed_service_factory",
         ),
         "qtcore/QtWebEngineCore": (
+            "chromium_overrides",
             "browser_main_parts_qt",
             "web_engine_context",
             "web_contents_view_qt",
@@ -215,6 +219,7 @@ QT_JUMBO = {
         "storage_partition_impl",
         "http_error_navigation_throttle",
         "web_contents_impl",
+        "web_contents_view_aura",
     ),
     "third_party/blink/renderer/core/core": (
         "color_chooser_ui_controller",
@@ -224,6 +229,60 @@ QT_JUMBO = {
         "render_frame_metadata_observer_impl",
     ),
 }
+
+
+QT_FACTORIES = (
+    "chromium_overrides",
+    "web_contents_view_aura",
+    "font_list_win",
+    "os_exchange_data_provider_factory",
+    "vulkan_factory",
+)
+
+
+def check_qt_factories(symbols):
+    """Check owners as well as duplicate definitions and stale overloads."""
+    for name, owner, signature in (
+        ("content::CreateWebContentsView", "chromium_overrides", None),
+        ("content::GetFontList_SlowBlocking", "font_list_win", "()"),
+        (
+            "ui::OSExchangeDataProviderFactory::CreateProvider",
+            "os_exchange_data_provider_factory",
+            "()",
+        ),
+        ("gpu::CreateVulkanImplementation", "chromium_overrides", "(bool, bool, bool)"),
+    ):
+        definitions = [
+            (obj, line.split(" T ", 1)[1])
+            for obj, lines in symbols.items()
+            for line in lines.splitlines()
+            if f" T {name}(" in line
+        ]
+        if (
+            len(definitions) != 1
+            or definitions[0][0] != owner
+            or (signature and definitions[0][1] != name + signature)
+        ):
+            raise ValueError(f"Expected one {name} in {owner}, found {definitions}")
+    for constructor in (
+        "QtWebEngineCore::WebContentsViewQt::WebContentsViewQt",
+        "gpu::VulkanImplementationQt::VulkanImplementationQt",
+        "gpu::VulkanImplementationWin32::VulkanImplementationWin32",
+    ):
+        if f" U {constructor}(" not in symbols["chromium_overrides"]:
+            raise ValueError(f"Missing Qt factory reference to {constructor}")
+
+
+def link_qt_factories(dest):
+    files = [dest / f"{name}.o" for name in QT_FACTORIES]
+    check_qt_factories(
+        {
+            obj.stem: subprocess.check_output(["nm", "-g", "-C", obj], text=True)
+            for obj in files
+        }
+    )
+    subprocess.run(["ld", "-r", "-o", dest / "qt-factories.o", *files], check=True)
+    print("PASS Qt view, font list, drag and drop and Vulkan factories")
 
 
 def jumbo_command(command, lines, name):
@@ -475,12 +534,21 @@ def main():
         action="store_true",
         help="Select the jumbo units containing the known MinGW regressions",
     )
+    selection.add_argument(
+        "--qt-factories",
+        action="store_true",
+        help="Compile and partially link the Qt and Chromium Windows factories",
+    )
     parser.add_argument(
         "--syntax-only",
         action="store_true",
         help="Check C++ without generating objects",
     )
     args = parser.parse_intermixed_args()
+    if args.qt_factories:
+        if args.product != "qt" or args.sources or args.syntax_only:
+            parser.error("--qt-factories requires qt without sources or --syntax-only")
+        args.sources = QT_FACTORIES
     if args.jumbo_regressions:
         if args.sources:
             parser.error("--jumbo-regressions takes no additional sources")
@@ -518,6 +586,8 @@ def main():
             f"Failed {len(failed)}/{len(entries)} {args.product} {kind} {mode}: "
             f"{failed}, see {dest}"
         )
+    if args.qt_factories:
+        link_qt_factories(dest)
     print(f"PASS {len(entries)} {args.product} {kind} {mode}")
 
 
