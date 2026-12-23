@@ -162,6 +162,22 @@ for direct C++ inputs to seven targets. A null value means a product omits
 the file. The report lists generated sources separately. Identical direct
 sources may still include different headers or use different compiler flags.
 
+For the full set of C, C++, assembly and Rust source inputs under each
+Chromium root, use `--all-inputs`. This reads the application targets
+with `ninja -t inputs`. It includes product additions and omits generated
+files in the build directory, headers and the separate Qt frontend tree.
+The [recorded fingerprint](validation.md#native-source-inventory) covers
+each product, relative path and file digest. Omit `--expect` to record
+a fresh inventory when changing the version or the product patches.
+The command writes the report even when the fingerprint differs.
+
+```sh
+python -B tests/chromium-160/compare_sources.py --all-inputs \
+    --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
+    --report "$chrome/out/native-inputs.json" \
+    --expect dac5c19a5a1da8b560d722d9b3d752d0c32ada8b7c20f60317a4abe490312fa0
+```
+
 The frontend checks compile selected sources from the original Ninja
 rules into a separate directory. Append source basenames to narrow a run.
 Use `--frontend` to discover the direct C++ compile rules for
