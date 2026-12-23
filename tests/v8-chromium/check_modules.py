@@ -46,16 +46,21 @@ def verify(role, modules, system_bin, slot):
 
 
 def verify_media(role, modules, system_bin):
-    for codec in MEDIA_DLLS:
+    verify_libraries(f"{role} codec", modules, system_bin, MEDIA_DLLS)
+
+
+def verify_libraries(role, modules, system_bin, libraries):
+    for library in libraries:
         matches = [
-            name for name in modules if re.fullmatch(rf"{codec}(-[0-9]+)?\.dll", name)
+            name for name in modules
+            if re.fullmatch(rf"{re.escape(library)}(-[0-9]+)?\.dll", name)
         ]
         if len(matches) != 1:
-            raise ValueError(f"Expected one {role} codec {codec}, got {matches}")
+            raise ValueError(f"Expected one {role} {library}, got {matches}")
         name = matches[0]
         path = Path(modules[name])
         if not path.samefile(system_bin / name):
-            raise ValueError(f"Private {role} codec {path}, expected {system_bin}")
+            raise ValueError(f"Private {role} {path}, expected {system_bin}")
         print(f"{role} loaded {path}")
 
 

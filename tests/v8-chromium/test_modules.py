@@ -200,6 +200,26 @@ class SharedModules(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one renderer codec avcodec"):
             check_modules.verify("renderer", self.modules, self.prefix, "c160")
 
+    def test_xml_and_zlib_must_come_from_the_prefix(self):
+        names = ("libxml2-16.dll", "zlib1.dll")
+        for name in names:
+            (self.prefix / name).write_bytes(name.encode())
+        modules = {name: str(self.prefix / name) for name in names}
+
+        def verify(files):
+            check_modules.verify_libraries("probe", files, self.prefix, ("libxml2", "zlib1"))
+
+        verify(modules)
+        for name in names:
+            copy = self.prefix.parent / name
+            copy.write_bytes((self.prefix / name).read_bytes())
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Private"):
+                verify({**modules, name: str(copy)})
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Expected one"):
+                verify({n: path for n, path in modules.items() if n != name})
+        with self.assertRaisesRegex(ValueError, "Expected one"):
+            verify({**modules, "libxml2-2.dll": str(self.prefix / "libxml2-2.dll")})
+
     def test_private_copy_with_identical_bytes(self):
         name = "base_i18n-c160.dll"
         private = self.prefix.parent / name

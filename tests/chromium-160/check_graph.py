@@ -45,6 +45,31 @@ MEDIA_LIBS = {
     "-lopus",
     "-llcms2",
 }
+# These are common to all four application links. The URL-only probe
+# and optional encoder libraries such as brotlienc have smaller scopes.
+SYSTEM_LIBS = {
+    "-lbrotlidec", "-lcrc32c", "-ldouble-conversion", "-lexpat", "-lflatbuffers",
+    "-lfreetype", "-lharfbuzz", "-lhwy", "-licudt", "-licuin", "-licuuc", "-ljpeg",
+    "-ljsoncpp", "-lminizip", "-lopenh264", "-lopenjp2", "-lre2", "-lsnappy",
+    "-lSPIRV-Tools", "-ltiff", "-lvpx", "-lwebm", "-lwebp", "-lwoff2dec",
+    "-lxml2", "-lxslt", "-lyuv", "-lz", "-lzip", "-lzstd",
+}
+
+# Chromium still needs shim headers, its XML and ZIP adapters and a source
+# file that instantiates the header-only MSYS2 Vulkan Memory Allocator.
+BUNDLED = re.compile(
+    r"\bthird_party/(?:"
+    r"brotli|crc32c|dav1d|double_conversion|expat|ffmpeg|flac|flatbuffers|"
+    r"freetype|harfbuzz|highway|icu|jsoncpp|libaom|libjpeg|libjpeg_turbo|"
+    r"libpng|libvpx|libwebm|libwebp|libxml|libxslt|libyuv|libzip|openh264|opus|"
+    r"re2|snappy|spirv-tools|swiftshader|vulkan-loader|woff2|zlib|zstd|"
+    r"pdfium/third_party/(?:fx_libopenjpeg|fx_tiff|libopenjpeg|libtiff)"
+    r")/[^\s'\"]+\.(?:a|o|c|cc|cpp|cxx|asm|s|S)(?=[\s'\"]|$)"
+)
+XML_ADAPTER = re.compile(
+    r"third_party/libxml/(?:chromium/|lib)?(libxml_utils|xml_reader|xml_writer)"
+    r"(?:\.cc|/\1\.o|\.a)"
+)
 
 
 def check_pdfium(out):
@@ -63,11 +88,17 @@ def check_pdfium(out):
             raise ValueError(f"{rule} lacks USE_SYSTEM_LCMS2")
 
 
-def reject_bundled_lcms(text):
+def reject_bundled(text):
+    text = text.replace("\\", "/")
     if "third_party/pdfium/third_party/fx_lcms2/" in text or (
         "third_party/pdfium/third_party/lcms/src/" in text
     ):
         raise ValueError("bundled PDFium Little CMS input")
+    for match in BUNDLED.finditer(text):
+        path = match[0]
+        if path.startswith("third_party/zlib/google/") or XML_ADAPTER.fullmatch(path):
+            continue
+        raise ValueError(f"bundled system library input {path}")
 
 
 def check_dawn(out):
@@ -268,7 +299,7 @@ def check_qt_extensions(paths):
 
 
 def check_inputs(inputs, out=None, prefix=None, *, target=None):
-    reject_bundled_lcms(inputs.replace("\\", "/"))
+    reject_bundled(inputs)
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
     }
@@ -403,10 +434,10 @@ def link_libraries(rule):
     ]
 
 
-def check_link(rule, installed=None, *, media=True):
+def check_link(rule, installed=None, *, application=True):
     # A host tool can bring in an import library without the application
     # linking it. Inspect the final link edge separately from the input tree.
-    reject_bundled_lcms(rule.replace("\\", "/"))
+    reject_bundled(rule)
     flags = link_libraries(rule)
     libraries = {
         Path(token).name for token in flags if re.search(r"-c\d+\.dll\.a$", token)
@@ -414,10 +445,12 @@ def check_link(rule, installed=None, *, media=True):
     check_inputs("\n".join(libraries))
     if "-lv8_monolith" in flags or any(t.endswith("libv8_monolith.a") for t in flags):
         raise ValueError("static V8 in final link")
-    if media and (missing := MEDIA_LIBS.difference(flags)):
+    if application and (missing := MEDIA_LIBS.difference(flags)):
         raise ValueError(
             f"missing system media libraries in final link {sorted(missing)}"
         )
+    if application and (missing := SYSTEM_LIBS.difference(flags)):
+        raise ValueError(f"missing system libraries in final link {sorted(missing)}")
     if installed is not None:
         linked = {
             Path(token).resolve()
@@ -490,7 +523,7 @@ def main():
         )
         check_inputs(inputs, out, args.prefix, target=target)
         rule = (out / "obj" / LINKS[target]).read_text(encoding="utf-8")
-        linked = check_link(rule, installed, media=target != "qt_url_probe")
+        linked = check_link(rule, installed, application=target != "qt_url_probe")
         if target != "qt_url_probe":
             check_blink_flags(out)
             check_dawn(out)

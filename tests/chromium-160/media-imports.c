@@ -9,7 +9,18 @@
 #include <libavutil/avutil.h>
 #include <opus/opus.h>
 
+#ifdef CHECK_XML_GZIP
+int check_xml_gzip(void);
+#endif
+
 int main(void) {
+#ifdef CHECK_XML_GZIP
+  int failure = check_xml_gzip();
+  if (failure) {
+    fprintf(stderr, "XML/gzip check failed at step %d\n", failure);
+    return 1;
+  }
+#endif
   cmsHPROFILE profile = cmsCreate_sRGBProfile();
   if (!profile || cmsGetColorSpace(profile) != cmsSigRgbData ||
       !cmsCloseProfile(profile)) {
