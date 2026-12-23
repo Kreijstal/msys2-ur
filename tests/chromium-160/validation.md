@@ -822,6 +822,27 @@ messaging.
 python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-services
 ```
 
+The extended service check also covers the event log uploader, text
+log uploader and text log handler. The Qt configuration rejects upload
+requests before dereferencing Chrome's browser process or its absent
+uploader. The cross-compiled set passed with 15 objects.
+
+### Qt printing
+
+The original Windows print objects referenced five missing Chrome
+providers, including `g_browser_process`, `PrinterQueryOop` and the
+PDF-to-EMF converter. Qt also passed a null job manager to Chromium,
+which dereferences it when a job starts. Qt now passes its existing
+manager and uses its own print locale and whole-document path.
+The seven-object test passed on Windows UCRT64 and in the MinGW
+cross-build. The updated 289-object partial link passed with the two
+Chromium WebRTC binding objects. Printing through the candidate DLL
+still needs runtime verification.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-printing
+```
+
 ### Qt frontend coverage
 
 The MinGW cross-compiler accepted all 164 C++ translation units in the

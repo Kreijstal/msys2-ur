@@ -2281,7 +2281,7 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..845bc81fd169a591a0eea6debdd3d44b
          m_prefService->SchedulePendingLossyWrites();
      }
 diff --git a/src/core/printing/print_view_manager_base_qt.cpp b/src/core/printing/print_view_manager_base_qt.cpp
-index 880d87776d92f4fdf492f91ff9ff628401a41f53..4a62f2bff46de515ea9cde17fd0d88204df7f644 100644
+index 880d87776d92f4fdf492f91ff9ff628401a41f53..d42384994c5b3312df44b3440dfb99b37362c31d 100644
 --- a/src/core/printing/print_view_manager_base_qt.cpp
 +++ b/src/core/printing/print_view_manager_base_qt.cpp
 @@ -73,24 +73,21 @@ void OnDidGetDefaultPrintSettings(scoped_refptr<printing::PrintQueriesQueue> que
@@ -2350,16 +2350,19 @@ index 880d87776d92f4fdf492f91ff9ff628401a41f53..4a62f2bff46de515ea9cde17fd0d8820
      content::RenderProcessHost *render_process_host =
              render_frame_host->GetProcess();
  
-@@ -414,7 +407,7 @@ bool PrintViewManagerBaseQt::CreateNewPrintJob(std::unique_ptr<printing::Printer
+@@ -413,8 +406,9 @@ bool PrintViewManagerBaseQt::CreateNewPrintJob(std::unique_ptr<printing::Printer
+     // view and switch to it, initialize the printer and show the print dialog.
      DCHECK(!m_printJob.get());
  
-     m_printJob = base::MakeRefCounted<printing::PrintJob>(nullptr /*g_browser_process->print_job_manager()*/);
+-    m_printJob = base::MakeRefCounted<printing::PrintJob>(nullptr /*g_browser_process->print_job_manager()*/);
 -    m_printJob->Initialize(std::move(query), RenderSourceName(), number_pages_);
++    m_printJob = base::MakeRefCounted<printing::PrintJob>(
++            WebEngineContext::current()->getPrintJobManager());
 +    m_printJob->Initialize(std::move(query), RenderSourceName(), number_pages());
      m_printJob->AddObserver(*this);
      m_didPrintingSucceed = false;
      return true;
-@@ -542,11 +535,11 @@ bool PrintViewManagerBaseQt::OpportunisticallyCreatePrintJob(int cookie)
+@@ -542,11 +536,11 @@ bool PrintViewManagerBaseQt::OpportunisticallyCreatePrintJob(int cookie)
  
  void PrintViewManagerBaseQt::ReleasePrinterQuery()
  {
@@ -2374,7 +2377,7 @@ index 880d87776d92f4fdf492f91ff9ff628401a41f53..4a62f2bff46de515ea9cde17fd0d8820
  
      printing::PrintJobManager* printJobManager = WebEngineContext::current()->getPrintJobManager();
      // May be NULL in tests.
-@@ -567,7 +560,7 @@ void PrintViewManagerBaseQt::StopWorker(int documentCookie)
+@@ -567,7 +561,7 @@ void PrintViewManagerBaseQt::StopWorker(int documentCookie)
  }
  
  void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
@@ -2383,7 +2386,7 @@ index 880d87776d92f4fdf492f91ff9ff628401a41f53..4a62f2bff46de515ea9cde17fd0d8820
  {
      DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
  
-@@ -576,17 +569,14 @@ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
+@@ -576,17 +570,14 @@ void PrintViewManagerBaseQt::UpdatePrintSettings(base::DictValue job_settings,
          return;
      }
  
