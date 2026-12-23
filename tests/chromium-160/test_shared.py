@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import check_electron
 import check_graph
+import check_media
 import check_objects
 import check_webui
 import compare_sources
@@ -859,6 +860,40 @@ class LinkGraph(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 check_graph.check_link(bad)
+
+    def test_qt_media_link_uses_exported_arguments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            out = root / "src/core/Release/AMD64"
+            out.mkdir(parents=True)
+            rule = out / "obj/qtcore/QtWebEngineCore.ninja"
+            rule.parent.mkdir(parents=True)
+            rule.write_text(
+                "  libs = -ldxgi.lib -lopus prebuilt/libstd.rlib\n"
+                "  rlibs = obj/rust/module.rlib\n"
+            )
+            response = out / "QtWebEngineCore_libs.rsp"
+            staged = root / "CMakeFiles_QtWebEngineCore_Release_libs.rsp"
+            libs = f'"-ldxgi"\n"-lopus"\n"{out.as_posix()}/prebuilt/libstd.rlib"\n'
+            emitted = libs + f'"{out.as_posix()}/obj/rust/module.rlib"\n'
+            response.write_text(emitted)
+            staged.write_text(emitted)
+            with (
+                patch.object(check_graph, "check_link"),
+                patch.object(check_media.subprocess, "run") as run,
+            ):
+                _, count = check_media.build(out, "QtWebEngineCore", root, set())
+                self.assertEqual(count, 3)
+                command = run.call_args.args[0]
+                self.assertEqual(command[0], "g++")
+                [rsp] = [arg[1:] for arg in command if str(arg).startswith("@")]
+                self.assertEqual(Path(rsp).read_text(), libs)
+                for bad in (response, staged):
+                    bad.write_text(emitted.replace("-ldxgi", "-ldxgi.lib"))
+                    with self.assertRaisesRegex(ValueError, "response"):
+                        check_media.build(out, "QtWebEngineCore", root, set())
+                    bad.write_text(emitted)
+                self.assertEqual(run.call_count, 1)
 
     def test_system_media_links(self):
         libs = " ".join(check_graph.REQUIRED)

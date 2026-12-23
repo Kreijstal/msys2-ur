@@ -63,7 +63,9 @@ def export(out, target):
     libraries = []
     for lib in tokens(edge, "libs") + tokens(edge, "rlibs"):
         if lib.startswith("-l"):
-            libraries.append(lib)
+            # CMake invokes g++ directly, bypassing Chromium's MinGW wrapper.
+            # Turn MSVC library names such as -ld3d11.lib into -ld3d11.
+            libraries.append(lib.removesuffix(".lib"))
         elif lib.endswith((".dll.a", ".rlib", ".a")):
             libraries.append(absolute(lib, out))
         else:
