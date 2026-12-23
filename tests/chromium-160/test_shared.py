@@ -137,8 +137,10 @@ class SharedSources(unittest.TestCase):
     def test_qt_only_downloads_its_own_chromium_additions(self):
         sources = [path for kind, path in recipe(QT) if kind not in {"dep", "build"}]
         additions = [p for p in sources if "qt/qtwebengine-chromium/" in p]
-        self.assertEqual(len(additions), 52)
-        self.assertEqual(len({p.split("::")[0] for p in additions}), 52)
+        self.assertEqual(sum("/commit/" in p for p in additions), 2)
+        self.assertEqual(sum("/chromium/" in p for p in additions), 49)
+        self.assertEqual(len({p.split("::")[0] for p in additions}), len(additions))
+        self.assertFalse(any("webrtc_logging.mojom" in p for p in additions))
         for path in additions:
             self.assertRegex(
                 path,
@@ -875,6 +877,8 @@ class LinkGraph(unittest.TestCase):
             "obj/ui/webui/webui/mojo_web_ui_controller.o",
             "obj/ui/webui/webui/webui_util.o",
             "../chromium/extensions/browser/zipfile_installer.cc",
+            "obj/chrome/common/mojo_bindings/webrtc_logging.mojom.o",
+            "obj/chrome/common/mojo_bindings_shared_cpp_sources/webrtc_logging.mojom-shared.o",
         }
         check_graph.check_qt_chromium_sources(paths)
         for path in paths:
@@ -883,6 +887,10 @@ class LinkGraph(unittest.TestCase):
             for bad in (paths - {path}, paths | {duplicate}):
                 with self.subTest(path=path), self.assertRaisesRegex(ValueError, name):
                     check_graph.check_qt_chromium_sources(bad)
+            if "webrtc_logging" in name:
+                qt = path.replace("obj/chrome/", "obj/qtwebengine/")
+                with self.assertRaisesRegex(ValueError, name):
+                    check_graph.check_qt_chromium_sources(paths | {qt})
 
     def test_qt_profile_and_permission_objects(self):
         rule = (

@@ -7,7 +7,8 @@ commit=754ecd3c2f40827877b32c56d1dab2432059397b
 git -C "$repo" cat-file -e "$commit^{commit}"
 mkdir "$out"
 mkdir "$out/qtwebengine"
-git -C "$repo" archive "$commit:chromium/qtwebengine" | tar -xf - -C "$out/qtwebengine"
+git -C "$repo" archive "$commit:chromium/qtwebengine" \
+    ':(exclude)common/media/webrtc_logging.mojom' | tar -xf - -C "$out/qtwebengine"
 git -C "$repo" show "$commit:chromium/extensions/common/api/_webengine_api_features.json" \
     > "$out/_webengine_api_features.json"
 mkdir -p "$out/chrome/browser/profiles"

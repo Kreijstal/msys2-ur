@@ -9,7 +9,7 @@ are independent inputs. Only the Qt additions from the 152 branch and
 two verified URL patches are imported. The process does not use a Qt
 Chromium tarball or the old Qt third-party object package.
 
-The [source candidate](PKGBUILD) downloads the frontend, 50 pinned
+The [source candidate](PKGBUILD) downloads the frontend, 49 pinned
 integration files, two URL patches and the same Chromium source archive
 used by the other products. Use a shared makepkg source cache. The
 development snapshot keeps Qt's own module version. The Chromium metadata
@@ -43,7 +43,7 @@ Chromium's actual error codes.
 
 To replay all source stages on Linux from an existing makepkg source
 cache, run the following command with a new work directory. It needs
-the Chromium, Qt and Crubit archives, the 50 pinned Qt files, both URL
+the Chromium, Qt and Crubit archives, the 49 pinned Qt files, both URL
 patches, GNU patch, Git, bsdtar, Python, CMake and Qt 6 Core. It stops
 after generating the preliminary Qt GN file and unbundling the engine.
 
@@ -186,6 +186,11 @@ interstitials, WebUI and extension targets. The shared graph check
 requires the original sources or objects and rejects a second copy
 in `qtwebengine_sources`. The final CMake link uses `--whole-archive`,
 so it cannot discard duplicate archive members.
+
+Chromium supplies the WebRTC logging Mojo interface for both Qt's
+browser and renderer. The Qt 152 copy declares the same C++ symbols.
+Both the source recipe and the Git export omit that older schema.
+The checks require Chromium's generated header and both binding objects.
 
 The extension checks require Qt's API and permission tables and Chrome's
 renderer bindings resource pack. Qt includes the pack for the WebRTC

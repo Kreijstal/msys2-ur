@@ -24,7 +24,7 @@ test -f v8/include/v8.h
         chrome/browser/profiles/profile.cc | sha256sum -c -
     cd qtwebengine
     hash=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum --binary | sha256sum)
-    test "${hash%% *}" = d6d2f9b1370dc13ac52c8dbea5a1d690563cfa7c80ee507f81dcc447c99f6ea6
+    test "${hash%% *}" = 5e0962747c16fedbb125c79ad420018cf9dc058615ed79b2062da059dff1a8ba
 )
 source "$here/url-patches.sh"
 qt_url_patches "$additions"
