@@ -46,6 +46,21 @@ MEDIA_LIBS = {
 }
 
 
+def check_dawn(out):
+    """Dawn's optional WinUI surfaces pull Windows SDK headers into Surface.h."""
+    rule = out / "obj/third_party/dawn/src/dawn/native/sources.ninja"
+    for line in rule.read_text(encoding="utf-8").splitlines():
+        if line.startswith("defines ="):
+            defines = {flag.removeprefix("-D").partition("=")[0] for flag in line.split()[2:]}
+            if "DAWN_USE_WINDOWS_UI" in defines:
+                raise ValueError(f"{rule} enables DAWN_USE_WINDOWS_UI on MinGW")
+            for backend in ("DAWN_ENABLE_BACKEND_OPENGL", "DAWN_ENABLE_BACKEND_VULKAN"):
+                if backend not in defines:
+                    raise ValueError(f"{rule} lacks {backend}")
+            return
+    raise ValueError(f"No Dawn defines in {rule}")
+
+
 def check_blink_flags(out):
     """GCC treats MSVC warning switches on the generated CSS rule as files."""
     rule = out / "obj/third_party/blink/renderer/core/core_generated_cc_only.ninja"
@@ -433,6 +448,7 @@ def main():
         linked = check_link(rule, installed, media=target != "qt_url_probe")
         if target != "qt_url_probe":
             check_blink_flags(out)
+            check_dawn(out)
             check_angle(out, target)
         if target == "chrome":
             launcher = out / "obj/chrome/chrome_initial.ninja"

@@ -121,7 +121,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 15 with zero altered files.
+base files at revision 16 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -175,11 +175,38 @@ ninja -C native-electron/out -j2 -k 2 obj/third_party/blink/renderer/core/core_g
 python3 -B tests/chromium-160/test_shared.py
 ```
 
+Revision 16 fixes the missing `DXProgrammableCapture.h` header in Dawn.
+The MinGW build now omits the optional UWP and XAML surfaces. It retains
+the separately guarded Win32 HWND path. All three applications compiled
+`ProcTable`, `Device` and `Surface` on Windows. The graph check rejects
+`DAWN_USE_WINDOWS_UI` and verifies that OpenGL and Vulkan are enabled.
+Both clean source replays reproduced the new Dawn rule. All 34 source
+checks and four SDK smoke tests passed. Of 6,015 payload files, only
+`integration/mingw-dawn.patch` changed from revision 15 after excluding
+PE timestamps and checksums. The isolated install and upgrade passed.
+Pacman found all 70 distinct build and runtime requirements.
+
+The fresh GN directories below use each product's normal arguments.
+Build all four installed SDK generators before checking their bytes.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/FIX33
+ninja -C native-electron/out -j2 -k 3 obj/third_party/dawn/src/dawn/native/sources/{ProcTable,Device,Surface}.o
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 ProcTable Device Surface
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" ProcTable Device Surface
+for tree in native-chromium/fix33 native-electron/fix33 "$out" native-qt/url-out; do
+  ninja -C "$tree" -j1 protoc.exe cppgen_plugin.exe protozero_plugin.exe protozero_descriptor_diff.exe
+done
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/fix33 --electron native-electron/fix33 --qt "$out" --qt-probe native-qt/url-out
+python -B port/tests/chromium-160/test_shared.py ElectronBuild SourceComparison LinkGraph
+bash port/tests/chromium-160/test_transaction.sh
+```
+
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 15
+# Revisions 3 through 16
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -203,6 +230,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-13` | `1614ca3d763353ea3873db7d1cfaf9bb714039134dd0724ad378ce6d915c52e3` |
 | `chromium-base-c160 160.0.8195.45-14` | `8cf4689deed483bbe6f16b80073a9d33c32096b1a5be2284703e38defa13f234` |
 | `chromium-base-c160 160.0.8195.45-15` | `8973edcd024f578128c340b33a40584b744678048ccea4c202ac5c627628a4f4` |
+| `chromium-base-c160 160.0.8195.45-16` | `181ea9669637d5e448c73ce7c182e2740cfd7eea3ff7ac26c9889f19ba403b5f` |
 
 ### Application inputs
 

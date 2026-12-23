@@ -22,6 +22,7 @@ COMMON = {
     "media/ffmpeg/ffmpeg": ("ffmpeg_common",),
     "media/filters/filters": ("ffmpeg_audio_decoder", "ffmpeg_demuxer", "ffmpeg_glue"),
     "services/webnn/public/cpp/win": ("platform_functions_win",),
+    "third_party/dawn/src/dawn/native/sources": ("ProcTable", "Device", "Surface"),
     "third_party/blink/renderer/core/core": ("miscellaneous_operations",),
     "third_party/blink/renderer/platform/character_data_generator": (
         "character_property_data_generator",
@@ -961,7 +962,7 @@ def generate(out, targets):
 
 def prepare(out, entries):
     # -MM -MG can find missing includes only after the source itself
-    # exists. Ask GN for the moc and Electron-generated sources first.
+    # exists. Ask GN for the moc, Dawn and Electron-generated sources first.
     generated_sources = sorted(
         source
         for command in entries.values()
