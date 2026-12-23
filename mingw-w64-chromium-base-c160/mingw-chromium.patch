@@ -14653,6 +14653,41 @@ index e9f9c27da15ec59b6c7c477fdd16cf9d33a51c0e..92f47a44dbef97843018d79fadf2b4d7
  }
  
  void ChildProcessLauncherHelper::PassLoggingSwitches(
+diff --git a/content/browser/compositor/viz_process_transport_factory.cc b/content/browser/compositor/viz_process_transport_factory.cc
+index 60ccb970ae6b47cb6d0888a9c31000ce7710887d..e65a6070f7e20bd3b40cac0074c646395d70a220 100644
+--- a/content/browser/compositor/viz_process_transport_factory.cc
++++ b/content/browser/compositor/viz_process_transport_factory.cc
+@@ -279,7 +279,7 @@ VizProcessTransportFactory::GetHostFrameSinkManager() {
+ scoped_refptr<base::SingleThreadTaskRunner>
+ VizProcessTransportFactory::GetCompositorTaskRunner() {
+   if (!base::FeatureList::IsEnabled(
+-          features::kPrioritizeCompositorTaskRunnerOnStartup) ||
++          ::features::kPrioritizeCompositorTaskRunnerOnStartup) ||
+       GetContentClient()->browser()->IsBrowserStartupComplete()) {
+     return base::SingleThreadTaskRunner::GetCurrentDefault();
+   }
+@@ -533,7 +533,7 @@ VizProcessTransportFactory::TryCreateContextsForGpuCompositing(
+   CHECK(!is_gpu_compositing_disabled_, base::NotFatalUntil::M159);
+ 
+   if (!gpu_channel_host && base::FeatureList::IsEnabled(
+-                               features::kShutdownForFailedChannelCreation)) {
++                               ::features::kShutdownForFailedChannelCreation)) {
+     // If passed in `gpu_channel_host` is null, the previous EstablishGpuChannel
+     // have failed. It means the gpu process have died but the browser UI thread
+     // have not received child process disconnect signal. Manually remove it
+diff --git a/content/browser/devtools/devtools_frontend_host_impl.cc b/content/browser/devtools/devtools_frontend_host_impl.cc
+index 18152f2bb747ef16bbe53f306e26a2f3b6d32c17..ab7efa737ffdda023eabfb3279f52fbf91fe6954 100644
+--- a/content/browser/devtools/devtools_frontend_host_impl.cc
++++ b/content/browser/devtools/devtools_frontend_host_impl.cc
+@@ -84,7 +84,7 @@ void DevToolsFrontendHost::SetupExtensionsAPI(
+   frontend->SetupDevToolsExtensionAPI(extension_api);
+ }
+ 
+-base::span<const webui::ResourcePath> GetDevToolsResources();
++base::span<const ::webui::ResourcePath> GetDevToolsResources();
+ 
+ // static
+ scoped_refptr<base::RefCountedMemory>
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
 index 9853818210cc62f588ba10ef156e8661756d2a7e..f0d9b089b7b465ce4e29a8a8fef2b649c77eb44b 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
@@ -15164,6 +15199,164 @@ index b836294dcc4efa2b02c7cc50cdd9c52353615508..d31bf6f83c83ddc8b50d8181b190ad09
  
  // static
  void InstalledAppProviderImpl::Create(
+diff --git a/content/browser/loader/keep_alive_url_loader.cc b/content/browser/loader/keep_alive_url_loader.cc
+index 0d075d873690c452b12b676b8bc6abcdd291a770..4b79686102f7dc282fc0dd99272954b65752876a 100644
+--- a/content/browser/loader/keep_alive_url_loader.cc
++++ b/content/browser/loader/keep_alive_url_loader.cc
+@@ -807,7 +807,7 @@ void KeepAliveURLLoader::OnComplete(
+         KeepAliveRequestTracker::RequestStageType::kLoaderCompleted;
+     if (completion_status.error_code == net::ERR_BLOCKED_BY_CLIENT &&
+         base::FeatureList::IsEnabled(
+-            features::kKeepAliveReportBlockedByClient)) {
++            ::features::kKeepAliveReportBlockedByClient)) {
+       next_stage =
+           KeepAliveRequestTracker::RequestStageType::kRequestBlockedByClient;
+     }
+@@ -869,36 +869,36 @@ void KeepAliveURLLoader::OnCompleteInternal(
+ size_t KeepAliveURLLoader::GetMaxAttemptsForRetry() const {
+   CHECK(resource_request_.fetch_retry_options.has_value());
+   return std::min(
+-      features::kMaxRetryCount.Get(),
++      ::features::kMaxRetryCount.Get(),
+       static_cast<size_t>(resource_request_.fetch_retry_options->max_attempts));
+ }
+ 
+ base::TimeDelta KeepAliveURLLoader::GetMaxAgeForRetry() const {
+   CHECK(resource_request_.fetch_retry_options.has_value());
+   if (!resource_request_.fetch_retry_options->max_age.has_value()) {
+-    return features::kMaxRetryAge.Get();
++    return ::features::kMaxRetryAge.Get();
+   }
+ 
+-  return std::min(features::kMaxRetryAge.Get(),
++  return std::min(::features::kMaxRetryAge.Get(),
+                   resource_request_.fetch_retry_options->max_age.value());
+ }
+ 
+ base::TimeDelta KeepAliveURLLoader::GetInitialTimeDeltaForRetry() const {
+   CHECK(resource_request_.fetch_retry_options.has_value());
+   if (!resource_request_.fetch_retry_options->initial_delay.has_value()) {
+-    return features::kMinRetryDelta.Get();
++    return ::features::kMinRetryDelta.Get();
+   }
+-  return std::max(features::kMinRetryDelta.Get(),
++  return std::max(::features::kMinRetryDelta.Get(),
+                   resource_request_.fetch_retry_options->initial_delay.value());
+ }
+ 
+ double KeepAliveURLLoader::GetBackoffFactorForRetry() const {
+   CHECK(resource_request_.fetch_retry_options.has_value());
+   if (!resource_request_.fetch_retry_options->backoff_factor.has_value()) {
+-    return features::kMinRetryBackoffFactor.Get();
++    return ::features::kMinRetryBackoffFactor.Get();
+   }
+   return std::max(
+-      features::kMinRetryBackoffFactor.Get(),
++      ::features::kMinRetryBackoffFactor.Get(),
+       resource_request_.fetch_retry_options->backoff_factor.value());
+ }
+ 
+@@ -1064,7 +1064,7 @@ void KeepAliveURLLoader::AttemptRetryIfAllowed() {
+   resource_request_ = original_resource_request_;
+   stored_url_load_ = std::make_unique<StoredURLLoad>();
+   last_url_ = initial_url_;
+-  if (features::kAddRetryHeader.Get()) {
++  if (::features::kAddRetryHeader.Get()) {
+     // Add retry information in the header.
+     resource_request_.headers.SetHeader(kRetryAttemptsHeader,
+                                         base::NumberToString(retry_count_));
+diff --git a/content/browser/loader/keep_alive_url_loader_service.cc b/content/browser/loader/keep_alive_url_loader_service.cc
+index a1881d93edb148aab4f188e3be7763f5014263f0..d6546a532cbf478e07241de4c3eb9685b77fb704 100644
+--- a/content/browser/loader/keep_alive_url_loader_service.cc
++++ b/content/browser/loader/keep_alive_url_loader_service.cc
+@@ -362,7 +362,7 @@ class KeepAliveURLLoaderService::KeepAliveURLLoaderFactoriesBase {
+   }
+ 
+   bool CheckRetryEligibility(const net::NetworkIsolationKey& key) {
+-    if (retry_count_ < features::kMaxRetriesPerFactory.Get()) {
++    if (retry_count_ < ::features::kMaxRetriesPerFactory.Get()) {
+       return service_->CheckRetryEligibility(key);
+     }
+     return false;
+@@ -667,7 +667,7 @@ bool KeepAliveURLLoaderService::CheckRetryEligibility(
+   if (it == retry_counts_.end()) {
+     return true;
+   }
+-  return it->second < features::kMaxRetriesPerNetworkIsolationKey.Get();
++  return it->second < ::features::kMaxRetriesPerNetworkIsolationKey.Get();
+ }
+ 
+ void KeepAliveURLLoaderService::OnRetryScheduled(
+diff --git a/content/browser/loader/navigation_url_loader_impl.cc b/content/browser/loader/navigation_url_loader_impl.cc
+index 1110b9199a818b9df30df540026817e538b8e750..159ebfe1e6a4634cfc0275930c347da8ca70cc89 100644
+--- a/content/browser/loader/navigation_url_loader_impl.cc
++++ b/content/browser/loader/navigation_url_loader_impl.cc
+@@ -714,7 +714,7 @@ void NavigationURLLoaderImpl::Start() {
+                       WebUIURLLoaderFactoryPasskey::GetPassKey(),
+                       frame_tree_node->current_frame_host(), scheme, {},
+                       base::FeatureList::IsEnabled(
+-                          features::kPrioritizeWebUINavigationURLLoader)
++                          ::features::kPrioritizeWebUINavigationURLLoader)
+                           ? GetNavigationNetworkResponseTaskRunner()
+                           : nullptr),
+                   network::mojom::kBrowserProcessId),
+@@ -774,7 +774,7 @@ void NavigationURLLoaderImpl::CreateInterceptors() {
+     // The interceptor may not be created in certain cases (e.g., the origin
+     // is not secure).
+     if (service_worker_interceptor) {
+-      if (features::IsPrefetchServiceWorkerEnabled(browser_context_)) {
++      if (::features::IsPrefetchServiceWorkerEnabled(browser_context_)) {
+         // Set up an interceptor for ServiceWorker-controlled prefetches. This
+         // is needed before the ServiceWorkerMainResourceLoaderInterceptor which
+         // would also intercept the request for ServiceWorker-controlled URLs.
+@@ -1662,7 +1662,7 @@ void NavigationURLLoaderImpl::OnReceiveRedirect(
+   } else {
+     bool bypass_redirect_checks = false;
+     if (base::FeatureList::IsEnabled(
+-            features::kBypassRedirectChecksPerRequest)) {
++            ::features::kBypassRedirectChecksPerRequest)) {
+       // A proxying URLLoaderFactory may authorize a redirect to bypass safety
+       // checks. This authorization is set directly on the NavigationRequest
+       // in the browser process. NavigationURLLoaderImpl doesn't have a direct
+diff --git a/content/browser/loader/url_loader_factory_utils.cc b/content/browser/loader/url_loader_factory_utils.cc
+index c5788713120c3352639007ce823da4ccb51607d6..554f5c329cce75a9d55db9de93a338dac84c4765 100644
+--- a/content/browser/loader/url_loader_factory_utils.cc
++++ b/content/browser/loader/url_loader_factory_utils.cc
+@@ -243,7 +243,7 @@ void MaybeRecordResourceBrokerRoutingDecision(
+       terminal_params.is_for_network_service() && factory_params &&
+       !factory_params->is_trusted && content_client_params &&
+       content_client_params->frame() &&
+-      base::FeatureList::IsEnabled(features::kResourceBroker)) {
++      base::FeatureList::IsEnabled(::features::kResourceBroker)) {
+     const url::Origin& origin =
+         factory_params->isolated_world_origin_lock.has_value()
+             ? *factory_params->isolated_world_origin_lock
+diff --git a/content/browser/loader/url_loader_throttles.cc b/content/browser/loader/url_loader_throttles.cc
+index 5baa4eb3ff979c80e166c121971751acb8839895..2fcc9eca61729f4cd7e8cfd4f2cf045819ef792a 100644
+--- a/content/browser/loader/url_loader_throttles.cc
++++ b/content/browser/loader/url_loader_throttles.cc
+@@ -59,7 +59,7 @@ CreateContentBrowserURLLoaderThrottles(
+   // TODO(bokan): How to handle client hints in a fenced frame is still an open
+   // question, see:
+   // https://github.com/WICG/fenced-frame/blob/master/explainer/permission_document_policies.md#ua-client-hints-open-question
+-  if (base::FeatureList::IsEnabled(features::kCriticalClientHint) &&
++  if (base::FeatureList::IsEnabled(::features::kCriticalClientHint) &&
+       net::HttpUtil::IsMethodSafe(request.method) &&
+       request.is_outermost_main_frame && client_hint_delegate) {
+     throttles.push_back(std::make_unique<CriticalClientHintsThrottle>(
+diff --git a/content/browser/log_console_message.cc b/content/browser/log_console_message.cc
+index c906da6aa8e1d16bc61b9ad5d5adafab882c910d..4b0c1201b9d5821e120187d7edeb36e7f7fbcc22 100644
+--- a/content/browser/log_console_message.cc
++++ b/content/browser/log_console_message.cc
+@@ -32,7 +32,7 @@ void LogConsoleMessage(blink::mojom::ConsoleMessageLevel log_level,
+   if (is_off_the_record && !is_builtin_component)
+     return;
+ 
+-  if (!base::FeatureList::IsEnabled(features::kLogJsConsoleMessages))
++  if (!base::FeatureList::IsEnabled(::features::kLogJsConsoleMessages))
+     return;
+ 
+   logging::LogMessage("CONSOLE", line_number, resolved_level).stream()
 diff --git a/content/browser/media/capture/desktop_capture_device.cc b/content/browser/media/capture/desktop_capture_device.cc
 index f24a2f6a3c0559c99426c98728a635a1e713d666..396cb461d4fa3b0a6e9a2a27f06157a51f415fe1 100644
 --- a/content/browser/media/capture/desktop_capture_device.cc
@@ -15534,6 +15727,32 @@ index 18413b01d212563069d0e0f26aa9e739ba070371..ab09e4c0aa9655f98eb23ea868378abe
      return;
    }
    // Transform proximate character bounds from child frame widget space to root
+diff --git a/content/browser/renderer_host/render_widget_host_view_event_handler.cc b/content/browser/renderer_host/render_widget_host_view_event_handler.cc
+index a90b9cbacc2b0bcab0f1b29d453b9c6b6187c011..13e51adf06137de40bfec0144823317083f86455 100644
+--- a/content/browser/renderer_host/render_widget_host_view_event_handler.cc
++++ b/content/browser/renderer_host/render_widget_host_view_event_handler.cc
+@@ -164,7 +164,7 @@ blink::mojom::PointerLockResult RenderWidgetHostViewEventHandler::LockPointer(
+   // Retain legacy window-relative restoration for headless screens and
+   // embedders without screen mapping.
+   if (base::FeatureList::IsEnabled(
+-          features::kPointerLockRestoreScreenPosition) &&
++          ::features::kPointerLockRestoreScreenPosition) &&
+       !window_->GetHost()->SupportsMouseLock() &&
+       !display::Screen::Get()->IsHeadless() &&
+       aura::client::GetScreenPositionClient(root_window)) {
+diff --git a/content/browser/renderer_host/unbounded_surface_window_aura.cc b/content/browser/renderer_host/unbounded_surface_window_aura.cc
+index 788b375fc29df9295804ee2f5a1610b2e129df90..a1f446fa971743a83f95909852aa221ca8b1aad6 100644
+--- a/content/browser/renderer_host/unbounded_surface_window_aura.cc
++++ b/content/browser/renderer_host/unbounded_surface_window_aura.cc
+@@ -345,7 +345,7 @@ bool UnboundedSurfaceWindowAura::InitWindow(const gfx::Rect& bounds_in_screen) {
+   // manager fade-in crossfades with the page that stopped painting it.
+   window_->SetProperty(aura::client::kAnimationsDisabledKey, true);
+   if (base::FeatureList::IsEnabled(
+-          features::kOmitNativeFrameOnShadowlessMenus)) {
++          ::features::kOmitNativeFrameOnShadowlessMenus)) {
+     wm::SetShadowElevation(window_.get(), wm::kShadowElevationNone);
+   }
+   // TODO(crbug.com/508672616): Note that we may need to change this to a non-
 diff --git a/content/browser/speech/tts_platform_impl.cc b/content/browser/speech/tts_platform_impl.cc
 index 2a2c89228d7a5e8c10474ffb4d7ae68f9e85b0ce..c0249037c52e3f9fc5897f8d9f638d6ed290c0b9 100644
 --- a/content/browser/speech/tts_platform_impl.cc
@@ -29145,6 +29364,37 @@ index 27081417e731f55ffeaa95c38cf26f7dca946782..1a114361d5088e6a2f3dadc487553276
    static const base::NoDestructor<Persistent<Holder>>
        html_attribute_equivalents_holder([]() {
          auto* holder = MakeGarbageCollected<Holder>();
+diff --git a/third_party/blink/renderer/core/editing/visible_units.cc b/third_party/blink/renderer/core/editing/visible_units.cc
+index 295c04bc5bbb3e184b92f84dbd198f3c89e81093..c2e781441eef09384c61c6e58da676266e0de766 100644
+--- a/third_party/blink/renderer/core/editing/visible_units.cc
++++ b/third_party/blink/renderer/core/editing/visible_units.cc
+@@ -1232,7 +1232,7 @@ VisiblePositionInFlatTree NextPositionOf(
+ }
+ 
+ template <typename Strategy>
+-static VisiblePositionTemplate<Strategy> PreviousPositionOfAlgorithm(
++static VisiblePositionTemplate<Strategy> PreviousVisiblePositionOfAlgorithm(
+     const PositionTemplate<Strategy>& position,
+     EditingBoundaryCrossingRule rule) {
+   const PositionTemplate<Strategy> prev_position =
+@@ -1269,7 +1269,7 @@ static VisiblePositionTemplate<Strategy> PreviousPositionOfAlgorithm(
+ VisiblePosition PreviousPositionOf(const VisiblePosition& visible_position,
+                                    EditingBoundaryCrossingRule rule) {
+   DCHECK(visible_position.IsValid()) << visible_position;
+-  return PreviousPositionOfAlgorithm<EditingStrategy>(
++  return PreviousVisiblePositionOfAlgorithm<EditingStrategy>(
+       visible_position.DeepEquivalent(), rule);
+ }
+ 
+@@ -1277,7 +1277,7 @@ VisiblePositionInFlatTree PreviousPositionOf(
+     const VisiblePositionInFlatTree& visible_position,
+     EditingBoundaryCrossingRule rule) {
+   DCHECK(visible_position.IsValid()) << visible_position;
+-  return PreviousPositionOfAlgorithm<EditingInFlatTreeStrategy>(
++  return PreviousVisiblePositionOfAlgorithm<EditingInFlatTreeStrategy>(
+       visible_position.DeepEquivalent(), rule);
+ }
+ 
 diff --git a/third_party/blink/renderer/core/events/error_event.cc b/third_party/blink/renderer/core/events/error_event.cc
 index 8568477ab5d6e5d99857e679a68813421b844784..9d5ca444788162a72dd480f5751c3942d1144a7d 100644
 --- a/third_party/blink/renderer/core/events/error_event.cc
