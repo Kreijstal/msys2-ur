@@ -3246,3 +3246,165 @@ index 73568118e82851b12974af09382c6b671f6a542b..d1ab762c2afdb602f0fd523f6daead9a
  };
  
  #endif  // CHROME_BROWSER_UI_WEBUI_DEVTOOLS_DEVTOOLS_UI_H_
+diff --git a/chrome/browser/spellchecker/spellcheck_service.cc b/chrome/browser/spellchecker/spellcheck_service.cc
+index 2be97a92afb2fbff8ecd65eab794fa68a68c2211..33ce5357ee5c996fad697319f2f517529aaf13d4 100644
+--- a/chrome/browser/spellchecker/spellcheck_service.cc
++++ b/chrome/browser/spellchecker/spellcheck_service.cc
+@@ -75,7 +75,11 @@ SpellcheckService::SpellCheckerBinder& GetSpellCheckerBinderOverride() {
+ // Only record spelling-configuration metrics for profiles in which the user
+ // can configure spelling.
+ bool RecordSpellingConfigurationMetrics(content::BrowserContext* context) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return Profile::FromBrowserContext(context)->IsRegularProfile();
++#else
+   return profiles::IsRegularUserProfile(Profile::FromBrowserContext(context));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ }  // namespace
+diff --git a/chrome/browser/ui/webui/accessibility/accessibility_ui.cc b/chrome/browser/ui/webui/accessibility/accessibility_ui.cc
+index 6631c82c4725bd819349a472c0da4292a5922251..993f5ffcbe9a7ea956468b07530d9e60023ec6bc 100644
+--- a/chrome/browser/ui/webui/accessibility/accessibility_ui.cc
++++ b/chrome/browser/ui/webui/accessibility/accessibility_ui.cc
+@@ -61,7 +61,7 @@
+ #include "ui/base/buildflags.h"
+ #include "ui/base/webui/web_ui_util.h"
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"  // nogncheck crbug.com/40147906
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"  // nogncheck crbug.com/40147906
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"  // nogncheck crbug.com/40147906
+@@ -103,7 +103,7 @@ static const char kUrlField[] = "url";
+ static const char kValueField[] = "value";
+ static const char kApiTypeField[] = "apiType";
+ 
+-#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS)
++#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+ static const char kWidget[] = "widget";
+ #endif
+ 
+@@ -187,7 +187,7 @@ base::DictValue BuildTargetDescriptor(content::RenderViewHost* rvh) {
+                                rvh->GetRoutingID(), accessibility_mode);
+ }
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+ base::DictValue BuildTargetDescriptor(BrowserWindowInterface* browser) {
+   base::DictValue target_data;
+   target_data.Set(kSessionIdField, browser->GetSessionID().id());
+@@ -196,7 +196,7 @@ base::DictValue BuildTargetDescriptor(BrowserWindowInterface* browser) {
+   target_data.Set(kTypeField, kBrowser);
+   return target_data;
+ }
+-#endif  // !BUILDFLAG(IS_ANDROID)
++#endif  // !IS_ANDROID && !IS_QTWEBENGINE
+ 
+ bool ShouldHandleAccessibilityRequestCallback(const std::string& path) {
+   return path == kTargetsDataFile;
+@@ -393,14 +393,16 @@ void HandleAccessibilityRequestCallback(
+   }
+   data.Set(kPagesField, std::move(page_list));
+ 
++  // Qt embeds pages in application windows. Keep the same-context page
++  // descriptors above, but there are no Chrome browser windows to inspect.
+   base::ListValue browser_list;
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+   ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+       [&browser_list](BrowserWindowInterface* browser) {
+         browser_list.Append(BuildTargetDescriptor(browser));
+         return true;
+       });
+-#endif  // !BUILDFLAG(IS_ANDROID)
++#endif  // !IS_ANDROID && !IS_QTWEBENGINE
+   data.Set(kBrowsersField, std::move(browser_list));
+ 
+ #if BUILDFLAG(IS_WIN) && BUILDFLAG(HAS_NATIVE_ACCESSIBILITY)
+@@ -767,7 +769,7 @@ void AccessibilityUIMessageHandler::RegisterMessages() {
+           &AccessibilityUIMessageHandler::HandleRequestNativeUITree,
+           base::Unretained(this)));
+ 
+-#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS)
++#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+   web_ui()->RegisterMessageCallback(
+       "requestWidgetsTree",
+       base::BindRepeating(
+@@ -984,7 +986,7 @@ void AccessibilityUIMessageHandler::HandleRequestNativeUITree(
+ 
+   AllowJavascript();
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+   std::vector<AXPropertyFilter> property_filters;
+   AddPropertyFilters(property_filters, allow, AXPropertyFilter::ALLOW);
+   AddPropertyFilters(property_filters, allow_empty,
+@@ -1011,7 +1013,7 @@ void AccessibilityUIMessageHandler::HandleRequestNativeUITree(
+   if (found) {
+     return;
+   }
+-#endif  // !BUILDFLAG(IS_ANDROID)
++#endif  // !IS_ANDROID && !IS_QTWEBENGINE
+   // No browser with the specified |session_id| was found.
+   base::DictValue result;
+   result.Set(kSessionIdField, session_id);
+@@ -1020,7 +1022,7 @@ void AccessibilityUIMessageHandler::HandleRequestNativeUITree(
+   FireWebUIListener(request_type, result);
+ }
+ 
+-#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS)
++#if defined(USE_AURA) && !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_QTWEBENGINE)
+ void AccessibilityUIMessageHandler::HandleRequestWidgetsTree(
+     const base::ListValue& args) {
+   const base::DictValue& data = args[0].GetDict();
+diff --git a/content/public/browser/ax_inspect_factory.cc b/content/public/browser/ax_inspect_factory.cc
+index fa01b0d175ac9e5a34f84a81e4654aceec664bcc..c440041dba51aba9d8bfe8a8e86d00f5ebf3a288 100644
+--- a/content/public/browser/ax_inspect_factory.cc
++++ b/content/public/browser/ax_inspect_factory.cc
+@@ -23,7 +23,9 @@ AXInspectFactory::CreatePlatformFormatter() {
+ }
+ 
+ // TODO(crbug.com/336611337): Add iOS-specific AXInspectorFactory logic.
+-#if !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT) || BUILDFLAG(IS_IOS)
++// Qt provides both Blink and Qt formatters in accessibility_tree_formatter_qt.
++#if (!BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT) || BUILDFLAG(IS_IOS)) && \
++    !BUILDFLAG(IS_QTWEBENGINE)
+ 
+ // static
+ ui::AXApiType::Type AXInspectFactory::DefaultPlatformFormatterType() {
+diff --git a/ui/accessibility/platform/browser_accessibility.cc b/ui/accessibility/platform/browser_accessibility.cc
+index 839dba885e35a499aa028fac6aea3d04e6d7315e..4dc1d5db3bc3af36efeb7acd5ec021b1d669c577 100644
+--- a/ui/accessibility/platform/browser_accessibility.cc
++++ b/ui/accessibility/platform/browser_accessibility.cc
+@@ -49,14 +49,15 @@ static int browser_accessibility_count = 0;
+ constexpr int kDumpBrowserAccessibilityLeakNumObjects = 10000000;
+ #endif
+ 
+-#if !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT)
++// Qt supplies the platform factory even with Chromium's native UI disabled.
++#if !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+ // static
+ std::unique_ptr<BrowserAccessibility> BrowserAccessibility::Create(
+     BrowserAccessibilityManager* manager,
+     AXNode* node) {
+   return base::WrapUnique(new BrowserAccessibility(manager, node));
+ }
+-#endif  // !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT)
++#endif  // !HAS_PLATFORM_ACCESSIBILITY_SUPPORT && !IS_QTWEBENGINE
+ 
+ // static
+ bool BrowserAccessibility::ignore_hovered_state_for_testing_ = false;
+diff --git a/ui/accessibility/platform/browser_accessibility_manager.cc b/ui/accessibility/platform/browser_accessibility_manager.cc
+index a4a8ed5a9ee368e67bc7d76364fa7928a8e2d033..7595fa0954067ef8f9dc8eed41eb1fcff929d08c 100644
+--- a/ui/accessibility/platform/browser_accessibility_manager.cc
++++ b/ui/accessibility/platform/browser_accessibility_manager.cc
+@@ -112,7 +112,8 @@ BrowserAccessibilityFindInPageInfo::BrowserAccessibilityFindInPageInfo()
+       end_offset(-1),
+       active_request_id(-1) {}
+ 
+-#if !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT)
++// Qt supplies the platform factory even with Chromium's native UI disabled.
++#if !BUILDFLAG(HAS_PLATFORM_ACCESSIBILITY_SUPPORT) && !BUILDFLAG(IS_QTWEBENGINE)
+ // static
+ BrowserAccessibilityManager* BrowserAccessibilityManager::Create(
+     const AXTreeUpdate& initial_tree,

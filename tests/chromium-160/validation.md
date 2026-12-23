@@ -868,6 +868,25 @@ The installed controls passed all nine Qt Test entries, including a
 DevTools preference request on two consecutive attachments. The c160
 service callbacks, save and cancel checks require the finished DLL.
 
+### Qt accessibility
+
+The original partial link failed with eight duplicate factory
+definitions. Chromium compiled fallback implementations because the
+native Chrome accessibility backend was off, while Qt supplied its own
+nodes, managers and formatters. Qt now owns the eight factories and
+Chromium keeps the two common formatter entry points. The accessibility
+page and spellchecker no longer reference Chrome's browser window list,
+window metadata or regular-user helper.
+
+```sh
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-accessibility
+```
+
+All 12 objects compiled and linked together on Windows UCRT64 and with
+the Linux MinGW cross-compiler. The combined 295-object cross-link passed.
+This tests symbol ownership. Inspecting page trees with a running Qt
+application still requires the completed DLL.
+
 ### Qt frontend coverage
 
 The MinGW cross-compiler accepted all 164 C++ translation units in the

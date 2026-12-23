@@ -221,6 +221,12 @@ until Qt provides one. The inspector reports Chrome account services,
 sync and surveys as unavailable. Chrome flags, restart, ADB discovery
 and DevTools extension integration are disabled for the Qt build.
 
+The Qt build uses Qt's accessibility nodes, managers and inspection
+factories. Chromium still provides the Blink and platform entry points.
+The accessibility page lists web contents in its own browser context.
+There are no Chrome browser windows in the embedder. Spelling metrics
+use Qt's regular-profile check.
+
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. It converts MSVC library flags such as `-luser32.lib` to
