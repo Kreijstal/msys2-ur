@@ -118,7 +118,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-15",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-16",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -1091,6 +1091,29 @@ class SourceComparison(unittest.TestCase):
 
 
 class LinkGraph(unittest.TestCase):
+    def test_dawn_mingw_surfaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            rule = out / "obj/third_party/dawn/src/dawn/native/sources.ninja"
+            rule.parent.mkdir(parents=True)
+            flags = (
+                "defines = -DDAWN_ENABLE_BACKEND_OPENGL -DDAWN_ENABLE_BACKEND_OPENGLES"
+                " -DDAWN_ENABLE_BACKEND_VULKAN"
+            )
+            rule.write_text(flags + "\n")
+            check_graph.check_dawn(out)
+            for backend in ("OPENGL", "VULKAN"):
+                with self.subTest(backend=backend):
+                    define = "DAWN_ENABLE_BACKEND_" + backend
+                    rule.write_text(flags.replace("-D" + define, "", 1) + "\n")
+                    with self.assertRaisesRegex(ValueError, define):
+                        check_graph.check_dawn(out)
+            for bad in ("-DDAWN_USE_WINDOWS_UI", "-DDAWN_USE_WINDOWS_UI=1"):
+                with self.subTest(flag=bad):
+                    rule.write_text(f"{flags} {bad}\n")
+                    with self.assertRaisesRegex(ValueError, "DAWN_USE_WINDOWS_UI"):
+                        check_graph.check_dawn(out)
+
     def test_blink_generated_css_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
