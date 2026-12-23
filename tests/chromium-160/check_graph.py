@@ -111,6 +111,43 @@ def check_resources(target, paths):
         raise ValueError(f"{target} missing runtime data {sorted(missing)}")
 
 
+def check_sdk_targets(out, paths, libraries):
+    """Check that the application does not recompile targets supplied by the SDK."""
+    # Match sdk.py's write_gni and the one exception in consumer.gn.
+    # Chromium needs its own Rust bridge because base doesn't export cxx.cc.
+    shared = set(libraries)
+    for lib in libraries.values():
+        shared.update(lib["contains"])
+    shared.discard("//build/rust:cxx_cppdeps_lib")
+    object_dirs = set()
+    archives = {}
+    for label in shared:
+        directory, name = label.removeprefix("//").split(":")
+        object_dirs.add(f"obj/{directory}/{name}")
+        archives[f"obj/{directory}/lib{name}.a"] = f"obj/{directory}/{name}.ninja"
+    for path in paths:
+        if path.endswith(".o") and path.rpartition("/")[0] in object_dirs:
+            raise ValueError(f"private copy of shared SDK object {path}")
+
+    # GN keeps the static library edge for dependencies on the import lib.
+    # It must have no explicit inputs, even before an archive has been built.
+    for archive in paths & archives.keys():
+        rule = out / archives[archive]
+        prefix = f"build {archive}: "
+        edges = [
+            line.removeprefix(prefix).partition(" |")[0]
+            for line in rule.read_text(encoding="utf-8").splitlines()
+            if line.startswith(prefix)
+        ]
+        if edges != ["alink"]:
+            raise ValueError(f"expected an empty SDK archive rule for {archive}")
+        file = out / archive
+        if file.exists():
+            with file.open("rb") as stream:
+                if stream.read(9) != b"!<arch>\n":
+                    raise ValueError(f"expected an empty SDK archive {archive}")
+
+
 def check_inputs(inputs, out=None, prefix=None, *, target=None):
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
@@ -128,6 +165,7 @@ def check_inputs(inputs, out=None, prefix=None, *, target=None):
         }
         directory = prefix / "share/chromium-base-c160"
         manifest = json.loads((directory / "manifest.json").read_text())
+        check_sdk_targets(out, paths, manifest["libraries"])
         for name in sorted(TOOLS):
             tool = directory / "bin" / f"{name}.exe"
             if (

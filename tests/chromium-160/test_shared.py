@@ -730,7 +730,11 @@ class LinkGraph(unittest.TestCase):
             for path in tools.values():
                 (directory / path).write_bytes(b"test")
                 (root / "out" / Path(path).name).write_bytes(b"test")
-            (directory / "manifest.json").write_text(json.dumps({"tools": tools}))
+            manifest = {
+                "tools": tools,
+                "libraries": {"//base:base": {"contains": ["//base:base"]}},
+            }
+            (directory / "manifest.json").write_text(json.dumps(manifest))
             inputs = (
                 "\n".join(check_graph.REQUIRED)
                 + "\n"
@@ -739,6 +743,10 @@ class LinkGraph(unittest.TestCase):
                 )
             )
             check_graph.check_inputs(inputs, root / "out", root)
+            with self.assertRaisesRegex(ValueError, "obj/base/base/time.o"):
+                check_graph.check_inputs(
+                    inputs + "\nobj/base/base/time.o", root / "out", root
+                )
             (root / "out/protoc.exe").write_bytes(b"unrelated")
             with self.assertRaisesRegex(ValueError, "generator differs"):
                 check_graph.check_inputs(inputs, root / "out", root)
@@ -752,6 +760,47 @@ class LinkGraph(unittest.TestCase):
             (directory / tools["cppgen_plugin"]).unlink()
             with self.assertRaisesRegex(ValueError, "missing shared generator"):
                 check_graph.check_inputs(inputs, root / "out", root)
+
+    def test_shared_targets_have_no_private_objects(self):
+        libraries = {
+            "//base:base": {
+                "contains": [
+                    "//base:base",
+                    "//base/win:pe",
+                    "//build/rust:cxx_cppdeps_lib",
+                ],
+                "private": ["//base:cityhash"],
+            },
+            "//ipc:ipc": {"contains": []},
+        }
+        archive = "obj/base/libbase.a"
+        inputs = {
+            archive,
+            "obj/build/rust/libcxx_cppdeps_lib.a",
+            "obj/build/rust/cxx_cppdeps_lib/cxx.o",
+            "obj/base/cityhash/cityhash.o",
+            "obj/base/base_extra/time.o",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rule = out / "obj/base/base.ninja"
+            rule.parent.mkdir(parents=True)
+            empty = f"build {archive}: alink | ../lib/libbase-c160.dll.a || deps\n"
+            rule.write_text(empty)
+            check_graph.check_sdk_targets(out, inputs, libraries)
+            (out / archive).write_bytes(b"!<arch>\n")
+            check_graph.check_sdk_targets(out, inputs, libraries)
+            for obj in ("obj/base/win/pe/pe.o", "obj/ipc/ipc/ipc.o"):
+                with self.subTest(obj=obj), self.assertRaisesRegex(ValueError, obj):
+                    check_graph.check_sdk_targets(out, inputs | {obj}, libraries)
+            for bad in ("", empty * 2, empty.replace("alink |", "alink obj/p.o |")):
+                rule.write_text(bad)
+                with self.assertRaisesRegex(ValueError, archive):
+                    check_graph.check_sdk_targets(out, inputs, libraries)
+            rule.write_text(empty)
+            (out / archive).write_bytes(b"!<arch>\nmember.o")
+            with self.assertRaisesRegex(ValueError, archive):
+                check_graph.check_sdk_targets(out, inputs, libraries)
 
     def test_qt_profile_and_permission_objects(self):
         rule = (

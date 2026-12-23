@@ -16,6 +16,13 @@ The SDK input check found zero mismatches across 5,652 source and 1,552
 generated files for each consumer. The generated product version and
 build date headers are allowed to vary.
 
+The installed base manifest identified 135 GN targets supplied by the
+SDK after excluding the Rust C++ bridge. None of the four Ninja input
+lists contained a private object for those targets. Each listed 23
+corresponding static archives. All 92 archive rules had zero explicit
+inputs and the files contained only the eight-byte archive signature.
+The `--prefix` check verifies both the rules and any existing files.
+
 The following command compares direct C and C++ source paths in seven GN
 targets after expanding the jumbo actions. The table excludes generated
 sources and headers. Equal source bytes alone do not guarantee compatible
@@ -332,6 +339,19 @@ MinGW compiler, `-O0 -fsyntax-only` and UCRT64 headers. The Qt package
 layout used a separate GN generation under the pinned Qt source path.
 These results cover parsing and type checking. They exclude code
 generation, linking and application startup.
+
+The Linux MinGW compiler also produced three optimized x86-64 COFF
+objects using `-O2 -g0 -c`. The table shows peak resident memory for
+each compiler run, measured with GNU time. The Qt row used the package
+layout. These sizes matter when running multiple compiler jobs on the
+16 GiB Windows build host. The cross-compiled objects were kept out of
+the native builds.
+
+| Product | Unit | Source files | Peak KiB |
+| --- | --- | ---: | ---: |
+| Chromium | `browser_jumbo_14` | 81 | 7,175,488 |
+| Electron | `core_jumbo_33` | 94 | 5,352,648 |
+| Qt WebEngine | `browser_jumbo_14` | 107 | 8,201,384 |
 
 These smaller UCRT64 checks exercised the whole-unit command in all
 three native output directories. Each compiled a seven-file network
@@ -728,7 +748,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 32 shared integration tests and six response file tests
+SHA-256. The 33 shared integration tests and six response file tests
 passed. The SwiftShader packaging fixture passed on both Linux and
 UCRT64. It exercises both layouts of the application recipes and checks
 the installed c160 sandbox hooks and launchers. The Linux cookie control passed six loopback requests

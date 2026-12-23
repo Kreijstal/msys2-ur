@@ -129,7 +129,10 @@ QT_OUT="$qt/qt-build/src/core/Release/AMD64"
 
 Compare the effective compiler inputs, final link rules and V8 configuration.
 `--prefix` checks the import libraries and the four generator paths against
-the installed manifests. Provide the URL probe graph with `--qt-probe`.
+the installed manifests. It also rejects private objects for shared base
+targets and checks that the corresponding GN archives stay empty. The
+Rust C++ bridge remains local because base does not export it. Provide
+the URL probe graph with `--qt-probe`.
 The Electron check generates its resources and Mojo bindings, checks the
 native module ABI, compiles Node's js2c and generates the builtin sources.
 
