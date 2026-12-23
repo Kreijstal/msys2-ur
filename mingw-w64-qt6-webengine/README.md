@@ -212,6 +212,15 @@ cleanup of the updater's temporary directory.
 Qt maps a Chromium split-view request to a foreground tab. DevTools
 attributes links to the originating frame or a worker in the same profile.
 An unresolved target gets an opaque origin.
+
+The bundled inspector uses the existing Qt frontend binding and a new
+receiver for each document. The WebUI checks that its weak reference still
+points to an attached, trusted local inspector. Save As uses Qt's file
+picker. New workspace grants require a confirmation UI and are denied
+until Qt provides one. The inspector reports Chrome account services,
+sync and surveys as unavailable. Chrome flags, restart, ADB discovery
+and DevTools extension integration are disabled for the Qt build.
+
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
 GN targets. It converts MSVC library flags such as `-luser32.lib` to
@@ -256,6 +265,10 @@ and creates its own HTTP server on loopback. It checks network cookie
 allow, block and filter removal, isolation across private profiles,
 notification permission persistence and reset, find results, consecutive
 PDF jobs to memory and disk and WebChannel in two JavaScript worlds.
+It attaches the bundled inspector twice and requests preferences from
+each document. The c160 test also checks the HTTP service rejection
+callbacks, the file picker's suggested name, an actual save and a
+canceled overwrite. The older control only checks the attachments.
 It also runs the [AV1 encode/decode test](../tests/v8-chromium/browser.html)
 used by Chromium and Electron and checks the decoded pixel.
 Use the repository copy of the script. It uses UCRT64 Python

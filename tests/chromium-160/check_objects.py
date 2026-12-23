@@ -271,6 +271,32 @@ QT_SERVICES.update(
     site_token_features="obj/qtcore/qtwebengine_sources/features.o",
 )
 
+QT_DEVTOOLS = {
+    name: f"obj/qtcore/devtools_sources/{name}.o"
+    for name in (
+        "devtools_dispatch_http_request_params",
+        "devtools_embedder_message_dispatcher",
+        "devtools_eye_dropper",
+        "devtools_file_helper",
+        "devtools_file_storage",
+        "devtools_file_system_indexer",
+        "devtools_file_watcher",
+        "devtools_http_service_handler",
+        "devtools_http_service_registry",
+        "devtools_settings",
+        "devtools_ui_bindings",
+        "gdp_service_handler",
+        "url_constants",
+    )
+}
+QT_DEVTOOLS.update(
+    devtools_features="obj/qtcore/devtools_sources/features.o",
+    devtools_ui="obj/qtcore/qtwebengine_sources/devtools_ui.o",
+    devtools_ui_data_source="obj/qtcore/qtwebengine_sources/devtools_ui_data_source.o",
+    devtools_frontend_qt="obj/qtcore/QtWebEngineCore/devtools_frontend_qt.o",
+    webui_controller_factory_qt="obj/qtcore/QtWebEngineCore/webui_controller_factory_qt.o",
+)
+
 QT_PRINTING = (
     "printer_query",
     "print_job",
@@ -280,6 +306,55 @@ QT_PRINTING = (
     "print_view_manager_qt",
     "print_web_view_helper_delegate_qt",
 )
+
+
+def check_qt_devtools(symbols):
+    """Keep the bundled inspector and Qt delegate independent of Chrome UI."""
+    for symbol in (
+        "QtWebEngineCore::DevToolsFrontendQt::Show(",
+        "QtWebEngineCore::DevToolsFrontendQt::OpenInNewTab(",
+        "QtWebEngineCore::WebUIControllerFactoryQt::CreateWebUIControllerForURL(",
+        "DevToolsUI::GetTrustPolicy(",
+        "DevToolsDataSource::StartDataRequest(",
+        "DevToolsUIBindings::IsValidFrontendURL(",
+        "DevToolsUIBindings::ReadyToCommitNavigation(",
+        "DevToolsUIBindings::DispatchHttpRequest(",
+        "DevToolsUIBindings::GetHostConfigDictionary(",
+        "DevToolsUIBindings::SaveToFile(",
+        "DevToolsFileHelper::ConnectAutomaticFileSystem(",
+        "DevToolsHttpServiceRegistry::Request(",
+        "DevToolsHttpServiceRegistry::RequestAsStream(",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt DevTools definition for {symbol}")
+    for symbol in (
+        "g_browser_process",
+        "AidaClient::",
+        "AidaServiceHandler::",
+        "GcaServiceHandler::",
+        "GlobalBrowserCollection::",
+        "DevToolsInfoBarDelegate::",
+        "DevToolsSelectFileDialog::",
+        "DevToolsTargetsUIHandler::",
+        "DownloadPrefs::",
+        "FileSystemAccessPermissionContextFactory::",
+        "HatsServiceFactory::",
+        "IsInspectionAllowed(",
+        "SyncServiceFactory::",
+        "TemplateURLServiceFactory::",
+        "ThemeServiceFactory::",
+        "ThemeSource::",
+        "UserEducationServiceFactory::",
+        "about_flags::",
+        "chrome::AttemptRestart(",
+        "chrome::ShowTabModal(",
+        "extensions::ExtensionManagementFactory::",
+        "flags_ui::",
+        "platform_util::",
+        "search::GetNewTabPageURL(",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt DevTools requires Chrome desktop symbol {symbol}")
 
 
 def check_qt_printing(symbols):
@@ -511,6 +586,7 @@ def commands(out, product, sources, *, frontend=False, jumbo=False):
         }
         if product == "qt":
             rules.update(QT_SERVICES)
+            rules.update(QT_DEVTOOLS)
             for group, members in QT_JUMBO.items():
                 path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
                 rules.update(dict.fromkeys(members, path))
@@ -654,6 +730,11 @@ def main():
         help="Compile and partially link Qt profile, sign-in and WebRTC services",
     )
     selection.add_argument(
+        "--qt-devtools",
+        action="store_true",
+        help="Compile and partially link Qt's inspector and Chromium DevTools",
+    )
+    selection.add_argument(
         "--qt-printing",
         action="store_true",
         help="Compile and partially link Qt print management and Chromium print jobs",
@@ -667,6 +748,7 @@ def main():
     for flag, sources in (
         ("qt-factories", QT_FACTORIES),
         ("qt-services", QT_SERVICES),
+        ("qt-devtools", QT_DEVTOOLS),
         ("qt-printing", QT_PRINTING),
     ):
         if getattr(args, flag.replace("-", "_")):
@@ -714,6 +796,8 @@ def main():
         link_qt_factories(dest)
     if args.qt_services:
         link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
+    if args.qt_devtools:
+        link_qt_objects(dest, QT_DEVTOOLS, "qt-devtools", check_qt_devtools)
     if args.qt_printing:
         link_qt_objects(dest, QT_PRINTING, "qt-printing", check_qt_printing)
     print(f"PASS {len(entries)} {args.product} {kind} {mode}")

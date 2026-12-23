@@ -194,6 +194,12 @@ to link the seven Qt and Chromium print objects. This checks the
 document spooler, Qt locale and job manager and rejects Chrome's
 out-of-process printer query and PDF conversion services.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-devtools`
+to partially link the 18 inspector objects. This checks that the Qt
+delegate, WebUI, frontend navigation, file helper and HTTP dispatcher
+are present without pulling in Chrome desktop services. The profile test
+checks the actual inspector after the WebEngine DLL has been built.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that

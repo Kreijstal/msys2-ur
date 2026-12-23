@@ -2368,3 +2368,881 @@ index 508e2af6ed3b1d2ee2a58c7399ed7e41ce32c143..5f4974f5bb3862c9a2379a8a49ab44ae
      std::string printer_name = *new_settings.FindString(kSettingDeviceName);
      crash_key.emplace(printer_name,
                        print_backend->GetPrinterDriverInfo(printer_name));
+diff --git a/chrome/browser/devtools/devtools_file_helper.cc b/chrome/browser/devtools/devtools_file_helper.cc
+index 0ff3ab62beeeb049a5964a3c9c65076d4c1c6961..ab726a7aebf63077dc8bacb0e732ba22da9bf77c 100644
+--- a/chrome/browser/devtools/devtools_file_helper.cc
++++ b/chrome/browser/devtools/devtools_file_helper.cc
+@@ -275,10 +275,15 @@ void DevToolsFileHelper::Save(const std::string& url,
+     if (!GetLastSavePath().empty()) {
+       initial_path = GetLastSavePath().DirName().Append(suggested_file_name);
+     } else {
++#if BUILDFLAG(IS_QTWEBENGINE)
++      // Qt's file chooser supplies the folder. Pass only the sanitized name.
++      initial_path = suggested_file_name;
++#else
+       base::FilePath download_path =
+           DownloadPrefs::FromDownloadManager(profile_->GetDownloadManager())
+               ->DownloadPath();
+       initial_path = download_path.Append(suggested_file_name);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+     }
+   }
+ 
+@@ -411,8 +416,12 @@ void DevToolsFileHelper::ConnectAutomaticFileSystem(
+   }
+   base::FilePath path = base::FilePath::FromUTF8Unsafe(file_system_path);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  auto* permission_context = profile_->GetFileSystemAccessPermissionContext();
++#else
+   auto* permission_context =
+       FileSystemAccessPermissionContextFactory::GetForProfile(profile_);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   if (permission_context) {
+     content::PathInfo path_info(path);
+     permission_context->ConfirmSensitiveEntryAccess(
+@@ -673,6 +682,7 @@ bool DevToolsFileHelper::IsFileInFileSystem(const std::string& file_path) {
+   return false;
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsFileHelper::OnOpenItemComplete(
+     const base::FilePath& path,
+     platform_util::OpenOperationResult result) {
+@@ -694,6 +704,7 @@ void DevToolsFileHelper::ShowItemInFolder(const std::string& file_system_path) {
+                      weak_factory_.GetWeakPtr(), path));
+ }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsFileHelper::UpdateFileSystemPathsOnUI() {
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
+   PathToType remaining;
+diff --git a/chrome/browser/devtools/devtools_http_service_registry.cc b/chrome/browser/devtools/devtools_http_service_registry.cc
+index cdc8c1aaed28fa8e9692652ca09b20528aeee77c..f830356898a7bc43513a32dc73646e82060bdeaa 100644
+--- a/chrome/browser/devtools/devtools_http_service_registry.cc
++++ b/chrome/browser/devtools/devtools_http_service_registry.cc
+@@ -80,6 +80,9 @@ DevToolsHttpServiceRegistry::Service::~Service() = default;
+ DevToolsHttpServiceRegistry::Service::Service(Service&&) = default;
+ 
+ DevToolsHttpServiceRegistry::DevToolsHttpServiceRegistry() {
++  // Qt has no Chrome account services. Leave the registry empty so that
++  // DispatchRequest reports kServiceNotFound for both request modes.
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   services_.push_back(Service("aidaService",
+                               {
+                                   {"/v1/aida:codeComplete", "POST"},
+@@ -109,6 +112,7 @@ DevToolsHttpServiceRegistry::DevToolsHttpServiceRegistry() {
+                   {"/v1beta1/profiles/me/awards", "POST"},
+               },
+               std::make_unique<GdpServiceHandler>(), {}));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ DevToolsHttpServiceRegistry::~DevToolsHttpServiceRegistry() = default;
+ 
+diff --git a/chrome/browser/devtools/devtools_ui_bindings.cc b/chrome/browser/devtools/devtools_ui_bindings.cc
+index f1767c77b5f68f3fc311dbb478350ae4755cd25b..c0dcba93bd5344c860e771bfd77465d01a4519a6 100644
+--- a/chrome/browser/devtools/devtools_ui_bindings.cc
++++ b/chrome/browser/devtools/devtools_ui_bindings.cc
+@@ -88,6 +88,10 @@
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
++#if BUILDFLAG(IS_QTWEBENGINE)
++#include "content/public/browser/file_select_listener.h"
++#include "ui/shell_dialogs/selected_file_info.h"
++#endif
+ #include "content/public/browser/child_process_security_policy.h"
+ #include "content/public/browser/devtools_external_agent_proxy.h"
+ #include "content/public/browser/devtools_external_agent_proxy_delegate.h"
+@@ -191,7 +195,7 @@ const size_t kMaxMessageChunkSize = IPC::mojom::kChannelMaximumMessageSize / 4;
+ // "devprofiles.full_control" scope fails with a RestrictedClient error, which
+ // can sign the user out of Chrome.
+ bool IsDevToolsGdpProfilesSupported() {
+-#if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_QTWEBENGINE)
+   return false;
+ #else
+   return true;
+@@ -199,7 +203,7 @@ bool IsDevToolsGdpProfilesSupported() {
+ }
+ 
+ std::string_view GetUserColorSource(Profile* profile) {
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (profile) {
+     if (const auto* theme_service =
+             ThemeServiceFactory::GetForProfile(profile->GetOriginalProfile())) {
+@@ -241,6 +245,70 @@ base::DictValue CreateFileSystemValue(
+   return file_system_value;
+ }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++// Qt's WebContentsDelegate owns the native picker and can discard a pending
++// request when the window closes. Complete the save or cancel it exactly once.
++class QtDevToolsSaveListener final : public content::FileSelectListener {
++ public:
++  using Mode = blink::mojom::FileChooserParams::Mode;
++
++  QtDevToolsSaveListener(DevToolsFileHelper::SelectedCallback selected,
++                         DevToolsFileHelper::CanceledCallback canceled)
++      : selected_(std::move(selected)), canceled_(std::move(canceled)) {}
++
++  static void SelectFile(content::WebContents* contents,
++                         DevToolsFileHelper::SelectedCallback selected,
++                         DevToolsFileHelper::CanceledCallback canceled,
++                         const base::FilePath& default_path) {
++    auto* delegate = contents->GetDelegate();
++    if (!delegate) {
++      std::move(canceled).Run();
++      return;
++    }
++    blink::mojom::FileChooserParams params;
++    params.mode = Mode::kSave;
++    params.default_file_name = default_path;
++    delegate->RunFileChooser(
++        contents->GetPrimaryMainFrame(),
++        base::MakeRefCounted<QtDevToolsSaveListener>(std::move(selected),
++                                                     std::move(canceled)),
++        params);
++  }
++
++  void FileSelected(std::vector<blink::mojom::FileChooserFileInfoPtr> files,
++                    const base::FilePath&,
++                    Mode mode) override {
++    if (mode != Mode::kSave || files.size() != 1 || !files[0] ||
++        !files[0]->is_native_file() || !files[0]->get_native_file()) {
++      FileSelectionCanceled();
++      return;
++    }
++    const auto& path = files[0]->get_native_file()->file_path;
++    if (!path.IsAbsolute() || path.ReferencesParent()) {
++      FileSelectionCanceled();
++      return;
++    }
++    canceled_.Reset();
++    if (selected_) {
++      std::move(selected_).Run(ui::SelectedFileInfo(path));
++    }
++  }
++
++  void FileSelectionCanceled() override {
++    selected_.Reset();
++    if (canceled_) {
++      std::move(canceled_).Run();
++    }
++  }
++
++ private:
++  ~QtDevToolsSaveListener() override { FileSelectionCanceled(); }
++
++  DevToolsFileHelper::SelectedCallback selected_;
++  DevToolsFileHelper::CanceledCallback canceled_;
++};
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
++
+ // DevToolsUIDefaultDelegate --------------------------------------------------
+ 
+ class DefaultBindingsDelegate : public DevToolsUIBindings::Delegate {
+@@ -293,6 +361,7 @@ void DefaultBindingsDelegate::ActivateWindow() {
+ void DefaultBindingsDelegate::OpenInNewTab(
+     const std::string& url,
+     const std::optional<std::string>& initiator_id) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   content::OpenURLParams params =
+       content::OpenURLParams::CreateBrowserInitiated(
+           GURL(url), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
+@@ -316,10 +385,12 @@ void DefaultBindingsDelegate::OpenInNewTab(
+   if (browser) {
+     browser->OpenURL(params, /*navigation_handle_callback=*/{});
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DefaultBindingsDelegate::OpenSearchResultsInNewTab(
+     const std::string& query) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   BrowserWindowInterface* browser =
+       GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(web_contents_);
+   if (!browser) {
+@@ -335,6 +406,7 @@ void DefaultBindingsDelegate::OpenSearchResultsInNewTab(
+           GURL(url), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
+           ui::PAGE_TRANSITION_LINK);
+   browser->OpenURL(params, /*navigation_handle_callback=*/{});
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DefaultBindingsDelegate::InspectedContentsClosing() {
+@@ -342,7 +414,11 @@ void DefaultBindingsDelegate::InspectedContentsClosing() {
+ }
+ 
+ infobars::ContentInfoBarManager* DefaultBindingsDelegate::GetInfoBarManager() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return nullptr;
++#else
+   return infobars::ContentInfoBarManager::FromWebContents(web_contents_);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ base::DictValue BuildObjectForResponse(const net::HttpResponseHeaders* rh,
+@@ -799,6 +875,12 @@ GURL DevToolsUIBindings::SanitizeFrontendURL(const GURL& url) {
+ 
+ // static
+ bool DevToolsUIBindings::IsValidFrontendURL(const GURL& url) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Match DevToolsFrontendQt::IsValidFrontendURL even on later navigations.
++  if (url.spec() != "devtools://devtools/bundled/inspector.html") {
++    return false;
++  }
++#endif
+   if (url.SchemeIs(content::kChromeUIScheme) &&
+       url.GetHost() == content::kChromeUITracingHost && !url.has_query() &&
+       !url.has_ref()) {
+@@ -877,6 +959,7 @@ std::string DevToolsUIBindings::GetTypeForMetrics() {
+   return "DevTools";
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ namespace {
+ bool IsAnyAidaPoweredFeatureEnabled() {
+   return base::FeatureList::IsEnabled(::features::kDevToolsConsoleInsights) ||
+@@ -898,6 +981,7 @@ bool IsAnyAidaPoweredFeatureEnabled() {
+ }
+ }  // namespace
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ DevToolsUIBindings::DevToolsUIBindings(content::WebContents* web_contents)
+     : profile_(Profile::FromBrowserContext(web_contents->GetBrowserContext())),
+       web_contents_(web_contents),
+@@ -919,6 +1003,7 @@ DevToolsUIBindings::DevToolsUIBindings(content::WebContents* web_contents)
+   // Register on-load actions.
+   embedder_message_dispatcher_ =
+       DevToolsEmbedderMessageDispatcher::CreateForDevToolsFrontend(this);
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #if !BUILDFLAG(IS_ANDROID)
+   ThemeServiceFactory::GetForProfile(profile_->GetOriginalProfile())
+       ->AddObserver(this);
+@@ -928,6 +1013,7 @@ DevToolsUIBindings::DevToolsUIBindings(content::WebContents* web_contents)
+               profile_->GetOriginalProfile())) {
+     template_url_service_observation_.Observe(template_url_service);
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   if (auto* native_theme = ui::NativeTheme::GetInstanceForNativeUi()) {
+     native_theme_observation_.Observe(native_theme);
+     last_sent_caret_blink_interval_ms_ = GetCaretBlinkIntervalMs(native_theme);
+@@ -937,7 +1023,9 @@ DevToolsUIBindings::DevToolsUIBindings(content::WebContents* web_contents)
+     extension_registry_observation_.Observe(registry);
+   }
+ #endif
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   can_access_aida_ = IsAnyAidaPoweredFeatureEnabled();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   is_local_frontend_ =
+       (!previous_bindings || previous_bindings->is_local_frontend_) &&
+       !HasUntrustedOpenerChain(web_contents_);
+@@ -956,7 +1044,7 @@ DevToolsUIBindings::~DevToolsUIBindings() {
+                 GetTimeSinceSessionStart().InMilliseconds())
+             .SetSessionId(session_id_for_logging_.GetLowForSerialization()));
+   }
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_QTWEBENGINE)
+   ThemeServiceFactory::GetForProfile(profile_->GetOriginalProfile())
+       ->RemoveObserver(this);
+ #endif
+@@ -1043,6 +1131,10 @@ void DevToolsUIBindings::AgentHostClosed(
+     content::DevToolsAgentHost* agent_host) {
+   CHECK(agent_host == agent_host_.get(), base::NotFatalUntil::M161);
+   agent_host_.reset();
++#if BUILDFLAG(IS_QTWEBENGINE)
++  frontend_host_.reset();
++  has_previous_frontend_host_ = false;
++#endif
+   delegate_->InspectedContentsClosing();
+ }
+ 
+@@ -1068,8 +1160,14 @@ void DevToolsUIBindings::SendMessageAck(int request_id,
+ 
+ void DevToolsUIBindings::InnerAttach() {
+   CHECK(agent_host_.get(), base::NotFatalUntil::M161);
++#if BUILDFLAG(IS_QTWEBENGINE)
++  if (!agent_host_->AttachClient(this)) {
++    agent_host_.reset();
++  }
++#else
+   // TODO(dgozman): handle return value of AttachClient.
+   agent_host_->AttachClient(this);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ // DevToolsEmbedderMessageDispatcher::Delegate implementation -----------------
+@@ -1106,6 +1204,7 @@ void DevToolsUIBindings::SetIsDocked(DispatchCallback callback,
+   std::move(callback).Run(nullptr);
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsUIBindings::HandleAidaRequestError(
+     DispatchCallback callback,
+     std::variant<network::ResourceRequest, std::string>
+@@ -1235,6 +1334,7 @@ void DevToolsUIBindings::OnAidaResponse(
+   std::move(callback).Run(&response);
+ }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsUIBindings::DispatchHttpRequest(
+     DispatchCallback callback,
+     const DevToolsDispatchHttpRequestParams& params) {
+@@ -1504,7 +1604,9 @@ void DevToolsUIBindings::ShowItemInFolder(const std::string& file_system_path) {
+   if (!file_helper_.IsFileInFileSystem(file_system_path)) {
+     return;
+   }
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   file_helper_.ShowItemInFolder(file_system_path);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::SaveToFile(const std::string& url,
+@@ -1524,8 +1626,12 @@ void DevToolsUIBindings::SaveToFile(const std::string& url,
+   }
+   file_helper_.Save(
+       url, content, save_as, is_base64,
++#if BUILDFLAG(IS_QTWEBENGINE)
++      base::BindOnce(&QtDevToolsSaveListener::SelectFile, web_contents_),
++#else
+       base::BindOnce(&DevToolsSelectFileDialog::SelectFile, web_contents_,
+                      ui::SelectFileDialog::SELECT_SAVEAS_FILE),
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+       base::BindOnce(&DevToolsUIBindings::FileSavedAs,
+                      weak_factory_.GetWeakPtr(), url, is_remote),
+       base::BindOnce(&DevToolsUIBindings::CanceledFileSaveAs,
+@@ -1568,12 +1674,16 @@ void DevToolsUIBindings::AddFileSystem(const std::string& type) {
+     FileSystemAdded("Restricted to local DevTools", nullptr);
+     return;
+   }
++#if BUILDFLAG(IS_QTWEBENGINE)
++  FileSystemAdded("Workspace permissions are unavailable in Qt", nullptr);
++#else
+   file_helper_.AddFileSystem(
+       type,
+       base::BindOnce(&DevToolsSelectFileDialog::SelectFile, web_contents_,
+                      ui::SelectFileDialog::SELECT_FOLDER),
+       base::BindRepeating(&DevToolsUIBindings::HandleDirectoryPermissions,
+                           weak_factory_.GetWeakPtr()));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::RemoveFileSystem(const std::string& file_system_path) {
+@@ -1740,6 +1850,7 @@ void DevToolsUIBindings::SetDevicesDiscoveryConfig(
+     const std::string& port_forwarding_config,
+     bool network_discovery_enabled,
+     const std::string& network_discovery_config) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   std::optional<base::DictValue> parsed_port_forwarding =
+       base::JSONReader::ReadDict(port_forwarding_config,
+                                  base::JSON_PARSE_CHROMIUM_EXTENSIONS);
+@@ -1761,9 +1872,11 @@ void DevToolsUIBindings::SetDevicesDiscoveryConfig(
+                                    network_discovery_enabled);
+   profile_->GetPrefs()->SetList(prefs::kDevToolsTCPDiscoveryConfig,
+                                 *std::move(parsed_network));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::DevicesDiscoveryConfigUpdated() {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   base::DictValue config;
+   config.Set(kConfigDiscoverUsbDevices,
+              profile_->GetPrefs()
+@@ -1792,6 +1905,7 @@ void DevToolsUIBindings::DevicesDiscoveryConfigUpdated() {
+                  ->Clone());
+   CallClientMethod("DevToolsAPI", "devicesDiscoveryConfigChanged",
+                    base::Value(std::move(config)));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::SendPortForwardingStatus(base::Value status) {
+@@ -1800,7 +1914,9 @@ void DevToolsUIBindings::SendPortForwardingStatus(base::Value status) {
+ }
+ 
+ void DevToolsUIBindings::SetDevicesUpdatesEnabled(bool enabled) {
+-#if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt has no Chrome ADB bridge.
++#elif BUILDFLAG(IS_ANDROID)
+   NOTIMPLEMENTED();
+ #else
+   if (devices_updates_enabled_ == enabled) {
+@@ -1849,10 +1965,12 @@ void DevToolsUIBindings::SetDevicesUpdatesEnabled(bool enabled) {
+ 
+ void DevToolsUIBindings::OpenRemotePage(const std::string& browser_id,
+                                         const std::string& url) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   if (!remote_targets_handler_) {
+     return;
+   }
+   remote_targets_handler_->Open(browser_id, url);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::OpenNodeFrontend() {
+@@ -1896,6 +2014,9 @@ void DevToolsUIBindings::GetSyncInformation(DispatchCallback callback) {
+ 
+ base::DictValue DevToolsUIBindings::GetSyncInformationForProfile(
+     Profile* profile) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return base::DictValue().Set("isSyncActive", false);
++#else
+   base::DictValue result;
+   syncer::SyncService* sync_service =
+       SyncServiceFactory::GetForProfile(profile);
+@@ -1938,6 +2059,7 @@ base::DictValue DevToolsUIBindings::GetSyncInformationForProfile(
+   }
+ 
+   return result;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ bool DevToolsUIBindings::GetFeatureStateForDevTools(
+@@ -1956,6 +2078,11 @@ bool DevToolsUIBindings::GetFeatureStateForDevTools(
+ 
+ // static
+ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Chromium has already applied the embedder's command line to FeatureList.
++  const std::string enabled_by_flags;
++  const std::string disabled_by_flags;
++#else
+   base::CommandLine command_line(base::CommandLine::NO_PROGRAM);
+ #if BUILDFLAG(IS_CHROMEOS)
+   PrefService* prefs = profile->GetPrefs();
+@@ -1975,8 +2102,14 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
+   std::string disabled_by_flags =
+       command_line.GetSwitchValueASCII("disable-features");
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   base::DictValue response_dict;
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  response_dict.Set("aidaAvailability", base::DictValue()
++                                               .Set("enabled", false)
++                                               .Set("disallowLogging", true));
++#else
+   AidaClient::Availability availability = AidaClient::CanUseAida(profile);
+ 
+   base::DictValue aida_availability;
+@@ -2179,6 +2312,7 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
+                       std::move(ai_code_completion_styles_dict));
+   }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   response_dict.Set(
+       "devToolsEnableDurableMessages",
+       base::DictValue().Set(
+@@ -2261,6 +2395,7 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
+       base::FeatureList::IsEnabled(::features::kDevToolsVerticalDrawer));
+   response_dict.Set("devToolsFlexibleLayout", std::move(flexible_layout_dict));
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   if (base::FeatureList::IsEnabled(::features::kDevToolsGlobalAiButton)) {
+     base::DictValue global_ai_button_dict;
+     global_ai_button_dict.Set(
+@@ -2291,6 +2426,7 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
+       base::DictValue().Set("enabled", base::FeatureList::IsEnabled(
+                                            ::features::kDevToolsUseGcaApi)));
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   base::DictValue gdp_profiles_availability_dict;
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   gdp_profiles_availability_dict.Set("enabled",
+@@ -2556,7 +2692,9 @@ void DevToolsUIBindings::RecordUserMetricsAction(const std::string& name) {
+ }
+ 
+ void DevToolsUIBindings::RecordNewBadgeUsage(const std::string& feature_name) {
+-#if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt does not use Chrome user education.
++#elif BUILDFLAG(IS_ANDROID)
+   NOTIMPLEMENTED();
+ #else
+ 
+@@ -2587,6 +2725,7 @@ void DevToolsUIBindings::RecordNewBadgeUsage(const std::string& feature_name) {
+ void DevToolsUIBindings::SetChromeFlagInternal(Profile* profile,
+                                                const std::string& flag_name,
+                                                bool value) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #if BUILDFLAG(IS_CHROMEOS)
+   PrefService* prefs = profile->GetPrefs();
+ #else
+@@ -2608,6 +2747,7 @@ void DevToolsUIBindings::SetChromeFlagInternal(Profile* profile,
+       flag_name + flags_ui::kMultiSeparatorChar + (value ? "1" : "2");
+   about_flags::SetFeatureEntryEnabled(flags_storage.get(), internal_flag_name,
+                                       true);
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::SetChromeFlag(const std::string& flag_name,
+@@ -2616,7 +2756,9 @@ void DevToolsUIBindings::SetChromeFlag(const std::string& flag_name,
+ }
+ 
+ void DevToolsUIBindings::RequestRestart() {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   chrome::AttemptRestart();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::MaybeStartLogging() {
+@@ -2630,6 +2772,7 @@ void DevToolsUIBindings::MaybeStartLogging() {
+     if (is_signed_in) {
+       session_tags |= SessionTags::kUserSignedIn;
+     }
++#if !BUILDFLAG(IS_QTWEBENGINE)
+     int gen_ai_settings =
+         profile_->GetPrefs()->GetInteger(prefs::kDevToolsGenAiSettings);
+     if (gen_ai_settings ==
+@@ -2649,6 +2792,7 @@ void DevToolsUIBindings::MaybeStartLogging() {
+       session_tags |= SessionTags::kDevToolsRemoteDebuggingDisabled;
+     }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+     // Log the frontend location explicitly
+     GURL frontend_url = web_contents_->GetVisibleURL();
+     DevToolsFrontendLocation location =
+@@ -2901,13 +3045,19 @@ void DevToolsUIBindings::HandleDirectoryPermissions(
+     const std::string& directory_path,
+     const std::u16string& message,
+     DevToolsInfoBarDelegate::Callback callback) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Never grant persistent access without an explicit confirmation UI.
++  std::move(callback).Run(false);
++#else
+   if (base::FeatureList::IsEnabled(::features::kDevToolsNewPermissionDialog)) {
+     ShowDirectoryPermissionDialog(directory_path, std::move(callback));
+   } else {
+     ShowDevToolsInfoBar(message, std::move(callback));
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsUIBindings::ShowDevToolsInfoBar(
+     const std::u16string& message,
+     DevToolsInfoBarDelegate::Callback callback) {
+@@ -3003,13 +3153,14 @@ void DevToolsUIBindings::OnPermissionDialogResult(
+   std::move(callback).Run(result == permissions::PermissionAction::GRANTED);
+ }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+   // Remote frontends are untrusted: do not expose the installed extension
+   // inventory/policies or grant extension origins to their process.
+   if (!is_local_frontend_) {
+     return;
+   }
+-#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE) && !BUILDFLAG(IS_QTWEBENGINE)
+   const extensions::ExtensionRegistry* registry =
+       extensions::ExtensionRegistry::Get(profile_->GetOriginalProfile());
+   if (!registry) {
+@@ -3077,6 +3228,7 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+ }
+ 
+ void DevToolsUIBindings::UpdateOriginsForbiddenForExtensions() {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   if (!is_local_frontend_) {
+     return;
+   }
+@@ -3105,6 +3257,7 @@ void DevToolsUIBindings::UpdateOriginsForbiddenForExtensions() {
+   CallClientMethod("DevToolsAPI", "setOriginsForbiddenForExtensions",
+                    base::Value(std::move(forbidden_origins)));
+ #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::OnTemplateURLServiceChanged() {
+@@ -3115,7 +3268,9 @@ void DevToolsUIBindings::OnTemplateURLServiceChanged() {
+ }
+ 
+ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   template_url_service_observation_.Reset();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+@@ -3144,10 +3299,12 @@ void DevToolsUIBindings::OnShutdown(extensions::ExtensionRegistry* registry) {
+ 
+ void DevToolsUIBindings::RegisterExtensionsAPI(const std::string& origin,
+                                                const std::string& script) {
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   if (!is_local_frontend_) {
+     return;
+   }
+   extensions_api_[origin + "/"] = script;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ namespace {
+@@ -3164,6 +3321,9 @@ void ShowSurveyCallback(DevToolsUIBindings::DispatchCallback callback,
+ 
+ void DevToolsUIBindings::ShowSurvey(DispatchCallback callback,
+                                     const std::string& trigger) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  ShowSurveyCallback(std::move(callback), false);
++#else
+   HatsService* hats_service =
+       HatsServiceFactory::GetForProfile(profile_->GetOriginalProfile(), true);
+   if (!hats_service) {
+@@ -3176,19 +3336,25 @@ void DevToolsUIBindings::ShowSurvey(DispatchCallback callback,
+       base::BindOnce(ShowSurveyCallback, std::move(split_callback.first), true),
+       base::BindOnce(ShowSurveyCallback, std::move(split_callback.second),
+                      false));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::CanShowSurvey(DispatchCallback callback,
+                                        const std::string& trigger) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  const bool can_show = false;
++#else
+   HatsService* hats_service =
+       HatsServiceFactory::GetForProfile(profile_->GetOriginalProfile(), true);
+   bool can_show = hats_service ? hats_service->CanShowSurvey(trigger) : false;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   base::DictValue response_dict;
+   response_dict.Set("canShowSurvey", can_show);
+   base::Value response = base::Value(std::move(response_dict));
+   std::move(callback).Run(&response);
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ bool DevToolsUIBindings::EnsureAidaClientAvailable() {
+   if (!can_access_aida_ || AidaClient::CanUseAida(profile_).blocked) {
+     return false;
+@@ -3199,6 +3365,7 @@ bool DevToolsUIBindings::EnsureAidaClientAvailable() {
+   return true;
+ }
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ void DevToolsUIBindings::HandleAidaClientUnavailable(
+     DispatchCallback callback) {
+   base::DictValue response_dict;
+@@ -3210,6 +3377,9 @@ void DevToolsUIBindings::HandleAidaClientUnavailable(
+ void DevToolsUIBindings::DoAidaConversation(DispatchCallback callback,
+                                             const std::string& request,
+                                             int stream_id) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  HandleAidaClientUnavailable(std::move(callback));
++#else
+   if (!EnsureAidaClientAvailable()) {
+     HandleAidaClientUnavailable(std::move(callback));
+     return;
+@@ -3217,10 +3387,14 @@ void DevToolsUIBindings::DoAidaConversation(DispatchCallback callback,
+   aida_client_->PrepareRequestOrFail(base::BindOnce(
+       &DevToolsUIBindings::OnAidaConversationRequest, base::Unretained(this),
+       std::move(callback), stream_id, request, base::TimeDelta()));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::AidaCodeComplete(DispatchCallback callback,
+                                           const std::string& request) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  HandleAidaClientUnavailable(std::move(callback));
++#else
+   if (!EnsureAidaClientAvailable()) {
+     HandleAidaClientUnavailable(std::move(callback));
+     return;
+@@ -3229,10 +3403,14 @@ void DevToolsUIBindings::AidaCodeComplete(DispatchCallback callback,
+       &DevToolsUIBindings::OnAidaRequest, base::Unretained(this),
+       GURL(AidaClient::kCompleteCodeUrl),
+       "DevTools.AidaCodeCompleteResponseTime", std::move(callback), request));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::RegisterAidaClientEvent(DispatchCallback callback,
+                                                  const std::string& request) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  HandleAidaClientUnavailable(std::move(callback));
++#else
+   if (!EnsureAidaClientAvailable()) {
+     HandleAidaClientUnavailable(std::move(callback));
+     return;
+@@ -3242,6 +3420,7 @@ void DevToolsUIBindings::RegisterAidaClientEvent(DispatchCallback callback,
+                      GURL(AidaClient::kRegisterClientEventUrl),
+                      "DevTools.RegisterAidaClientEventResponseTime",
+                      std::move(callback), request));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ void DevToolsUIBindings::SetDelegate(Delegate* delegate) {
+@@ -3281,6 +3460,10 @@ void DevToolsUIBindings::AttachViaBrowserTarget(
+ }
+ 
+ void DevToolsUIBindings::Detach() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  frontend_host_.reset();
++  has_previous_frontend_host_ = false;
++#endif
+   if (agent_host_.get()) {
+     agent_host_->DetachClient(this);
+   }
+@@ -3362,11 +3545,25 @@ void DevToolsUIBindings::CallClientMethodImpl(
+ void DevToolsUIBindings::ReadyToCommitNavigation(
+     content::NavigationHandle* navigation_handle) {
+   if (navigation_handle->IsInPrimaryMainFrame()) {
++#if BUILDFLAG(IS_QTWEBENGINE)
++    // Qt keeps the binding across reloads. Bind the new document to a new
++    // receiver, retaining the original opener and local-frontend restrictions.
++    if (!navigation_handle->IsSameDocument()) {
++      has_previous_frontend_host_ = frontend_host_ && is_local_frontend_;
++      frontend_host_.reset();
++    }
++#endif
+     if (frontend_loaded_ && agent_host_.get()) {
+       agent_host_->DetachClient(this);
+       InnerAttach();
+     }
++#if BUILDFLAG(IS_QTWEBENGINE)
++    if (!agent_host_ || !IsValidFrontendURL(navigation_handle->GetURL())) {
++      has_previous_frontend_host_ = false;
++      is_local_frontend_ = false;
++#else
+     if (!IsValidFrontendURL(navigation_handle->GetURL())) {
++#endif
+       LOG(ERROR) << "Attempt to navigate to an invalid DevTools front-end URL: "
+                  << navigation_handle->GetURL().spec();
+       frontend_host_.reset();
+diff --git a/chrome/browser/devtools/devtools_ui_bindings.h b/chrome/browser/devtools/devtools_ui_bindings.h
+index 187f576702d03c92ce4f08138db514fe93e7a511..24bc827640409e020f41d66adc16d3db5e2ccfce 100644
+--- a/chrome/browser/devtools/devtools_ui_bindings.h
++++ b/chrome/browser/devtools/devtools_ui_bindings.h
+@@ -152,6 +152,12 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+   content::WebContents* web_contents() { return web_contents_; }
+   Profile* profile() { return profile_; }
+   content::DevToolsAgentHost* agent_host() { return agent_host_.get(); }
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // Qt owns one binding per inspector, independently of WebUI lifetime.
++  base::WeakPtr<DevToolsUIBindings> GetWeakPtr() {
++    return weak_factory_.GetWeakPtr();
++  }
++#endif
+   bool IsTrustedLocalFrontend() const {
+     return frontend_host_ != nullptr && is_local_frontend_;
+   }
+@@ -195,6 +201,7 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+     ReadyToCommitNavigation(navigation_handle);
+   }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   void ShowDevToolsInfoBarForTesting(
+       const std::u16string& message,
+       DevToolsInfoBarDelegate::Callback callback) {
+@@ -205,6 +212,7 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+       const std::string& directory_path,
+       DevToolsInfoBarDelegate::Callback callback);
+ 
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   static base::DictValue GetSyncInformationForProfile(Profile* profile);
+ 
+  protected:
+@@ -526,8 +534,10 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+ 
+   bool devices_updates_enabled_;
+   bool frontend_loaded_;
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   std::unique_ptr<DevToolsTargetsUIHandler> remote_targets_handler_;
+   std::unique_ptr<PortForwardingStatusSerializer> port_status_serializer_;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   PrefChangeRegistrar pref_change_registrar_;
+   std::unique_ptr<DevToolsEmbedderMessageDispatcher>
+       embedder_message_dispatcher_;
+@@ -540,8 +550,10 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+   using ExtensionsAPIs = std::map<std::string, std::string>;
+   ExtensionsAPIs extensions_api_;
+   std::string initial_target_id_;
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
+       template_url_service_observation_{this};
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   base::ScopedObservation<extensions::ExtensionRegistry,
+                           extensions::ExtensionRegistryObserver>
+@@ -552,8 +564,10 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+   DevToolsSettings settings_;
+   base::TimeTicks session_start_time_;
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   std::unique_ptr<AidaClient> aida_client_;
+   bool can_access_aida_ = false;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   std::unique_ptr<DevToolsHttpServiceRegistry> http_service_registry_;
+ 
+diff --git a/chrome/browser/ui/webui/devtools/devtools_ui.cc b/chrome/browser/ui/webui/devtools/devtools_ui.cc
+index 4f1c25cc410dbe9f5af25e03535b5bc86c7e59c2..838322bcdf8ca6c2f5c95a032e9887aff75b4055 100644
+--- a/chrome/browser/ui/webui/devtools/devtools_ui.cc
++++ b/chrome/browser/ui/webui/devtools/devtools_ui.cc
+@@ -68,32 +68,51 @@ bool DevToolsUI::IsFrontendResourceURL(const GURL& url) {
+ }
+ 
+ DevToolsUI::DevToolsUI(content::WebUI* web_ui)
++#if BUILDFLAG(IS_QTWEBENGINE)
++    : WebUIController(web_ui) {
++#else
+     : WebUIController(web_ui), bindings_(web_ui->GetWebContents()) {
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   web_ui->SetBindings(content::BindingsPolicySet());
+   content::BrowserContext* browser_context =
+       web_ui->GetWebContents()->GetBrowserContext();
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // WebUIControllerFactoryQt accepts only the bundled inspector URL.
++  // DevToolsFrontendQt attaches its client before navigating. Creating a
++  // second binding here would take ReadyToCommitNavigation from that client.
++  auto* inspector = DevToolsUIBindings::ForWebContents(web_ui->GetWebContents());
++  if (inspector && inspector->agent_host()) {
++    bindings_ = inspector->GetWeakPtr();
++#else
+   Profile* profile = Profile::FromBrowserContext(browser_context);
+   if (IsInspectionAllowed(profile,
+                           static_cast<content::WebContents*>(nullptr))) {
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+     auto factory = browser_context->GetDefaultStoragePartition()
+                        ->GetURLLoaderFactoryForBrowserProcess();
+     content::URLDataSource::Add(
+         browser_context,
+         std::make_unique<DevToolsDataSource>(factory,
+                                              chrome::kChromeUIDevToolsHost));
++#if !BUILDFLAG(IS_QTWEBENGINE)
+     content::URLDataSource::Add(
+         browser_context,
+         std::make_unique<DevToolsDataSource>(
+             std::move(factory), chrome::kChromeUIDevToolsRemoteHost));
+     content::URLDataSource::Add(browser_context,
+                                 std::make_unique<ThemeSource>(profile));
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+   }
+ }
+ 
+ DevToolsUI::~DevToolsUI() = default;
+ 
+ content::WebUIController::TrustPolicy DevToolsUI::GetTrustPolicy() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return bindings_ && bindings_->agent_host() && bindings_->IsTrustedLocalFrontend()
++#else
+   return bindings_.IsTrustedLocalFrontend()
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+              ? content::WebUIController::TrustPolicy::kTrusted
+              : content::WebUIController::TrustPolicy::kUntrusted;
+ }
+diff --git a/chrome/browser/ui/webui/devtools/devtools_ui.h b/chrome/browser/ui/webui/devtools/devtools_ui.h
+index 73568118e82851b12974af09382c6b671f6a542b..d1ab762c2afdb602f0fd523f6daead9a6308d6b0 100644
+--- a/chrome/browser/ui/webui/devtools/devtools_ui.h
++++ b/chrome/browser/ui/webui/devtools/devtools_ui.h
+@@ -25,7 +25,11 @@ class DevToolsUI : public content::WebUIController {
+   TrustPolicy GetTrustPolicy() override;
+ 
+  private:
++#if BUILDFLAG(IS_QTWEBENGINE)
++  base::WeakPtr<DevToolsUIBindings> bindings_;
++#else
+   DevToolsUIBindings bindings_;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_WEBUI_DEVTOOLS_DEVTOOLS_UI_H_

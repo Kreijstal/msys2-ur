@@ -19,6 +19,25 @@
 #include <atomic>
 #include <memory>
 
+class InspectorPage : public QWebEnginePage
+{
+public:
+    using QWebEnginePage::QWebEnginePage;
+    QString destination;
+    QString suggestion;
+    int saves = 0;
+
+    QStringList chooseFiles(FileSelectionMode mode, const QStringList &oldFiles,
+                            const QStringList &) override
+    {
+        if (mode != FileSelectSave)
+            return {};
+        ++saves;
+        suggestion = oldFiles.value(0);
+        return destination.isEmpty() ? QStringList() : QStringList{destination};
+    }
+};
+
 class ProfileTest : public QObject
 {
     Q_OBJECT
@@ -165,6 +184,77 @@ private slots:
         permission.reset();
         QCOMPARE(profile->queryPermission(origin, type).state(), State::Ask);
         QVERIFY(profile->listPermissionsForOrigin(origin).isEmpty());
+    }
+
+    void devTools()
+    {
+        QWebEngineProfile profile;
+        QWebEnginePage page(&profile);
+        InspectorPage inspector(&profile);
+        QVERIFY(load(page, "/inspected"));
+        const bool control = qEnvironmentVariableIsSet("QT_PROBE_CONTROL");
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            QSignalSpy loaded(&inspector, &QWebEnginePage::loadFinished);
+            page.setDevToolsPage(&inspector);
+            QCOMPARE(page.devToolsPage(), &inspector);
+            QCOMPARE(inspector.inspectedPage(), &page);
+            QVERIFY(loaded.size() || loaded.wait(30000));
+            QVERIFY(loaded.last().first().toBool());
+            QCOMPARE(inspector.url(), QUrl("devtools://devtools/bundled/inspector.html"));
+            // Exercise the real embedder callback across both attachments.
+            const auto marker = QString("inspector-%1").arg(attempt);
+            inspector.runJavaScript(QString(R"(
+                DevToolsAPI.sendMessageToEmbedder("getPreferences", [], prefs => {
+                    if (prefs && typeof prefs === "object")
+                        document.title = "%1";
+                });
+            )").arg(marker));
+            QTRY_COMPARE_WITH_TIMEOUT(inspector.title(), marker, 15000);
+            if (!control && !attempt) {
+                inspector.runJavaScript(R"(
+                    const ask = (name, args = []) => new Promise(resolve =>
+                        DevToolsAPI.sendMessageToEmbedder(name, args, resolve));
+                    const req = {service: "aidaService", path: "/invalid", method: "POST"};
+                    Promise.all([ask("getHostConfig"), ask("getSyncInformation"),
+                                 ask("canShowSurvey", ["probe"]),
+                                 ask("dispatchHttpRequest", [req]),
+                                 ask("dispatchHttpRequest", [{...req, streamId: 37}])])
+                        .then(([cfg, sync, survey, normal, stream]) => {
+                            if (cfg.isOffTheRecord && cfg.aidaAvailability.enabled === false &&
+                                sync.isSyncActive === false && survey.canShowSurvey === false &&
+                                normal.error === "Service not found" && stream.error === normal.error)
+                                document.title = "services-unavailable";
+                        });
+                )");
+                QTRY_COMPARE_WITH_TIMEOUT(inspector.title(), QString("services-unavailable"), 10000);
+                inspector.destination = directory.filePath("chosen.txt");
+                inspector.runJavaScript(R"(
+                    DevToolsAPI.sendMessageToEmbedder("save",
+                        ['https://example.invalid/suggested.txt', "saved", true, false]);
+                )");
+                QTRY_COMPARE_WITH_TIMEOUT(inspector.saves, 1, 10000);
+                QCOMPARE(inspector.suggestion, QString("suggested.txt"));
+                QFile saved(inspector.destination);
+                QTRY_COMPARE_WITH_TIMEOUT(saved.size(), qint64(5), 10000);
+                QVERIFY(saved.open(QIODevice::ReadOnly));
+                QCOMPARE(saved.readAll(), QByteArray("saved"));
+                saved.close();
+                inspector.destination.clear();
+                inspector.runJavaScript(R"(
+                    DevToolsAPI.canceledSaveURL = () => document.title = "save-canceled";
+                    DevToolsAPI.sendMessageToEmbedder("save",
+                        ['https://example.invalid/suggested.txt', "overwrite", true, false]);
+                )");
+                QTRY_COMPARE_WITH_TIMEOUT(inspector.title(), QString("save-canceled"), 10000);
+                QCOMPARE(inspector.saves, 2);
+                QVERIFY(saved.open(QIODevice::ReadOnly));
+                QCOMPARE(saved.readAll(), QByteArray("saved"));
+            }
+            page.setDevToolsPage(nullptr);
+            QVERIFY(!page.devToolsPage());
+            QVERIFY(!inspector.inspectedPage());
+        }
+        QVERIFY(load(page, "/after-inspector"));
     }
 
     void findAndPrint()
