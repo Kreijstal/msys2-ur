@@ -356,6 +356,100 @@ class ApplicationStaging(unittest.TestCase):
 
 
 class ElectronBuild(unittest.TestCase):
+    def test_frontend_object_inputs(self):
+        names = [
+            "obj/electron/chromium_src/chrome/accessibility_ui.o",
+            "obj/electron/electron_lib/accessibility_ui.o",
+        ]
+        inputs = "\n".join(names + [
+            "obj/electron/electron_app/electron.rc.o", "obj/chrome/main.o", "gen/test.cc"
+        ])
+        self.assertEqual(check_electron.frontend_objects(inputs), names)
+        for bad in ("", inputs + "\n" + names[0], "obj/electron/../../bad.o"):
+            with self.assertRaises(ValueError):
+                check_electron.frontend_objects(bad)
+
+    def test_frontend_linker_names(self):
+        symbols = (
+            "0000 T _ZN8electron3FooC1Ev\n"
+            "     U _ZN8electron3FooC1Ev\n"
+            "     U _ZN8electron3FooC2Ev\n"
+        )
+        self.assertEqual(check_electron.external_symbols(symbols), ["_ZN8electron3FooC2Ev"])
+
+    def test_exact_v8_imports(self):
+        names = ["__imp__ZN2v81aEv", "_ZN2v81bEv", "_ZN4node1cEv"]
+        symbols = ["v8::a()", "v8::b()", "node::c()"]
+        with patch("builtins.print"):
+            check_electron.check_v8_references(names, symbols, set(names[:2]))
+        for missing in names[:2]:
+            provided = set(names) - {missing}
+            provided.add(missing.removeprefix("__imp_") if missing == names[0] else "__imp_" + missing)
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "SDK"):
+                check_electron.check_v8_references(names, symbols, provided)
+        with self.assertRaisesRegex(ValueError, "No direct V8"):
+            check_electron.check_v8_references(names[1:], symbols[1:], set(names))
+
+    def test_frontend_internal_references(self):
+        names = (
+            "electron::ElectronBrowserClient::ElectronBrowserClient()",
+            "electron::ElectronRendererClient::ElectronRendererClient()",
+            "electron::api::BrowserWindow::BrowserWindow(gin::Arguments*)",
+            "electron::SerializedValue::SerializedValue()",
+            "electron::mojom::ElectronApiIPCProxy::Invoke(bool)",
+            "node::mojom::NodeServiceProxy::Initialize()",
+            "ImpressionEvent::ImpressionEvent()",
+            "IsWindowSharingBlockedByDataProtection(content::DesktopMediaID const&)",
+            "SpellingRequest::CombineResults()",
+            "printing::PrintJob::StartPrinting()",
+        )
+        symbols = "".join(f"0000 T {name}\n" for name in names)
+        with patch.object(check_electron, "check_electron_startup") as startup:
+            check_electron.check_frontend(symbols, ["content::ContentMain()"])
+            startup.assert_called_once_with(symbols)
+            for name in names:
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                    check_electron.check_frontend(symbols.replace(name, ""), [])
+            for prefix in ("electron", "gin_helper", "asar", "node::mojom"):
+                with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, "Unresolved"):
+                    check_electron.check_frontend(symbols, [f"{prefix}::Missing()"])
+
+    def test_windows_startup_link(self):
+        definitions = (
+            "wWinMain",
+            "electron::CheckCommandLineArguments(std::vector<int>)",
+            "electron::ElectronCommandLine::Init(int, wchar_t const* const*)",
+            "electron::fuses::IsRunAsNodeEnabled()",
+            "electron::ElectronContentClient::ElectronContentClient()",
+            "electron::ElectronMainDelegate::BasicStartupComplete()",
+            "electron::ElectronBindings::BindProcess(v8::Isolate*)",
+            "electron::JavascriptEnvironment::JavascriptEnvironment(uv_loop_s*)",
+            "electron::NodeBindings::Create(uv_loop_s*)",
+            "electron::NodeBindings::CreateEnvironment(v8::Isolate*)",
+            "electron::NodeBindingsWin::PollEvents()",
+            "electron::NodeMain()",
+            "electron::NodeService::Initialize(node::mojom::NodeServiceParams)",
+        )
+        references = (
+            "content::ContentMain(content::ContentMainParams)",
+            "node::InitializeOncePerProcess(std::vector<std::string>)",
+            "node::LoadEnvironment(node::Environment*)",
+            "node::SpinEventLoop(node::Environment*)",
+            "node::TearDownOncePerProcess()",
+        )
+        symbols = "".join(f"0000 T {name}\n" for name in definitions)
+        symbols += "".join(f"     U {name}\n" for name in references)
+        check_objects.check_electron_startup(symbols)
+        for name in (*definitions, *references):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check_objects.check_electron_startup(symbols.replace(name, ""))
+        with self.assertRaisesRegex(ValueError, "wWinMain"):
+            check_objects.check_electron_startup(symbols.replace("wWinMain", "wWinMainCRTStartup"))
+        with self.assertRaisesRegex(ValueError, "Init"):
+            check_objects.check_electron_startup(
+                symbols + "     U electron::ElectronCommandLine::Init(int, char**)\n"
+            )
+
     def test_single_implementation(self):
         paths = set(check_electron.REQUIRED)
         with self.assertRaisesRegex(ValueError, "Missing Blink"):

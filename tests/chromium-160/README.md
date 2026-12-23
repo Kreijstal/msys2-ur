@@ -193,6 +193,18 @@ python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --fron
 python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --frontend --syntax-only
 ```
 
+Check Electron's Windows launcher, browser startup and Node mode with a
+12-object partial link. After compiling Electron's own objects, the
+second command links all the C++ inputs under `obj/electron`, checks for
+unresolved frontend calls and verifies V8 references against the installed
+import libraries. The larger test uses existing objects only. To check a
+separate build, pass `--objects DIR` with the same `obj/electron` layout.
+
+```sh
+python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --electron-startup
+python -B -u tests/chromium-160/check_electron.py "$electron/out" --link-frontend --prefix "$MINGW_PREFIX"
+```
+
 Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories`
 to compile five objects and link them with `ld -r`. The test checks that
 Qt creates the embedded view, Chromium supplies the Windows font list and
