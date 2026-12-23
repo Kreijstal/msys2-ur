@@ -399,6 +399,23 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_spellcheck(self):
+        names = (
+            "SpellCheckHostChromeImpl::RequestTextCheck(",
+            "SpellCheckHostChromeImpl::InitializeDictionaries(",
+            "SpellcheckService::GetDictionaries(",
+            "SpellingRequest::SpellingRequest(PlatformSpellChecker*",
+            "SpellingRequest::CombineResults(",
+            "SpellingRequest::~SpellingRequest(",
+        )
+        symbols = "".join(f" T {name})\n" for name in names)
+        check_objects.check_qt_spellcheck(symbols)
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "definition"):
+                check_objects.check_qt_spellcheck(symbols.replace(name, ""))
+        with self.assertRaisesRegex(ValueError, "Unresolved"):
+            check_objects.check_qt_spellcheck(symbols + " U SpellingRequest::Start()\n")
+
     def test_windows_qt_push_services(self):
         names = (
             "QtWebEngineCore::ProfileQt::GetPushMessagingService",
@@ -1103,8 +1120,10 @@ class LinkGraph(unittest.TestCase):
 
     def test_qt_profile_and_permission_objects(self):
         provider = "obj/components/os_crypt/async/browser/dpapi_key_provider/dpapi_key_provider.o"
+        spelling = "obj/qtcore/qtwebengine_spellcheck_sources/"
         rule = (
             "build ./QtWebEngineCore.dll: solink "
+            + f"{spelling}spell_check_host_chrome_impl.o {spelling}spelling_request.o "
             + provider
             + " "
             + " ".join(
@@ -1126,6 +1145,11 @@ class LinkGraph(unittest.TestCase):
             )
         )
         check_graph.check_qt_objects(rule)
+        for name in ("spell_check_host_chrome_impl", "spelling_request"):
+            path = f"{spelling}{name}.o"
+            for bad in (rule.replace(path, "") + " | " + path, rule + " " + path):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "spellcheck"):
+                    check_graph.check_qt_objects(bad)
         for bad in (
             rule.replace(provider, "") + " | " + provider,
             rule + " " + provider,

@@ -119,7 +119,15 @@ PRODUCTS = {
             "browser_accessibility",
             "browser_accessibility_manager",
         ),
-        "qtcore/qtwebengine_spellcheck_sources": ("spellcheck_service",),
+        "qtcore/qtwebengine_spellcheck_sources": (
+            "spell_check_host_chrome_impl",
+            "spell_check_initialization_host_impl",
+            "spellcheck_custom_dictionary",
+            "spellcheck_factory",
+            "spellcheck_hunspell_dictionary",
+            "spellcheck_service",
+            "spelling_request",
+        ),
         "chrome/browser/profiles/profile": (
             "profile",
             "profile_selections",
@@ -318,6 +326,8 @@ QT_PRINTING = (
 )
 
 
+QT_SPELLCHECK = PRODUCTS["qt"]["qtcore/qtwebengine_spellcheck_sources"]
+
 QT_ACCESSIBILITY = (
     "ax_inspect_factory",
     "ax_api_type",
@@ -484,6 +494,22 @@ def check_qt_push(symbols):
     ):
         if f" U {symbol}" in symbols:
             raise ValueError(f"Qt push requires Chrome desktop symbol {symbol}")
+
+
+def check_qt_spellcheck(symbols):
+    """The Windows host instantiates SpellingRequest for local text checks."""
+    for symbol in (
+        "SpellCheckHostChromeImpl::RequestTextCheck(",
+        "SpellCheckHostChromeImpl::InitializeDictionaries(",
+        "SpellcheckService::GetDictionaries(",
+        "SpellingRequest::SpellingRequest(PlatformSpellChecker*",
+        "SpellingRequest::CombineResults(",
+        "SpellingRequest::~SpellingRequest(",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt spellcheck definition for {symbol}")
+    if " U SpellingRequest::" in symbols:
+        raise ValueError("Unresolved Qt spelling request")
 
 
 def check_qt_accessibility(symbols):
@@ -950,6 +976,11 @@ def main():
         help="Link Qt's extension providers, generated registries, schemas and handlers",
     )
     selection.add_argument(
+        "--qt-spellcheck",
+        action="store_true",
+        help="Link Qt's Windows spellcheck host, dictionaries and request handler",
+    )
+    selection.add_argument(
         "--qt-accessibility",
         action="store_true",
         help="Link Qt and Chromium accessibility factories, WebUI and spellchecking",
@@ -975,6 +1006,7 @@ def main():
         ("qt-services", QT_SERVICES),
         ("qt-extensions", QT_EXTENSIONS),
         ("qt-push", QT_PUSH),
+        ("qt-spellcheck", QT_SPELLCHECK),
         ("qt-accessibility", QT_ACCESSIBILITY),
         ("qt-devtools", QT_DEVTOOLS),
         ("qt-printing", QT_PRINTING),
@@ -1030,6 +1062,8 @@ def main():
         link_qt_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
     if args.qt_push:
         link_qt_objects(dest, QT_PUSH, "qt-push", check_qt_push)
+    if args.qt_spellcheck:
+        link_qt_objects(dest, QT_SPELLCHECK, "qt-spellcheck", check_qt_spellcheck)
     if args.qt_accessibility:
         link_qt_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
     if args.qt_devtools:
