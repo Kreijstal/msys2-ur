@@ -401,6 +401,39 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_accessibility(self):
+        definitions = (
+            "content::AXInspectFactory::CreateBlinkFormatter()",
+            "content::AXInspectFactory::CreatePlatformFormatter()",
+            "content::AXInspectFactory::CreateFormatter(...)",
+            "content::AXInspectFactory::CreateRecorder(...)",
+            "content::AXInspectFactory::SupportedApis()",
+            "content::AXInspectFactory::DefaultPlatformFormatterType()",
+            "content::AXInspectFactory::DefaultPlatformRecorderType()",
+            "ui::BrowserAccessibility::Create(...)",
+            "ui::BrowserAccessibilityManager::Create(ui::AXTreeUpdate const&, ...)",
+            "ui::BrowserAccessibilityManager::Create(ui::AXNodeIdDelegate&, ...)",
+            "ui::BrowserAccessibilityManagerQt::BrowserAccessibilityManagerQt(...)",
+            "QtWebEngineCore::BrowserAccessibilityQt::BrowserAccessibilityQt(...)",
+            "AccessibilityUIMessageHandler::HandleRequestWebContentsTree(...)",
+            "Profile::IsRegularProfile() const",
+            "SpellcheckService::SpellcheckService(...)",
+        )
+        symbols = "".join(f"0000 T {name}\n" for name in definitions)
+        check_objects.check_qt_accessibility(symbols)
+        for name in definitions:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_accessibility(symbols.replace(name, ""))
+        for name in (
+            "ForEachCurrentBrowserWindowInterfaceOrderedByActivation(...)",
+            "WindowMetadataController::From(...)",
+            "profiles::IsRegularUserProfile(...)",
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                ValueError, "Chrome desktop"
+            ):
+                check_objects.check_qt_accessibility(symbols + f"     U {name}\n")
+
     def test_windows_qt_devtools(self):
         definitions = (
             "QtWebEngineCore::DevToolsFrontendQt::Show(...)",

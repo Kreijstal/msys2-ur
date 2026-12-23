@@ -112,7 +112,14 @@ PRODUCTS = {
         "cc/mojom/shared_mojom_traits": ("render_frame_metadata_mojom_traits",),
         "extensions/common/common": ("url_pattern",),
         "components/user_prefs/user_prefs": ("user_prefs",),
-        "content/public/browser/browser_sources": ("web_contents_delegate",),
+        "content/public/browser/browser_sources": ("web_contents_delegate", "ax_inspect_factory"),
+        "ui/accessibility/platform/platform": (
+            "ax_api_type",
+            "ax_platform_node",
+            "browser_accessibility",
+            "browser_accessibility_manager",
+        ),
+        "qtcore/qtwebengine_spellcheck_sources": ("spellcheck_service",),
         "chrome/browser/profiles/profile": (
             "profile",
             "profile_selections",
@@ -120,6 +127,7 @@ PRODUCTS = {
             "refcounted_profile_keyed_service_factory",
         ),
         "qtcore/qtwebengine_sources": (
+            "accessibility_ui",
             "printer_query",
             "print_job",
             "print_job_manager",
@@ -133,6 +141,8 @@ PRODUCTS = {
             "plugin_info_host_qt",
             "plugin_service_filter_qt",
             "browser_accessibility_qt",
+            "browser_accessibility_manager_qt",
+            "accessibility_activation_observer",
             "accessibility_tree_formatter_qt",
             "client_hints",
             "extension_host_delegate_qt",
@@ -306,6 +316,52 @@ QT_PRINTING = (
     "print_view_manager_qt",
     "print_web_view_helper_delegate_qt",
 )
+
+
+QT_ACCESSIBILITY = (
+    "ax_inspect_factory",
+    "ax_api_type",
+    "ax_platform_node",
+    "browser_accessibility",
+    "browser_accessibility_manager",
+    "accessibility_activation_observer",
+    "accessibility_tree_formatter_qt",
+    "browser_accessibility_qt",
+    "browser_accessibility_manager_qt",
+    "accessibility_ui",
+    "profile",
+    "spellcheck_service",
+)
+
+
+def check_qt_accessibility(symbols):
+    """Keep the Chromium entry points, Qt providers and both manager overloads."""
+    for symbol in (
+        "content::AXInspectFactory::CreateBlinkFormatter(",
+        "content::AXInspectFactory::CreatePlatformFormatter(",
+        "content::AXInspectFactory::CreateFormatter(",
+        "content::AXInspectFactory::CreateRecorder(",
+        "content::AXInspectFactory::SupportedApis(",
+        "content::AXInspectFactory::DefaultPlatformFormatterType(",
+        "content::AXInspectFactory::DefaultPlatformRecorderType(",
+        "ui::BrowserAccessibility::Create(",
+        "ui::BrowserAccessibilityManager::Create(ui::AXTreeUpdate const&",
+        "ui::BrowserAccessibilityManager::Create(ui::AXNodeIdDelegate&",
+        "ui::BrowserAccessibilityManagerQt::BrowserAccessibilityManagerQt(",
+        "QtWebEngineCore::BrowserAccessibilityQt::BrowserAccessibilityQt(",
+        "AccessibilityUIMessageHandler::HandleRequestWebContentsTree(",
+        "Profile::IsRegularProfile(",
+        "SpellcheckService::SpellcheckService(",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt accessibility definition for {symbol}")
+    for symbol in (
+        "ForEachCurrentBrowserWindowInterfaceOrderedByActivation(",
+        "WindowMetadataController::",
+        "profiles::IsRegularUserProfile(",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt requires Chrome desktop symbol {symbol}")
 
 
 def check_qt_devtools(symbols):
@@ -730,6 +786,11 @@ def main():
         help="Compile and partially link Qt profile, sign-in and WebRTC services",
     )
     selection.add_argument(
+        "--qt-accessibility",
+        action="store_true",
+        help="Link Qt and Chromium accessibility factories, WebUI and spellchecking",
+    )
+    selection.add_argument(
         "--qt-devtools",
         action="store_true",
         help="Compile and partially link Qt's inspector and Chromium DevTools",
@@ -748,6 +809,7 @@ def main():
     for flag, sources in (
         ("qt-factories", QT_FACTORIES),
         ("qt-services", QT_SERVICES),
+        ("qt-accessibility", QT_ACCESSIBILITY),
         ("qt-devtools", QT_DEVTOOLS),
         ("qt-printing", QT_PRINTING),
     ):
@@ -796,6 +858,8 @@ def main():
         link_qt_factories(dest)
     if args.qt_services:
         link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
+    if args.qt_accessibility:
+        link_qt_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
     if args.qt_devtools:
         link_qt_objects(dest, QT_DEVTOOLS, "qt-devtools", check_qt_devtools)
     if args.qt_printing:

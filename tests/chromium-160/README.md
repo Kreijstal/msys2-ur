@@ -200,6 +200,11 @@ delegate, WebUI, frontend navigation, file helper and HTTP dispatcher
 are present without pulling in Chrome desktop services. The profile test
 checks the actual inspector after the WebEngine DLL has been built.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-accessibility`
+to check the Qt accessibility factories alongside Chromium's tree and
+manager code. It also checks the accessibility page and spellchecker
+against the Qt profile.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that
