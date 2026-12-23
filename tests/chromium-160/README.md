@@ -182,6 +182,13 @@ drag data provider, and only the three-argument Vulkan factory is defined.
 It also checks the Qt and Win32 backend references for hardware Vulkan
 and SwiftShader.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services`
+to check the profile, sign-in and WebRTC objects together. The test
+requires the Chromium network callback helper, profile metrics factory
+and both OAuth feature definitions. It rejects references to Chrome's
+desktop profile manager, global browser process and account services
+that Qt does not provide.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that

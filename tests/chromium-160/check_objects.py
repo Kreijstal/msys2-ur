@@ -240,6 +240,67 @@ QT_FACTORIES = (
 )
 
 
+# Keep the two features.cc inputs distinct in private-check as well as GN.
+QT_SERVICES = {
+    name: f"obj/qtcore/qtwebengine_sources/{name}.o"
+    for name in (
+        "chrome_signin_client",
+        "chrome_signin_client_factory",
+        "force_signin_verifier",
+        "identity_manager_factory",
+        "profile_metrics_service_factory",
+        "wait_for_network_callback_helper_chrome",
+        "webrtc_event_log_manager",
+        "webrtc_event_log_manager_common",
+        "webrtc_logging_controller",
+    )
+}
+QT_SERVICES.update(
+    pref_service_adapter="obj/qtcore/QtWebEngineCore/pref_service_adapter.o",
+    browser_actuator_features="obj/components/browser_actuator/public/feature_list/features.o",
+    site_token_features="obj/qtcore/qtwebengine_sources/features.o",
+)
+
+
+def check_qt_services(symbols):
+    """Check the selected service providers in the relocatable Qt link."""
+    for symbol in (
+        "ChromeSigninClient::ChromeSigninClient(",
+        "IdentityManagerFactory::GetForProfile(",
+        "ProfileMetricsServiceFactory::GetForProfile(",
+        "WaitForNetworkCallbackHelperChrome::WaitForNetworkCallbackHelperChrome(",
+        "browser_actuator::kBrowserActuatorOAuth2ScopeParam",
+        "site_token_provider::features::kSiteTokenOAuth2Scope",
+        "webrtc_event_logging::DoesProfileDefaultToLoggingEnabled(",
+        "WebRtcLoggingController::IsWebRtcTextLogAllowed(",
+    ):
+        if not re.search(r" [TRD] " + re.escape(symbol), symbols):
+            raise ValueError(f"Missing Qt service definition for {symbol}")
+    for symbol in (
+        "g_browser_process",
+        "BookmarkModelFactory::",
+        "CookieSettingsFactory::",
+        "HostContentSettingsMapFactory::",
+        "UnexportableKeyServiceFactory::",
+        "WebDataServiceFactory::",
+        "ProfileManager::",
+        "ProfilePicker::",
+        "signin_util::ReauthWithCredentialProviderIfPossible(",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt service requires Chrome desktop symbol {symbol}")
+
+
+def link_qt_services(dest):
+    files = [dest / f"{name}.o" for name in QT_SERVICES]
+    linked = dest / "qt-services.o"
+    subprocess.run(
+        ["ld", "-r", "--oformat", "pe-bigobj-x86-64", "-o", linked, *files], check=True
+    )
+    check_qt_services(subprocess.check_output(["nm", "-g", "-C", linked], text=True))
+    print("PASS Qt sign-in, profile metrics and WebRTC service providers")
+
+
 def check_qt_factories(symbols):
     """Check owners as well as duplicate definitions and stale overloads."""
     for name, owner, signature in (
@@ -402,6 +463,7 @@ def commands(out, product, sources, *, frontend=False, jumbo=False):
             for name in names
         }
         if product == "qt":
+            rules.update(QT_SERVICES)
             for group, members in QT_JUMBO.items():
                 path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
                 rules.update(dict.fromkeys(members, path))
@@ -539,6 +601,11 @@ def main():
         action="store_true",
         help="Compile and partially link the Qt and Chromium Windows factories",
     )
+    selection.add_argument(
+        "--qt-services",
+        action="store_true",
+        help="Compile and partially link Qt profile, sign-in and WebRTC services",
+    )
     parser.add_argument(
         "--syntax-only",
         action="store_true",
@@ -549,6 +616,10 @@ def main():
         if args.product != "qt" or args.sources or args.syntax_only:
             parser.error("--qt-factories requires qt without sources or --syntax-only")
         args.sources = QT_FACTORIES
+    if args.qt_services:
+        if args.product != "qt" or args.sources or args.syntax_only:
+            parser.error("--qt-services requires qt without sources or --syntax-only")
+        args.sources = list(QT_SERVICES)
     if args.jumbo_regressions:
         if args.sources:
             parser.error("--jumbo-regressions takes no additional sources")
@@ -588,6 +659,8 @@ def main():
         )
     if args.qt_factories:
         link_qt_factories(dest)
+    if args.qt_services:
+        link_qt_services(dest)
     print(f"PASS {len(entries)} {args.product} {kind} {mode}")
 
 

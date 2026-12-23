@@ -569,7 +569,7 @@ index 867196659ddbe4160ad401edc0ef8cc2dc0027e7..427145bb950f016d157ceab75f761f9d
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
-index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a09355be0d 100644
+index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..e18d005fafdc4de157f7d0188f2dbc90d8280b65 100644
 --- a/src/core/configure/BUILD.root.gn.in
 +++ b/src/core/configure/BUILD.root.gn.in
 @@ -82,6 +82,7 @@ config("QtWebEngineCore_config") {
@@ -618,7 +618,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      data_deps += [ ":QtWebEngineCoreSandbox" ]
    }
    if (use_embedded_config) {
-@@ -315,14 +316,17 @@ source_set("qtwebengine_sources") {
+@@ -315,14 +316,18 @@ source_set("qtwebengine_sources") {
      ":devtools_sources",
      "//build:branding_buildflags",
      "//build/config/chromebox_for_meetings:buildflags",
@@ -628,6 +628,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      "//chrome/browser/resources/net_internals:resources",
      "//chrome/browser/resources/usb_internals:resources",
 -    "//chrome/browser/signin:identity_manager_provider",
++    "//components/browser_actuator/public:feature_list",
 +    "//components/security_interstitials/core",
 +    "//components/signin/public/identity_manager",
      "//chrome/browser/ui/webui/usb_internals:mojo_bindings",
@@ -637,7 +638,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      "//chrome/common:version_header",
      "//components/custom_handlers",
      "//components/embedder_support",
-@@ -343,6 +347,7 @@ source_set("qtwebengine_sources") {
+@@ -343,6 +348,7 @@ source_set("qtwebengine_sources") {
      "//rlz/buildflags:buildflags",
      "//services/proxy_resolver/public/mojom",
      "//third_party/blink/public/mojom:mojom_platform",
@@ -645,7 +646,15 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
    ]
    sources = [
      "//chrome/browser/gcm/gcm_product_util.cc",
-@@ -367,12 +372,6 @@ source_set("qtwebengine_sources") {
+@@ -361,18 +367,14 @@ source_set("qtwebengine_sources") {
+     "//chrome/browser/media/webrtc/native_desktop_media_list.h",
+     "//chrome/browser/media/webrtc/thumbnail_capturer.cc",
+     "//chrome/browser/media/webrtc/thumbnail_capturer.h",
++    "//chrome/browser/metrics/profile_metrics_service_factory.cc",
++    "//chrome/browser/metrics/profile_metrics_service_factory.h",
+     "//chrome/browser/net/chrome_mojo_proxy_resolver_factory.cc",
+     "//chrome/browser/net/chrome_mojo_proxy_resolver_factory.h",
+     "//chrome/browser/prefs/chrome_command_line_pref_store.cc",
      "//chrome/browser/prefs/chrome_command_line_pref_store.h",
      "//chrome/browser/profiles/incognito_helpers.cc",
      "//chrome/browser/profiles/incognito_helpers.h",
@@ -658,7 +667,16 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      "//chrome/browser/push_messaging/push_messaging_app_identifier.cc",
      "//chrome/browser/push_messaging/push_messaging_app_identifier.h",
      "//chrome/browser/push_messaging/push_messaging_notification_manager.cc",
-@@ -411,20 +410,9 @@ source_set("qtwebengine_sources") {
+@@ -393,6 +395,8 @@ source_set("qtwebengine_sources") {
+     "//chrome/browser/signin/force_signin_verifier.h",
+     "//chrome/browser/signin/identity_manager_factory.cc",
+     "//chrome/browser/signin/identity_manager_factory.h",
++    "//chrome/browser/signin/wait_for_network_callback_helper_chrome.cc",
++    "//chrome/browser/signin/wait_for_network_callback_helper_chrome.h",
+     "//chrome/browser/tab_contents/form_interaction_tab_helper.cc",
+     "//chrome/browser/tab_contents/form_interaction_tab_helper.h",
+     "//chrome/browser/tab_contents/web_contents_collection.cc",
+@@ -411,20 +415,11 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/ui/webui/usb_internals/usb_internals_page_handler.h",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.cc",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.h",
@@ -676,10 +694,12 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
 -    "//ui/webui/mojo_web_ui_controller.h",
 -    "//ui/webui/webui_util.cc",
 -    "//ui/webui/webui_util.h",
++    "//components/site_token_provider/features.cc",
++    "//components/site_token_provider/features.h",
    ]
    if (use_ozone) {
      deps += [
-@@ -454,6 +442,8 @@ source_set("qtwebengine_sources") {
+@@ -454,6 +449,8 @@ source_set("qtwebengine_sources") {
        "//chrome/app:generated_resources",
        "//chrome/browser/extensions/api:api_registration",
        "//chrome/browser/resources:component_extension_resources_grit",
@@ -688,7 +708,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
        "//chrome/common/extensions/api:api",
        "//chrome/common/extensions/api:extensions_features",
        "//components/crx_file",
-@@ -470,24 +460,18 @@ source_set("qtwebengine_sources") {
+@@ -470,24 +467,18 @@ source_set("qtwebengine_sources") {
        "//extensions/renderer",
        "//extensions:extensions_resources",
        "//extensions/strings",
@@ -717,7 +737,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      ]
    } else {
      sources += [
-@@ -518,7 +502,6 @@ source_set("qtwebengine_sources") {
+@@ -518,7 +509,6 @@ source_set("qtwebengine_sources") {
    if (enable_spellcheck) {
      deps += [
        ":qtwebengine_spellcheck_sources",
@@ -725,7 +745,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
        "//third_party/hunspell",
      ]
    }
-@@ -645,7 +628,6 @@ repack("qtwebengine_repack_resources") {
+@@ -645,7 +635,6 @@ repack("qtwebengine_repack_resources") {
      "$root_gen_dir/components/dev_ui_components_resources.pak",
      "$root_gen_dir/components/ukm_resources.pak",
      "$root_gen_dir/components/user_actions_ui_resources.pak",
@@ -733,7 +753,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
      "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
      "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
      "$root_gen_dir/content/content_resources.pak",
-@@ -680,7 +662,6 @@ repack("qtwebengine_repack_resources") {
+@@ -680,7 +669,6 @@ repack("qtwebengine_repack_resources") {
       "//components/resources:dev_ui_components_resources_grit",
       "//components/ukm/debug:resources",
       "//components/webui/user_actions/resources",
@@ -741,7 +761,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
       "//content/browser/resources/gpu:resources",
       "//content/browser/resources/histograms:resources_grit",
       "//content/browser/resources/indexed_db:resources",
-@@ -702,12 +683,14 @@ repack("qtwebengine_repack_resources") {
+@@ -702,12 +690,14 @@ repack("qtwebengine_repack_resources") {
      sources += [
        "$root_gen_dir/qtwebengine/browser/extensions/resources/extensions_ui_qt_resources.pak",
        "$root_gen_dir/chrome/component_extension_resources.pak",
@@ -757,7 +777,7 @@ index e766cba1b6201f4ff8fcca4c540d0aecf9d38df5..b324dc1c668b2c8ea52526790d5b81a0
        "//extensions:extensions_resources_grd_grit",
        "//qtwebengine/browser/extensions/resources:resources_grit"
      ]
-@@ -853,7 +836,7 @@ if (enable_extensions) {
+@@ -853,7 +843,7 @@ if (enable_extensions) {
  
  if (enable_spellcheck) {
    shared_library("convert_dict") {
@@ -2202,10 +2222,22 @@ index 434b307c4c8f1ead2c792024b5be47b4a1ed9018..f13d0ed4f73e9624633b93bb8144eab8
          display_attributes->push_back(EGL_PLATFORM_VULKAN_DISPLAY_MODE_HEADLESS_ANGLE);
          return;
 diff --git a/src/core/pref_service_adapter.cpp b/src/core/pref_service_adapter.cpp
-index 799741a6a572f60e23516590c72e7e9281ef90ab..0df2d4994a09ea50e578be22f93af04db5829ae5 100644
+index 799741a6a572f60e23516590c72e7e9281ef90ab..845bc81fd169a591a0eea6debdd3d44bc52cd907 100644
 --- a/src/core/pref_service_adapter.cpp
 +++ b/src/core/pref_service_adapter.cpp
-@@ -51,7 +51,7 @@
+@@ -21,10 +21,7 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/pref_service_factory.h"
+ #include "components/prefs/pref_registry_simple.h"
+-#include "components/signin/internal/identity_manager/account_tracker_service.h"
+-#include "components/signin/internal/identity_manager/gaia_cookie_manager_service.h"
+-#include "components/signin/internal/identity_manager/primary_account_manager.h"
+-#include "components/signin/internal/identity_manager/profile_oauth2_token_service.h"
++#include "components/signin/public/identity_manager/identity_manager.h"
+ #include "components/user_prefs/user_prefs.h"
+ #include "components/proxy_config/pref_proxy_config_tracker_impl.h"
+ #include "chrome/browser/gcm/gcm_product_util.h"
+@@ -51,7 +48,7 @@
  #endif
  
  #if defined(Q_OS_WIN)
@@ -2214,8 +2246,15 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..0df2d4994a09ea50e578be22f93af04d
  #endif
  
  namespace {
-@@ -110,7 +110,7 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
-     AccountTrackerService::RegisterPrefs(registry.get());
+@@ -104,13 +101,10 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
+     gcm::RegisterPrefs(registry.get());
+ 
+     // signin
+-    PrimaryAccountManager::RegisterProfilePrefs(registry.get());
+-    ProfileOAuth2TokenService::RegisterProfilePrefs(registry.get());
+-    GaiaCookieManagerService::RegisterPrefs(registry.get());
+-    AccountTrackerService::RegisterPrefs(registry.get());
++    signin::IdentityManager::RegisterProfilePrefs(registry.get());
  
  #if defined(Q_OS_WIN)
 -    OSCrypt::RegisterLocalPrefs(registry.get());
@@ -2223,7 +2262,7 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..0df2d4994a09ea50e578be22f93af04d
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
-@@ -154,7 +154,7 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
+@@ -154,7 +148,7 @@ void PrefServiceAdapter::setup(const ProfileAdapter &profileAdapter)
      registry->RegisterDictionaryPref(prefs::kDevToolsSyncedPreferencesSyncEnabled);
  
      {
@@ -2232,7 +2271,7 @@ index 799741a6a572f60e23516590c72e7e9281ef90ab..0df2d4994a09ea50e578be22f93af04d
          m_prefService = factory.Create(registry);
      }
  
-@@ -219,7 +219,7 @@ void PrefServiceAdapter::setSpellCheckEnabled(bool enabled)
+@@ -219,7 +213,7 @@ void PrefServiceAdapter::setSpellCheckEnabled(bool enabled)
      if (enabled == m_prefService->GetBoolean(spellcheck::prefs::kSpellCheckEnable))
          return;
  
