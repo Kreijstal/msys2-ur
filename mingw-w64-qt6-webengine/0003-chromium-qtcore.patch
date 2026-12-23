@@ -1447,11 +1447,177 @@ index c21a4dfd170d16468d13f8a6d8e32bf94f895a5f..9f2e912c521fd1bfbc4d2fd2f5f547fa
  }
  
  }  // namespace webrtc_event_logging
+diff --git a/chrome/browser/media/webrtc/webrtc_event_log_uploader.cc b/chrome/browser/media/webrtc/webrtc_event_log_uploader.cc
+index ff49f661cf890f9b89774e59c86b54bddfb9892f..5cc591ac038e1ef62261bb5839349932adfb3925 100644
+--- a/chrome/browser/media/webrtc/webrtc_event_log_uploader.cc
++++ b/chrome/browser/media/webrtc/webrtc_event_log_uploader.cc
+@@ -15,7 +15,9 @@
+ #include "base/strings/stringprintf.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif
+ #include "chrome/browser/media/webrtc/webrtc_event_log_manager_common.h"
+ #include "chrome/browser/media/webrtc/webrtc_log_uploader.h"
+ #include "components/version_info/version_info.h"
+@@ -88,6 +90,7 @@ void AddFileContents(const char* filename,
+                                   content_type, post_data);
+ }
+ 
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ std::string MimeContentType() {
+   const char kBoundaryKeywordAndMisc[] = "; boundary=";
+ 
+@@ -116,6 +119,7 @@ void OnURLLoadUploadProgress(uint64_t current, uint64_t total) {
+   VLOG(1) << "WebRTC event log upload progress: " << base::ByteSize(current)
+           << " / " << base::ByteSize(total) << ".";
+ }
++#endif
+ }  // namespace
+ 
+ bool IsOriginSameSiteWithUploadEndpoint(const url::Origin& origin) {
+@@ -284,6 +288,9 @@ bool WebRtcEventLogUploaderImpl::PrepareUploadData(std::string* upload_data) {
+ void WebRtcEventLogUploaderImpl::StartUpload(const std::string& upload_data) {
+   CHECK(task_runner_->RunsTasksInCurrentSequence(), base::NotFatalUntil::M161);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  ReportResult(false);
++#else
+   auto resource_request = std::make_unique<network::ResourceRequest>();
+   resource_request->url = GURL(kUploadURL);
+   resource_request->method = "POST";
+@@ -309,6 +316,7 @@ void WebRtcEventLogUploaderImpl::StartUpload(const std::string& upload_data) {
+       base::BindOnce(&WebRtcEventLogUploaderImpl::OnURLLoadComplete,
+                      weak_ptr_factory_.GetWeakPtr()),
+       kWebRtcEventLogMaxUploadIdBytes);
++#endif
+ }
+ 
+ void WebRtcEventLogUploaderImpl::OnURLLoadComplete(
+diff --git a/chrome/browser/media/webrtc/webrtc_log_uploader.cc b/chrome/browser/media/webrtc/webrtc_log_uploader.cc
+index 699c7cafdc0f81f1a9dc0292b54f0746a8c754c2..4723a0756899cf29da114bc7f7cb5f46e5e3c685 100644
+--- a/chrome/browser/media/webrtc/webrtc_log_uploader.cc
++++ b/chrome/browser/media/webrtc/webrtc_log_uploader.cc
+@@ -29,7 +29,9 @@
+ #include "base/task/thread_pool.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif
+ #include "components/version_info/version_info.h"
+ #include "components/webrtc_logging/browser/log_cleanup.h"
+ #include "components/webrtc_logging/browser/text_log_list.h"
+@@ -155,10 +157,14 @@ WebRtcLogUploader::UploadDoneData::~UploadDoneData() = default;
+ 
+ // static
+ WebRtcLogUploader* WebRtcLogUploader::GetInstance() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return nullptr;
++#else
+   if (!g_browser_process) {
+     return nullptr;
+   }
+   return g_browser_process->webrtc_log_uploader();
++#endif
+ }
+ 
+ // static
+@@ -526,6 +532,9 @@ void WebRtcLogUploader::UploadCompressedLog(
+     std::unique_ptr<std::string> post_data) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(main_sequence_checker_);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  NotifyUploadDisabled(std::move(upload_done_data));
++#else
+   DecreaseLogCount();
+ 
+   // We don't log upload failure to UMA in case of shutting down for
+@@ -593,6 +602,7 @@ void WebRtcLogUploader::UploadCompressedLog(
+                      base::Unretained(this), std::move(it),
+                      std::move(upload_done_data)),
+       kMaxUploadResponseBodyBytes);
++#endif
+ }
+ 
+ void WebRtcLogUploader::DecreaseLogCount() {
 diff --git a/chrome/browser/media/webrtc/webrtc_logging_controller.cc b/chrome/browser/media/webrtc/webrtc_logging_controller.cc
-index 178a204155794fa095ee6d963486d24e7a009b01..66b27c281ceae92680c33ff816c5640ea9b7ad7f 100644
+index 178a204155794fa095ee6d963486d24e7a009b01..3f92c9a1b5904c340f09702ad7bfab6ccb77ec48 100644
 --- a/chrome/browser/media/webrtc/webrtc_logging_controller.cc
 +++ b/chrome/browser/media/webrtc/webrtc_logging_controller.cc
-@@ -893,6 +893,10 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
+@@ -166,6 +166,13 @@ void WebRtcLoggingController::UploadLog(
+   base::UmaHistogramSparse("WebRtcTextLogging.UploadStarted", web_app_id_);
+ 
+   WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
++  if (!log_uploader) {
++    if (log_released_callback) {
++      std::move(log_released_callback).Run();
++    }
++    std::move(callback).Run(false, "", "Log uploader not available.");
++    return;
++  }
+   log_uploader->background_task_runner()->PostTaskAndReplyWithResult(
+       FROM_HERE, base::BindOnce(log_directory_getter_, GetApiType()),
+       base::BindOnce(&WebRtcLoggingController::TriggerUpload, this,
+@@ -215,8 +222,9 @@ void WebRtcLoggingController::DiscardLog(GenericDoneCallback callback) {
+     // The callback is fired with an error message by ExpectLoggingStateStopped.
+     return;
+   }
+-  WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
+-  log_uploader->LoggingStoppedDontUpload();
++  if (WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance()) {
++    log_uploader->LoggingStoppedDontUpload();
++  }
+   text_log_handler_->DiscardLog();
+   web_api_settings_.reset();
+   rtp_dump_handler_.reset();
+@@ -264,6 +272,11 @@ void WebRtcLoggingController::StoreLogContinue(const std::string& log_id,
+   ReleaseRtpDumps(log_paths.get());
+ 
+   WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
++  if (!log_uploader) {
++    FireGenericDoneCallback(std::move(callback), false,
++                            "Log uploader not available.");
++    return;
++  }
+   log_uploader->background_task_runner()->PostTaskAndReplyWithResult(
+       FROM_HERE, base::BindOnce(log_directory_getter_, GetApiType()),
+       base::BindOnce(&WebRtcLoggingController::StoreLogInDirectory, this,
+@@ -288,6 +301,13 @@ void WebRtcLoggingController::StartRtpDump(RtpDumpType type,
+   content::RenderProcessHost* host =
+       content::RenderProcessHost::FromID(render_process_id_);
+ 
++  WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
++  if (!log_uploader) {
++    FireGenericDoneCallback(std::move(callback), false,
++                            "Log uploader not available.");
++    return;
++  }
++
+   // This call cannot fail.
+   stop_rtp_dump_callback_ = host->StartRtpDump(
+       type == RTP_DUMP_INCOMING || type == RTP_DUMP_BOTH,
+@@ -295,7 +315,6 @@ void WebRtcLoggingController::StartRtpDump(RtpDumpType type,
+       base::BindRepeating(&WebRtcLoggingController::OnRtpPacket, this));
+ 
+   if (!rtp_dump_handler_) {
+-    WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
+     log_uploader->background_task_runner()->PostTaskAndReplyWithResult(
+         FROM_HERE, base::BindOnce(log_directory_getter_, GetApiType()),
+         base::BindOnce(&WebRtcLoggingController::CreateRtpDumpHandlerAndStart,
+@@ -373,6 +392,10 @@ void WebRtcLoggingController::GetLogsDirectory(
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   DCHECK(!callback.is_null());
+   WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
++  if (!log_uploader) {
++    std::move(error_callback).Run("Log uploader not available.");
++    return;
++  }
+   log_uploader->background_task_runner()->PostTaskAndReplyWithResult(
+       FROM_HERE, base::BindOnce(log_directory_getter_, GetApiType()),
+       base::BindOnce(&WebRtcLoggingController::GrantLogsDirectoryAccess, this,
+@@ -893,6 +916,10 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
      content::BrowserContext* browser_context,
      webrtc_logging::ApiType api_type,
      const url::Origin& origin) {
@@ -1462,7 +1628,7 @@ index 178a204155794fa095ee6d963486d24e7a009b01..66b27c281ceae92680c33ff816c5640e
    if (!browser_context) {
      return false;
    }
-@@ -926,6 +930,7 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
+@@ -926,6 +953,7 @@ bool WebRtcLoggingController::IsWebRtcTextLogAllowed(
    }
  
    return false;
@@ -1470,6 +1636,23 @@ index 178a204155794fa095ee6d963486d24e7a009b01..66b27c281ceae92680c33ff816c5640e
  }
  
  base::FilePath WebRtcLoggingController::GetLogDirectoryAndEnsureExists(
+diff --git a/chrome/browser/media/webrtc/webrtc_text_log_handler.cc b/chrome/browser/media/webrtc/webrtc_text_log_handler.cc
+index f2a5b87dd7c196f26a34dc2ffa9a59fe8ade008c..d7f977c3067587711d9157ab7380507188c5bc10 100644
+--- a/chrome/browser/media/webrtc/webrtc_text_log_handler.cc
++++ b/chrome/browser/media/webrtc/webrtc_text_log_handler.cc
+@@ -226,6 +226,12 @@ bool WebRtcTextLogHandler::StartLogging(GenericDoneCallback callback) {
+   }
+ 
+   WebRtcLogUploader* log_uploader = WebRtcLogUploader::GetInstance();
++  if (!log_uploader) {
++    FireGenericDoneCallback(std::move(callback), false,
++                            "Log uploader not available.");
++    RecordStartError(StartError::kApplyForStartFailed);
++    return false;
++  }
+   if (!log_uploader->ApplyForStartLogging()) {
+     FireGenericDoneCallback(std::move(callback), false,
+                             "Cannot start, maybe the maximum number of "
 diff --git a/chrome/browser/metrics/profile_metrics_service_factory.cc b/chrome/browser/metrics/profile_metrics_service_factory.cc
 index 3a0fa993505ce719cd471ce355d01d6e0189c8f8..b6bfafa18174ba0ecedba18da01702baeeea6d88 100644
 --- a/chrome/browser/metrics/profile_metrics_service_factory.cc
@@ -1955,3 +2138,233 @@ index ed54c2fa31b8dec0e5f0e534c6490fa4d54db562..4464931f4cc9f1a7748ff37b0863670e
        delayed_callbacks_.size());
  }
 +#endif  // !BUILDFLAG(IS_QTWEBENGINE)
+diff --git a/chrome/browser/printing/print_job.cc b/chrome/browser/printing/print_job.cc
+index af343b972f38a9d08be0a6c36de096c486d33512..f90178470493e093cd23a2da0dcfb3ce6ab25155 100644
+--- a/chrome/browser/printing/print_job.cc
++++ b/chrome/browser/printing/print_job.cc
+@@ -32,12 +32,14 @@
+ 
+ #include "base/command_line.h"
+ #include "base/strings/utf_string_conversions.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/pdf/pdf_pref_names.h"  // nogncheck
+ #include "chrome/browser/printing/pdf_to_emf_converter.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
++#endif
+ #include "printing/backend/win_helper.h"
+ #include "printing/page_number.h"
+ #include "printing/pdf_render_settings.h"
+@@ -56,7 +58,7 @@ void HoldRefCallback(scoped_refptr<PrintJob> job, base::OnceClosure callback) {
+   std::move(callback).Run();
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+ // Those must be kept in sync with the values defined in policy_templates.json.
+ enum class PrintPostScriptMode {
+   // Do normal PostScript generation. Text is always rendered with Type 3 fonts.
+@@ -116,7 +118,7 @@ content::WebContents* GetWebContents(content::GlobalRenderFrameHostId rfh_id) {
+ 
+ }  // namespace
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+ class PrintJob::PdfConversionState {
+  public:
+   PdfConversionState(const gfx::Size& page_size,
+@@ -204,7 +206,7 @@ void PrintJob::Initialize(std::unique_ptr<PrinterQuery> query,
+   rfh_id_ = query->rfh_id();
+   std::unique_ptr<PrintSettings> settings = query->ExtractSettings();
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   pdf_page_mapping_ = PageNumber::GetPages(settings->ranges(), page_count);
+   PrefService* prefs = GetPrefsForWebContents(GetWebContents(rfh_id_));
+   if (prefs && prefs->IsManagedPreference(prefs::kPdfUseSkiaRendererEnabled)) {
+@@ -218,7 +220,7 @@ void PrintJob::Initialize(std::unique_ptr<PrinterQuery> query,
+   UpdatePrintedDocument(new_doc);
+ }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+ // static
+ std::vector<uint32_t> PrintJob::GetFullPageMapping(
+     const std::vector<uint32_t>& pages,
+@@ -396,7 +398,7 @@ const std::string& PrintJob::source_id() const {
+ }
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+ void PrintJob::StartPdfToEmfConversion(
+     scoped_refptr<base::RefCountedMemory> bytes,
+     const gfx::Size& page_size,
+@@ -552,10 +554,12 @@ void PrintJob::SyncPrintedDocumentToWorker() {
+ #if BUILDFLAG(IS_WIN)
+ void PrintJob::OnPageDone(PrintedPage* page) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M162);
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   if (pdf_conversion_state_) {
+     pdf_conversion_state_->OnPageProcessed(
+         base::BindRepeating(&PrintJob::OnPdfPageConverted, this));
+   }
++#endif
+   document_->RemovePage(page);
+ }
+ #endif  // BUILDFLAG(IS_WIN)
+diff --git a/chrome/browser/printing/print_job.h b/chrome/browser/printing/print_job.h
+index 714ff427f3d59265b716a43d8df624042a1dcd4c..ca64aff1a449ddb1692296f8f98ae661ae9bfa83 100644
+--- a/chrome/browser/printing/print_job.h
++++ b/chrome/browser/printing/print_job.h
+@@ -96,7 +96,7 @@ class PrintJob : public base::RefCountedThreadSafe<PrintJob> {
+                           const std::u16string& name,
+                           uint32_t page_count);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   void StartConversionToNativeFormat(
+       scoped_refptr<base::RefCountedMemory> print_data,
+       const gfx::Size& page_size,
+@@ -111,7 +111,9 @@ class PrintJob : public base::RefCountedThreadSafe<PrintJob> {
+   // selected pages should be sent to the printer. See
+   // https://crbug.com/41377725.
+   void ResetPageMapping();
++#endif
+ 
++#if BUILDFLAG(IS_WIN)
+   // Called when `page` is done printing.
+   void OnPageDone(PrintedPage* page);
+ #endif
+@@ -204,7 +206,7 @@ class PrintJob : public base::RefCountedThreadSafe<PrintJob> {
+   // it.
+   void UpdatePrintedDocument(scoped_refptr<PrintedDocument> new_document);
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   // Virtual to support testing.
+   virtual void OnPdfPageConverted(uint32_t page_index,
+                                   float scale_factor,
+@@ -233,7 +235,7 @@ class PrintJob : public base::RefCountedThreadSafe<PrintJob> {
+ 
+   void HoldUntilStopIsCalled();
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   virtual void StartPdfToEmfConversion(
+       scoped_refptr<base::RefCountedMemory> bytes,
+       const gfx::Size& page_size,
+@@ -291,7 +293,7 @@ class PrintJob : public base::RefCountedThreadSafe<PrintJob> {
+   // the notified calls Cancel() again.
+   bool is_canceling_ = false;
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   class PdfConversionState;
+   std::unique_ptr<PdfConversionState> pdf_conversion_state_;
+   std::vector<uint32_t> pdf_page_mapping_;
+diff --git a/chrome/browser/printing/print_job_worker.cc b/chrome/browser/printing/print_job_worker.cc
+index bbbd1852e34c7b454b7e4b9ac993f79be6a18c23..1b9abd7359ef00476711d1c0c67c7fd72361f134 100644
+--- a/chrome/browser/printing/print_job_worker.cc
++++ b/chrome/browser/printing/print_job_worker.cc
+@@ -166,12 +166,13 @@ void PrintJobWorker::OnNewPage() {
+     return;
+   }
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_QTWEBENGINE)
+   // Using the Windows GDI print API.
+   if (!OnNewPageHelperGdi()) {
+     return;
+   }
+ #else
++  // Qt supplies a complete document and handles QPrinter output itself.
+   if (!document_->HasDocument()) {
+     PostWaitForPage();
+     return;
+diff --git a/chrome/browser/printing/printer_query.cc b/chrome/browser/printing/printer_query.cc
+index 508e2af6ed3b1d2ee2a58c7399ed7e41ce32c143..5f4974f5bb3862c9a2379a8a49ab44ae64c25216 100644
+--- a/chrome/browser/printing/printer_query.cc
++++ b/chrome/browser/printing/printer_query.cc
+@@ -15,7 +15,9 @@
+ #include "base/threading/thread_restrictions.h"
+ #include "base/values.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/browser_process.h"
++#endif
+ #include "chrome/browser/printing/print_job_worker.h"
+ #include "components/crash/core/common/crash_keys.h"
+ #include "components/device_event_log/device_event_log.h"
+@@ -28,7 +30,7 @@
+ #include "printing/print_settings.h"
+ #include "ui/gfx/native_ui_types.h"
+ 
+-#if BUILDFLAG(ENABLE_OOP_PRINTING)
++#if BUILDFLAG(ENABLE_OOP_PRINTING) && !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/printing/oop_features.h"
+ #include "chrome/browser/printing/printer_query_oop.h"
+ #endif
+@@ -39,10 +41,23 @@
+ 
+ namespace printing {
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++// Implemented by Qt's print_web_view_helper_delegate_qt.cpp.
++std::string getApplicationLocale();
++#endif
++
+ namespace {
+ 
++std::string ApplicationLocaleForPrinting() {
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return getApplicationLocale();
++#else
++  return g_browser_process->GetApplicationLocale();
++#endif
++}
++
+ PrintingContext::OutOfProcessBehavior GetPrintingContextOutOfProcessBehavior() {
+-#if BUILDFLAG(ENABLE_OOP_PRINTING)
++#if BUILDFLAG(ENABLE_OOP_PRINTING) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (ShouldPrintJobOop()) {
+     return PrintingContext::OutOfProcessBehavior::kEnabledSkipSystemCalls;
+   }
+@@ -87,7 +102,7 @@ content::WebContents* PrintingContextDelegate::GetWebContents() {
+ }
+ 
+ std::string PrintingContextDelegate::GetAppLocale() {
+-  return g_browser_process->GetApplicationLocale();
++  return ApplicationLocaleForPrinting();
+ }
+ 
+ CreatePrinterQueryCallback* g_create_printer_query_for_testing = nullptr;
+@@ -101,7 +116,7 @@ std::unique_ptr<PrinterQuery> PrinterQuery::Create(
+     return g_create_printer_query_for_testing->Run(rfh_id);
+   }
+ 
+-#if BUILDFLAG(ENABLE_OOP_PRINTING)
++#if BUILDFLAG(ENABLE_OOP_PRINTING) && !BUILDFLAG(IS_QTWEBENGINE)
+   if (ShouldPrintJobOop()) {
+     return base::WrapUnique(new PrinterQueryOop(rfh_id));
+   }
+@@ -258,7 +273,7 @@ void PrinterQuery::UpdatePrintableArea(
+     OnDidUpdatePrintableAreaCallback callback) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M162);
+   scoped_refptr<PrintBackend> print_backend =
+-      PrintBackend::CreateInstance(g_browser_process->GetApplicationLocale());
++      PrintBackend::CreateInstance(ApplicationLocaleForPrinting());
+ 
+   // Blocking is needed here because Windows printer drivers are oftentimes
+   // not thread-safe and have to be accessed on the UI thread.
+@@ -332,7 +347,7 @@ void PrinterQuery::UpdatePrintSettings(base::DictValue new_settings,
+     base::ScopedAllowBlocking allow_blocking;
+ #endif
+     scoped_refptr<PrintBackend> print_backend =
+-        PrintBackend::CreateInstance(g_browser_process->GetApplicationLocale());
++        PrintBackend::CreateInstance(ApplicationLocaleForPrinting());
+     std::string printer_name = *new_settings.FindString(kSettingDeviceName);
+     crash_key.emplace(printer_name,
+                       print_backend->GetPrinterDriverInfo(printer_name));

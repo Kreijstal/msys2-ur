@@ -189,6 +189,11 @@ and both OAuth feature definitions. It rejects references to Chrome's
 desktop profile manager, global browser process and account services
 that Qt does not provide.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing`
+to link the seven Qt and Chromium print objects. This checks the
+document spooler, Qt locale and job manager and rejects Chrome's
+out-of-process printer query and PDF conversion services.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that

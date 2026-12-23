@@ -126,6 +126,7 @@ CHROMIUM_SRC="$QT_SRC/src/3rdparty/chromium"
 python -B "$q/response_files.py" "$QT_OUT" --check
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
 ninja -C "$QT_BUILD_DIR" -n WebEngineCore
@@ -179,7 +180,17 @@ Qt registers the Chromium 160 identity preferences through
 content network tracker without the Chrome metrics timer. Qt profiles
 do not use Chrome's desktop account sign-in, enterprise policies or
 remote WebRTC diagnostic logging. The `--qt-services` check partially
-links 12 objects and verifies the service definitions and dependencies.
+links 15 objects and verifies the service definitions and dependencies.
+If a client requests a diagnostic upload, Qt reports that the uploader
+is unavailable and completes the request without sending logs.
+
+Qt's print view manager passes its own job manager into Chromium.
+The Qt worker uses the complete document supplied by the print view.
+Qt Widgets sends the resulting PDF to its own QPrinter worker. Qt
+provides the application locale for print settings and skips Chrome's
+PDF-to-EMF converter and printer service. The `--qt-printing` check
+links seven objects. The profile test exercises the memory and file
+forms of `printToPdf` with the installed application.
 
 The GN template depends on Chromium's URL constants, security
 interstitials, WebUI and extension targets. The shared graph check

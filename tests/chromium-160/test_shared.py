@@ -401,6 +401,33 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_printing(self):
+        definitions = (
+            "QtWebEngineCore::PrintViewManagerBaseQt::CreateNewPrintJob(...)",
+            "QtWebEngineCore::PrintViewManagerQt::PrintToPDFInternal(...)",
+            "printing::PrintJob::Initialize(...)",
+            "printing::PrintJobManager::OnStarted(printing::PrintJob*)",
+            "printing::PrintJobWorker::SpoolDocument()",
+            "printing::PrinterQuery::Create(...)",
+            "printing::getApplicationLocale[abi:cxx11]()",
+        )
+        symbols = "".join(f"0000 T {name}\n" for name in definitions)
+        check_objects.check_qt_printing(symbols)
+        for name in definitions:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_printing(symbols.replace(name, ""))
+        for name in (
+            "g_browser_process",
+            "prefs::kPdfUseSkiaRendererEnabled",
+            "printing::PrinterQueryOop::PrinterQueryOop(...)",
+            "printing::ShouldPrintJobOop()",
+            "printing::PdfConverter::StartPdfConverter(...)",
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                ValueError, "Chrome desktop"
+            ):
+                check_objects.check_qt_printing(symbols + f"     U {name}\n")
+
     def test_windows_qt_services(self):
         definitions = (
             "T ChromeSigninClient::ChromeSigninClient(Profile*)",
@@ -410,7 +437,10 @@ class SourceComparison(unittest.TestCase):
             "R browser_actuator::kBrowserActuatorOAuth2ScopeParam[abi:cxx11]",
             "R site_token_provider::features::kSiteTokenOAuth2Scope[abi:cxx11]",
             "T webrtc_event_logging::DoesProfileDefaultToLoggingEnabled(...)",
+            "T webrtc_event_logging::WebRtcEventLogUploaderImpl::StartUpload(...)",
+            "T WebRtcLogUploader::GetInstance()",
             "T WebRtcLoggingController::IsWebRtcTextLogAllowed(...)",
+            "T WebRtcTextLogHandler::StartLogging(...)",
         )
         symbols = "".join(f"0000 {line}\n" for line in definitions)
         check_objects.check_qt_services(symbols)

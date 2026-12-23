@@ -119,6 +119,12 @@ PRODUCTS = {
             "profile_keyed_service_factory",
             "refcounted_profile_keyed_service_factory",
         ),
+        "qtcore/qtwebengine_sources": (
+            "printer_query",
+            "print_job",
+            "print_job_manager",
+            "print_job_worker",
+        ),
         "qtcore/QtWebEngineCore": (
             "chromium_overrides",
             "browser_main_parts_qt",
@@ -161,6 +167,7 @@ PRODUCTS = {
             "pdf_document_helper_client_qt",
             "print_view_manager_base_qt",
             "print_view_manager_qt",
+            "print_web_view_helper_delegate_qt",
             "content_browser_client_qt",
             "color_chooser_qt",
             "touch_selection_controller_client_qt",
@@ -252,7 +259,10 @@ QT_SERVICES = {
         "wait_for_network_callback_helper_chrome",
         "webrtc_event_log_manager",
         "webrtc_event_log_manager_common",
+        "webrtc_event_log_uploader",
+        "webrtc_log_uploader",
         "webrtc_logging_controller",
+        "webrtc_text_log_handler",
     )
 }
 QT_SERVICES.update(
@@ -260,6 +270,40 @@ QT_SERVICES.update(
     browser_actuator_features="obj/components/browser_actuator/public/feature_list/features.o",
     site_token_features="obj/qtcore/qtwebengine_sources/features.o",
 )
+
+QT_PRINTING = (
+    "printer_query",
+    "print_job",
+    "print_job_manager",
+    "print_job_worker",
+    "print_view_manager_base_qt",
+    "print_view_manager_qt",
+    "print_web_view_helper_delegate_qt",
+)
+
+
+def check_qt_printing(symbols):
+    """The Qt frontend supplies a complete document and its own print locale."""
+    for symbol in (
+        "QtWebEngineCore::PrintViewManagerBaseQt::CreateNewPrintJob(",
+        "QtWebEngineCore::PrintViewManagerQt::PrintToPDFInternal(",
+        "printing::PrintJob::Initialize(",
+        "printing::PrintJobManager::OnStarted(",
+        "printing::PrintJobWorker::SpoolDocument(",
+        "printing::PrinterQuery::Create(",
+        "printing::getApplicationLocale",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt printing definition for {symbol}")
+    for symbol in (
+        "g_browser_process",
+        "prefs::kPdfUseSkiaRendererEnabled",
+        "printing::PdfConverter::",
+        "printing::PrinterQueryOop::",
+        "printing::ShouldPrintJobOop(",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt printing requires Chrome desktop symbol {symbol}")
 
 
 def check_qt_services(symbols):
@@ -272,7 +316,10 @@ def check_qt_services(symbols):
         "browser_actuator::kBrowserActuatorOAuth2ScopeParam",
         "site_token_provider::features::kSiteTokenOAuth2Scope",
         "webrtc_event_logging::DoesProfileDefaultToLoggingEnabled(",
+        "webrtc_event_logging::WebRtcEventLogUploaderImpl::StartUpload(",
+        "WebRtcLogUploader::GetInstance(",
         "WebRtcLoggingController::IsWebRtcTextLogAllowed(",
+        "WebRtcTextLogHandler::StartLogging(",
     ):
         if not re.search(r" [TRD] " + re.escape(symbol), symbols):
             raise ValueError(f"Missing Qt service definition for {symbol}")
@@ -291,14 +338,14 @@ def check_qt_services(symbols):
             raise ValueError(f"Qt service requires Chrome desktop symbol {symbol}")
 
 
-def link_qt_services(dest):
-    files = [dest / f"{name}.o" for name in QT_SERVICES]
-    linked = dest / "qt-services.o"
+def link_qt_objects(dest, sources, name, check):
+    files = [dest / f"{source}.o" for source in sources]
+    linked = dest / f"{name}.o"
     subprocess.run(
         ["ld", "-r", "--oformat", "pe-bigobj-x86-64", "-o", linked, *files], check=True
     )
-    check_qt_services(subprocess.check_output(["nm", "-g", "-C", linked], text=True))
-    print("PASS Qt sign-in, profile metrics and WebRTC service providers")
+    check(subprocess.check_output(["nm", "-g", "-C", linked], text=True))
+    print(f"PASS {name} partial link")
 
 
 def check_qt_factories(symbols):
@@ -606,20 +653,26 @@ def main():
         action="store_true",
         help="Compile and partially link Qt profile, sign-in and WebRTC services",
     )
+    selection.add_argument(
+        "--qt-printing",
+        action="store_true",
+        help="Compile and partially link Qt print management and Chromium print jobs",
+    )
     parser.add_argument(
         "--syntax-only",
         action="store_true",
         help="Check C++ without generating objects",
     )
     args = parser.parse_intermixed_args()
-    if args.qt_factories:
-        if args.product != "qt" or args.sources or args.syntax_only:
-            parser.error("--qt-factories requires qt without sources or --syntax-only")
-        args.sources = QT_FACTORIES
-    if args.qt_services:
-        if args.product != "qt" or args.sources or args.syntax_only:
-            parser.error("--qt-services requires qt without sources or --syntax-only")
-        args.sources = list(QT_SERVICES)
+    for flag, sources in (
+        ("qt-factories", QT_FACTORIES),
+        ("qt-services", QT_SERVICES),
+        ("qt-printing", QT_PRINTING),
+    ):
+        if getattr(args, flag.replace("-", "_")):
+            if args.product != "qt" or args.sources or args.syntax_only:
+                parser.error(f"--{flag} requires qt without sources or --syntax-only")
+            args.sources = list(sources)
     if args.jumbo_regressions:
         if args.sources:
             parser.error("--jumbo-regressions takes no additional sources")
@@ -660,7 +713,9 @@ def main():
     if args.qt_factories:
         link_qt_factories(dest)
     if args.qt_services:
-        link_qt_services(dest)
+        link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
+    if args.qt_printing:
+        link_qt_objects(dest, QT_PRINTING, "qt-printing", check_qt_printing)
     print(f"PASS {len(entries)} {args.product} {kind} {mode}")
 
 
