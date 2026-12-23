@@ -1,6 +1,6 @@
 # Chromium 160 source integration results
 
-The Windows 11 UCRT64 run on 22 December 2026 built and installed both
+The Windows 11 UCRT64 runs on 22 and 23 December 2026 built and installed both
 shared SDKs. Chromium, Electron and Qt WebEngine all selected the same
 SDKs. The full applications still need to link and run. The test hosts
 exercise only the components described below.
@@ -59,7 +59,7 @@ and dependency resolution against the installed SDKs. The checks verified
 1 Chromium, 13 Electron and 70 Qt checksums. Each recipe also pinned the
 two Microsoft Git inputs. Both commits were present in the source cache
 for each recipe. The generated package metadata selected
-`chromium-base-c160>=160.0.8195.45-13` at build time.
+`chromium-base-c160>=160.0.8195.45-14` at build time.
 
 ```sh
 set -e
@@ -88,7 +88,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 13 with zero altered files.
+base files at revision 14 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -121,12 +121,16 @@ normalizing PE timestamps and checksums. All 40 import libraries matched
 byte for byte. Revision 13 adds the four jumbo fixes described below.
 The same comparison against revision 12 passed. Clean replays for
 Electron and Qt reproduced all four corrected files in both trees.
+Revision 14 fixes 11 more files. Both clean replays matched those files
+and the only payload change from revision 13 after normalizing PE
+timestamps and checksums was the common Chromium patch. The four graph
+checks and isolated pacman install and upgrade passed again.
 
 ```sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 13
+# Revisions 3 through 14
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -148,6 +152,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-11` | `99c8c0d323746de7608e66e9a42c9f0904e88149a7b6d0415e4a6c573951d6b1` |
 | `chromium-base-c160 160.0.8195.45-12` | `0db2c793307ccf1efca41a0ecd98b6e18aef1892ee271aad27f54cbc854cf61f` |
 | `chromium-base-c160 160.0.8195.45-13` | `1614ca3d763353ea3873db7d1cfaf9bb714039134dd0724ad378ce6d915c52e3` |
+| `chromium-base-c160 160.0.8195.45-14` | `8cf4689deed483bbe6f16b80073a9d33c32096b1a5be2284703e38defa13f234` |
 
 ### Application inputs
 
@@ -305,10 +310,28 @@ checks passed using GCC 16.2, UCRT64 headers and the product's GN flags.
 Each product contributed four units. All twelve generated include lists
 matched the Windows outputs in order and content after normalizing line
 endings. The cross-check could use generated headers from a sibling
-product for missing inputs. Qt's source paths put two fixes in different
-groups. The [reproduction commands](README.md#reproduce-the-checks)
-account for that layout. The wider cross-check also passed all 107
-Electron jumbo units across those six targets.
+product for missing inputs.
+
+The Qt layouts exposed more name collisions. Revision 14 qualifies
+global `::features` and `::webui::ResourcePath` references in ten
+content files. Blink editing now uses `PreviousVisiblePositionOfAlgorithm`
+to distinguish the helper in `visible_units.cc` from the one in
+`position_units.cc`. Their argument lists were identical.
+
+All 12 focused checks for revision 14 passed. Across both revisions,
+the [regression check](README.md#reproduce-the-checks) selected 15 source
+paths in each layout. All 26 resulting groups passed the cross-check.
+Chromium and Electron had seven groups each. Qt had six in the Windows
+working tree and six in the makepkg layout. For example, Blink editing
+moved from `core_jumbo_18` to `core_jumbo_16` in the latter.
+
+The wider cross-check passed **428 of 428** combined C++ units across
+the six targets. Chromium, Electron and both Qt layouts each contributed
+107. It used the Windows GN flags with paths adjusted for the Linux
+MinGW compiler, `-O0 -fsyntax-only` and UCRT64 headers. The Qt package
+layout used a separate GN generation under the pinned Qt source path.
+These results cover parsing and type checking. They exclude code
+generation, linking and application startup.
 
 These smaller UCRT64 checks exercised the whole-unit command in all
 three native output directories. Each compiled a seven-file network
@@ -705,7 +728,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 28 shared integration tests and six response file tests
+SHA-256. The 32 shared integration tests and six response file tests
 passed. The SwiftShader packaging fixture passed on both Linux and
 UCRT64. It exercises both layouts of the application recipes and checks
 the installed c160 sandbox hooks and launchers. The Linux cookie control passed six loopback requests
@@ -865,6 +888,16 @@ the successful component checks above.
 ninja -C native-chromium/out -j1 -k 4 chrome
 ninja -C native-electron/out -j3 -k 5 electron
 ninja -C native-qt/real/qt-build -j1 -k 3 WebEngineCore
+```
+
+The resumed builds use the following commands. Qt's nested Ninja
+process uses two jobs. The outer CMake target also builds the helper,
+dictionary tool and remaining Qt modules.
+
+```sh
+ninja -C native-chromium/out -j2 -k 2 chrome
+ninja -C native-electron/out -j2 -k 2 electron
+NINJAFLAGS="-j2 -k 2" ninja -C native-qt/real/qt-build -j1 -k 2
 ```
 
 The full-target dry runs passed. They scheduled 45,030 Chromium,

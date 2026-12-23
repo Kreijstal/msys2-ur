@@ -7,6 +7,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from compare_sources import SOURCE
+
 COMMON = {
     "cc/paint/paint": ("paint_op_buffer",),
     "components/autofill/core/browser/country_data": ("country_data",),
@@ -40,6 +42,24 @@ JUMBO_GROUPS = (
     "services/network/network_service",
     "third_party/blink/renderer/core/core",
     "third_party/blink/renderer/platform/platform",
+)
+
+JUMBO_REGRESSIONS = (
+    "content/browser/compositor/viz_process_transport_factory.cc",
+    "content/browser/devtools/devtools_frontend_host_impl.cc",
+    "content/browser/devtools/web_contents_devtools_agent_host.cc",
+    "content/browser/installedapp/installed_app_provider_impl.cc",
+    "content/browser/loader/keep_alive_url_loader.cc",
+    "content/browser/loader/keep_alive_url_loader_service.cc",
+    "content/browser/loader/navigation_url_loader_impl.cc",
+    "content/browser/loader/url_loader_factory_utils.cc",
+    "content/browser/loader/url_loader_throttles.cc",
+    "content/browser/log_console_message.cc",
+    "content/browser/renderer_host/render_widget_host_view_event_handler.cc",
+    "content/browser/renderer_host/unbounded_surface_window_aura.cc",
+    "content/browser/webid/delegation/email_verifier_network_request_manager.cc",
+    "third_party/blink/renderer/core/css/css_primitive_value.cc",
+    "third_party/blink/renderer/core/editing/visible_units.cc",
 )
 
 PRODUCTS = {
@@ -253,9 +273,27 @@ def jumbo_rules(out):
         }
         if not edges or set(edges) != expected:
             raise ValueError(f"Missing or inconsistent jumbo compile rules in {group}")
-        for name, _ in edges:
-            rules[name] = f"obj/{group}/{name}.o"
+        for name, merged in edges:
+            rules[name] = (f"obj/{group}/{name}.o", merged)
     return rules
+
+
+def jumbo_selection(out, rules, sources):
+    """Find each requested member in GN's actual merge order for this build."""
+    members = {source: [] for source in sources if "/" in source}
+    if not members:
+        return sources
+    generate(out, [merged for _, merged in rules.values()])
+    for name, (_, merged) in rules.items():
+        text = (out / merged).read_text(encoding="utf-8")
+        for path in re.findall(r'^#include "([^"]+)"', text, re.MULTILINE):
+            match = SOURCE.fullmatch(path)
+            if match and match[1] in members:
+                members[match[1]].append(name)
+    for source, units in members.items():
+        if len(units) != 1:
+            raise ValueError(f"Missing or ambiguous jumbo member {source}: {units}")
+    return list(dict.fromkeys(members[s][0] if s in members else s for s in sources))
 
 
 def compile_rules(out, paths):
@@ -293,7 +331,9 @@ def compile_rules(out, paths):
 
 def commands(out, product, sources, *, frontend=False, jumbo=False):
     if jumbo:
-        rules = jumbo_rules(out)
+        units = jumbo_rules(out)
+        sources = jumbo_selection(out, units, sources)
+        rules = {name: obj for name, (obj, _) in units.items()}
     elif frontend:
         rules = frontend_rules(out, product)
     else:
@@ -353,15 +393,15 @@ def missing(deps, headers, command):
     return needed
 
 
-def prepare(out, entries):
+def generate(out, targets):
     flags = shlex.split(os.environ.get("NINJAFLAGS", "-j2"))
+    for i in range(0, len(targets), 100):
+        subprocess.run(
+            ["ninja", "-C", str(out), *flags, *targets[i : i + 100]], check=True
+        )
 
-    def generate(targets):
-        for i in range(0, len(targets), 100):
-            subprocess.run(
-                ["ninja", "-C", str(out), *flags, *targets[i : i + 100]], check=True
-            )
 
+def prepare(out, entries):
     # -MM -MG can find missing includes only after the source itself
     # exists. Ask GN for the moc and Electron-generated sources first.
     generated_sources = sorted(
@@ -369,7 +409,7 @@ def prepare(out, entries):
         for command in entries.values()
         if (source := command.rpartition(" -c ")[2]).startswith("gen/")
     )
-    generate(generated_sources)
+    generate(out, generated_sources)
     # The merge script writes include directives before GN generates
     # their contents. Request just the generated C++ members of these units.
     members = set()
@@ -379,7 +419,7 @@ def prepare(out, entries):
             members.update(
                 re.findall(r'^#include "(gen/[^"]+\.(?:cc|cpp))"', text, re.MULTILINE)
             )
-    generate(sorted(members))
+    generate(out, sorted(members))
     headers = generated_headers(out)
     generated = set()
     pending = entries
@@ -405,7 +445,7 @@ def prepare(out, entries):
         print(
             f"Generating {len(targets)} dependencies for {len(retry)} files", flush=True
         )
-        generate(targets)
+        generate(out, targets)
         generated.update(batch)
         pending = retry
 
@@ -414,7 +454,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("product", choices=PRODUCTS)
     parser.add_argument("out", type=Path, help="GN output directory on UCRT64")
-    parser.add_argument("sources", nargs="*", help="Optional source basenames")
+    parser.add_argument(
+        "sources",
+        nargs="*",
+        help="Source basenames, or jumbo unit names or Chromium-relative paths with --jumbo",
+    )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument(
         "--frontend",
@@ -426,12 +470,22 @@ def main():
         action="store_true",
         help="Select complete jumbo units in the six shared Chromium targets",
     )
+    selection.add_argument(
+        "--jumbo-regressions",
+        action="store_true",
+        help="Select the jumbo units containing the known MinGW regressions",
+    )
     parser.add_argument(
         "--syntax-only",
         action="store_true",
         help="Check C++ without generating objects",
     )
     args = parser.parse_intermixed_args()
+    if args.jumbo_regressions:
+        if args.sources:
+            parser.error("--jumbo-regressions takes no additional sources")
+        args.jumbo = True
+        args.sources = JUMBO_REGRESSIONS
     out = args.out.resolve()
     dest = out / ("syntax-check" if args.syntax_only else "private-check")
     dest.mkdir(exist_ok=True)

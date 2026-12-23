@@ -119,7 +119,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-13",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-14",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -561,6 +561,56 @@ class SourceComparison(unittest.TestCase):
                 rule.write_text(invalid)
                 with self.assertRaisesRegex(ValueError, "net/net"):
                     check_objects.jumbo_rules(out)
+
+    def test_jumbo_selection_follows_the_source(self):
+        names = ["browser_jumbo_1", "browser_jumbo_2"]
+        rules = {
+            name: (
+                f"obj/content/browser/browser/{name}.o",
+                f"gen/content/browser/{name}.cc",
+            )
+            for name in names
+        }
+        sources = ["content/browser/a.cc", "content/browser/b.cc"]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(check_objects, "jumbo_rules", return_value=rules),
+            patch.object(check_objects, "generate") as generate,
+            patch.object(check_objects, "compile_rules") as compile_rules,
+        ):
+            out = Path(tmp)
+            (out / "gen/content/browser").mkdir(parents=True)
+            for name, root in zip(
+                names,
+                (
+                    f"../chromium-{VERSION}",
+                    f"../../../../../qtwebengine-{'a' * 40}/src/3rdparty/chromium",
+                ),
+            ):
+                for _, merged in rules.values():
+                    (out / merged).write_text(
+                        '#include "gen/content/browser/a.cc"\n'
+                        f'#include "{root}/another/content/browser/a.cc"\n'
+                    )
+                obj, merged = rules[name]
+                command = f"g++ -DQT -c {merged}"
+                compile_rules.return_value = {obj: command}
+                (out / merged).write_text(
+                    "".join(f'#include "{root}/{path}"\n' for path in sources)
+                )
+                result = check_objects.commands(out, "qt", sources, jumbo=True)
+                self.assertEqual(result, {name: command})
+                self.assertEqual(list(compile_rules.call_args.args[1]), [obj])
+                self.assertEqual(
+                    set(generate.call_args.args[1]), {s for _, s in rules.values()}
+                )
+            with self.assertRaisesRegex(ValueError, "content/browser/missing.cc"):
+                check_objects.commands(
+                    out, "qt", ["content/browser/missing.cc"], jumbo=True
+                )
+            (out / rules[names[0]][1]).write_text(f'#include "{root}/{sources[0]}"\n')
+            with self.assertRaisesRegex(ValueError, "content/browser/a.cc"):
+                check_objects.commands(out, "qt", sources, jumbo=True)
 
     def test_jumbo_action(self):
         names = {"gen/net/net_jumbo_1.cc", "gen/net/net_jumbo_2.cc"}

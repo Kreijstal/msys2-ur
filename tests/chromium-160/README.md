@@ -16,7 +16,7 @@ overlays stay in their respective recipes.
 
 | Fork | Upstream revision | Port commit | Files changed |
 | --- | --- | --- | ---: |
-| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [afa29362](https://github.com/Kreijstal/chromium/commit/afa2936268f8350fe5c6624c1e53cac08908a745) | 1,456 |
+| [Chromium](https://github.com/Kreijstal/chromium/tree/mingw/160) | [160.0.8195.45](https://github.com/chromium/chromium/commit/c939902b6dafdbe4085a31c5703569f2efd56588) | [c8d314a3](https://github.com/Kreijstal/chromium/commit/c8d314a32de6131083388cb17f11b7c5c2034f65) | 1,467 |
 | [ANGLE](https://github.com/Kreijstal/angle/tree/mingw/160) | [69076251](https://github.com/google/angle/commit/69076251d8de236eae14cafed2ce9ea2a2496079) | [f7f40bf5](https://github.com/Kreijstal/angle/commit/f7f40bf5bed22b37b667126796837d9bec994836) | 9 |
 
 To check the full Git trees from a Linux checkout, set `CHROMIUM_FORK`
@@ -35,7 +35,7 @@ verify_port() (
   git apply --cached --whitespace=nowarn "$patches/mingw-$2.patch"
   git diff-index --cached --exit-code "$4" --
 )
-verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 afa2936268f8350fe5c6624c1e53cac08908a745
+verify_port "$CHROMIUM_FORK" chromium c939902b6dafdbe4085a31c5703569f2efd56588 c8d314a32de6131083388cb17f11b7c5c2034f65
 verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf5bed22b37b667126796837d9bec994836
 ```
 
@@ -93,7 +93,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 13 of the 160.0.8195.45 base package for the
+requires at least release 14 of the 160.0.8195.45 base package for the
 common MinGW fixes and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
 prefix. No prebuilt Electron, Qt WebEngine or Chromium application is an
@@ -177,14 +177,19 @@ extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that
 individual source checks miss. The checker requests any generated C++
 members before scanning for missing headers. Omit the names to select all
-six targets. Run on a prepared, idle Ninja output directory. Merge groups
-depend on the source path and product. These commands select the four
-affected units per product in the recorded Windows layout.
+six targets. Run on a prepared, idle Ninja output directory.
+
+The same file can land in a different unit when the Qt source tree moves.
+`--jumbo-regressions` finds the units containing the 15 source paths
+covered by the revision 13 and 14 fixes. It checks each unit once and
+fails if a path is missing or ambiguous. To select other members, pass
+Chromium-relative paths to `--jumbo`. Unit names still work.
 
 ```sh
-python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --jumbo --syntax-only browser_jumbo_6 browser_jumbo_7 browser_jumbo_19 core_jumbo_4
-python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --jumbo --syntax-only browser_jumbo_6 browser_jumbo_7 browser_jumbo_19 core_jumbo_4
-python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --jumbo --syntax-only browser_jumbo_6 browser_jumbo_8 browser_jumbo_19 core_jumbo_5
+python -B -u tests/chromium-160/check_objects.py chromium "$chrome/out" --jumbo-regressions --syntax-only
+python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --jumbo-regressions --syntax-only
+python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --jumbo-regressions --syntax-only
+python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --jumbo --syntax-only third_party/blink/renderer/core/editing/visible_units.cc
 ```
 
 The early browser test links a small executable against the actual
