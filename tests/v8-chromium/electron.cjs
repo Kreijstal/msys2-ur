@@ -9,12 +9,10 @@ function checkModules(window) {
   if (!gpu) throw Error('Missing GPU process');
   const slot = process.env.CHROMIUM_TEST_SLOT;
   if (slot) {
-    if (slot !== 'c' + process.versions.chrome.split('.')[0]) {
-      throw Error(`Expected ${slot}, got Chromium ${process.versions.chrome}`);
-    }
     const bin = process.env.CHROMIUM_TEST_BIN || path.resolve(path.dirname(process.execPath), '../../bin');
     execFileSync(path.join(bin, 'python.exe'), [
       '-B', path.join(__dirname, 'check_modules.py'), '--system-bin', bin, '--slot', slot,
+      '--engine-version', process.versions.chrome,
       '--browser', String(process.pid), '--renderer', String(window.webContents.getOSProcessId()),
       '--gpu', String(gpu.pid)
     ], { stdio: 'inherit', windowsHide: true, timeout: 30000 });

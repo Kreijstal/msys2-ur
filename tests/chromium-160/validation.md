@@ -1239,9 +1239,24 @@ python -B -u port/tests/chromium-160/check_media.py --prefix "$(cygpath -am /ucr
 
 ### Live DLL audit controls
 
-`python -B port/tests/v8-chromium/test_modules.py` passed eight tests
-on Windows and Linux. They cover mixed versions, a copied SDK DLL,
-two versions of avcodec and missing or privately copied renderer codecs.
+The module audit passed 14 tests on Windows and Linux. They cover mixed
+versions, copied DLLs, duplicate codecs, the exact Chromium version, both
+renderer modes, and missing, lost or ambiguous trace evidence.
+
+```sh
+python3 -B tests/v8-chromium/test_modules.py
+python -B port/tests/v8-chromium/test_modules.py
+node --check tests/v8-chromium/electron.cjs
+python3 -B tests/v8-chromium/run_browser.py ~/.cache/ms-playwright/chromium-1217/chrome-linux64/chrome
+```
+
+In the Linux control, DevTools reported three renderer processes. The
+page that ran WebGL and AV1 was the third one. The Chromium driver now
+records a User Timing mark on the test page and matches its trace PID
+against the live renderer list. The Windows c160 check uses the same
+module snapshot for the engine DLL, SDK and codecs. The two renderer
+modes still need to run against the completed c160 DLLs.
+
 On a repeat run, Windows returned `ERROR_BAD_LENGTH` while the probe
 enumerated DLLs. The driver now retries
 [that snapshot error](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot)
@@ -1250,9 +1265,10 @@ Three consecutive runs of the four media probes then passed.
 
 A Linux Chromium 147 control passed WebGL 1 and 2, encoded one AV1 key frame and decoded
 it to RGBA `[250, 144, 57, 255]` from `[250, 144, 56, 255]`.
-The Windows Electron 38 control loaded 37 c140 DLLs from the system
-directory in each of the browser, renderer and GPU processes. Both
-WebGL checks passed. Enabling the c160 media fixture for this control
+On Windows the older installed Electron 38.5.0-1 lost its GPU process
+with exit code 34. The staged 38.5.0-3 control passed both WebGL checks
+and loaded 37 c140 DLLs from the system directory in each of the browser,
+renderer and GPU processes. Enabling the c160 media fixture for this control
 decoded one frame with RGBA `[248, 145, 54, 255]`. When extended to all seven
 system media libraries, the audit correctly rejected Electron 38. It
 loaded six but lacks libFLAC. Its executable has no libFLAC import.
