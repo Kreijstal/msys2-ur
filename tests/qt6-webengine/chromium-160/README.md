@@ -175,7 +175,11 @@ attributes links to the originating frame or a worker in the same profile.
 An unresolved target gets an opaque origin.
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original
-GN targets. The dry run checks dependency ordering without linking.
+GN targets. It converts MSVC library flags such as `-luser32.lib` to
+`-luser32` because CMake calls MinGW directly. The dry run checks
+dependency ordering without linking. The
+[media probes](../../chromium-160/README.md#reproduce-the-checks) exercise
+the exported system libraries with the actual linker.
 `check_objects.py` compiles selected private sources covering cookie policy,
 profiles, the renderer, script injection, touch selection, frame metadata,
 printing, content settings and both WebChannel endpoints. It uses

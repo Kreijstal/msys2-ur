@@ -246,8 +246,11 @@ python -B tests/chromium-160/check_audio.py "$QT_OUT" "$electron/out" "$chrome/o
 
 Once the three builds have staged their Rust runtime libraries, check
 the system media imports using each application linker's library list.
-The test links and runs four small programs through the Chromium MinGW
-wrapper. Each uses all seven media libraries. The test compares loaded
+The two Chromium probes and the Electron probe use Chromium's MinGW
+wrapper. The Qt probe passes the exported external libraries directly
+to g++, as CMake does, and checks the CMake copy when present. It omits
+the product's local Rust crates, which may still be compiling.
+Each uses all seven media libraries. The test compares loaded
 DLLs to installed files by identity. This can catch missing libraries
 before the application objects finish compiling.
 

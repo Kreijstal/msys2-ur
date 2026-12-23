@@ -719,7 +719,7 @@ applied 201 upstream patches plus the MinGW changes. The Qt replay
 applied the shared MinGW port, Qt adapters and system dependency
 substitutions. All 131 files touched by the frontend, Chromium core and
 cookie patches matched their counterparts on the Windows build host by
-SHA-256. The 33 shared integration tests and six response file tests
+SHA-256. The 34 shared integration tests and seven response file tests
 passed. The SwiftShader packaging fixture passed on both Linux and
 UCRT64. It exercises both layouts of the application recipes and checks
 the installed c160 sandbox hooks and launchers. The Linux cookie control passed six loopback requests
@@ -816,8 +816,17 @@ ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
 
 ### Media library resolution
 
-The four small UCRT64 test executables used the library lists from the
-final GN link commands and the MinGW wrapper from each source tree.
+The first media probes used Chromium's MinGW linker wrapper for all
+four links. That masked a Qt error. CMake calls g++ directly and the
+exported response file contained 21 flags like `-ld3d11.lib`. A direct
+UCRT64 link failed on all 21 names. The exporter now strips the MSVC
+suffix from `-l` arguments before writing the file. The corrected file
+retained all 416 arguments and matched the copy that CMake passes to g++.
+
+The four UCRT64 probes passed again using the MinGW wrapper for Chromium
+and Electron and the Qt response file for the direct g++ link. The Qt
+probe checks the 274 external library arguments and leaves out the 142
+local Rust archives that are generated as the application builds.
 All seven DLLs in each process matched the installed files for avcodec,
 avformat, avutil, libaom, dav1d, Opus and FLAC. The probes check the
 library search path and call each library. They omit the application

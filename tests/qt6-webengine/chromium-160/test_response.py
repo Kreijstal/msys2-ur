@@ -54,12 +54,22 @@ class Responses(unittest.TestCase):
         )
         self.assertEqual(lines("objects"), [f'"{self.out.as_posix()}/obj/qt core.o"'])
 
+    def test_mingw_library_names(self):
+        self.render(self.libraries + " -luser32.lib -ldxgi.lib -luser32 -llibthing")
+        lines = (self.out / "QtWebEngineCore_libs.rsp").read_text().splitlines()
+        self.assertEqual(
+            lines[-5:-1], ['"-luser32"', '"-ldxgi"', '"-luser32"', '"-llibthing"']
+        )
+        self.assertIn('"E:/test prefix/lib/libv8-c160.dll.a"', lines)
+        self.assertTrue(lines[-1].endswith('rust/example.rlib"'))
+
     def test_reject_wrong_linkage(self):
         for libs in (
             self.libraries.replace("libbase-c160", "libbase-c159"),
             self.libraries.replace("libipc-c160", "libunrelated-c160"),
             self.libraries + " libv8_monolith.a",
             self.libraries + " -lv8_monolith",
+            self.libraries + " -lv8_monolith.lib",
             self.libraries + " $unexpanded/libfoo.a",
         ):
             with self.subTest(libs=libs), self.assertRaises(ValueError):

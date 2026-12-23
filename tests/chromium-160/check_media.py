@@ -16,23 +16,45 @@ sys.path.insert(0, str(HERE.parent / "v8-chromium"))
 import check_modules
 
 
+def qt_response(out, stage, libraries):
+    # CMake passes the exported arguments straight to g++. Running them
+    # through gcc_link_wrapper.py would hide invalid -lfoo.lib flags.
+    response = out / "QtWebEngineCore_libs.rsp"
+    lines = response.read_text(encoding="utf-8").splitlines()
+    copied = out.parents[3] / "CMakeFiles_QtWebEngineCore_Release_libs.rsp"
+    if copied.exists() and copied.read_text(encoding="utf-8").splitlines() != lines:
+        raise ValueError(f"Stale Qt link response {copied}")
+    expected = [
+        lib.removesuffix(".lib") if lib.startswith("-l") else (out / lib).as_posix()
+        for lib in libraries
+    ]
+    # The export appends GN's local Rust crates after the external libs.
+    # Those crates are built later. Keep the original quoting and ordering.
+    selected = lines[: len(libraries)]
+    if selected != [f'"{lib}"' for lib in expected]:
+        raise ValueError(f"Qt link response disagrees with GN libraries in {response}")
+    probe = stage / response.name
+    probe.write_text("\n".join(selected) + "\n", encoding="utf-8")
+    return "@" + str(probe)
+
+
 def build(out, target, stage, installed):
     rule = (out / "obj" / check_graph.LINKS[target]).read_text()
     check_graph.check_link(rule, installed)
     libraries = check_graph.link_libraries(rule)
-    # Use this product's MinGW wrapper for GN's MSVC-style -lfoo.lib flags.
-    with (out / "toolchain.ninja").open() as stream:
-        command = next(line for line in stream if '/gcc_link_wrapper.py"' in line)
-    wrapper = re.search(r'"([^"]+/gcc_link_wrapper\.py)"', command)[1]
     exe = stage / f"{target}.exe"
+    driver = []
+    if target == "QtWebEngineCore":
+        args = [qt_response(out, stage, libraries)]
+    else:
+        with (out / "toolchain.ninja").open() as stream:
+            command = next(line for line in stream if '/gcc_link_wrapper.py"' in line)
+        wrapper = re.search(r'"([^"]+/gcc_link_wrapper\.py)"', command)[1]
+        driver = [sys.executable, "-B", wrapper, "--output", exe, "--"]
+        args = libraries
     subprocess.run(
         [
-            sys.executable,
-            "-B",
-            wrapper,
-            "--output",
-            exe,
-            "--",
+            *driver,
             "g++",
             "-x",
             "c",
@@ -42,7 +64,7 @@ def build(out, target, stage, installed):
             "-o",
             exe,
             "-Wl,--start-group",
-            *libraries,
+            *args,
             "-Wl,--end-group",
         ],
         cwd=out,
