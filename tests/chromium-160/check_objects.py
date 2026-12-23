@@ -334,6 +334,90 @@ QT_ACCESSIBILITY = (
 )
 
 
+# Keep distinct names for the two generated registries and schema bundles.
+QT_EXTENSIONS = {
+    "extensions_browser_client_qt": "obj/qtcore/QtWebEngineCore/extensions_browser_client_qt.o",
+    "spellcheck_service": "obj/qtcore/qtwebengine_spellcheck_sources/spellcheck_service.o",
+}
+for owner, types in (
+    ("chrome", ("enterprise_hardware_platform", "webrtc_logging_private")),
+    ("qtwebengine", ("resources_private", "tabs", "webrtc_desktop_capture_private")),
+):
+    browser = f"obj/{owner}/browser/extensions/api"
+    common = f"obj/{owner}/common/extensions/api"
+    QT_EXTENSIONS[f"{owner}_registry"] = (
+        f"{browser}/api_registration/generated_api_registration.o"
+    )
+    QT_EXTENSIONS[f"{owner}_schemas"] = (
+        f"{common}/generated_api_json_strings/generated_schemas.o"
+    )
+    for api in types:
+        QT_EXTENSIONS[api] = f"{common}/generated_api_types/{api}.o"
+        impl = (
+            "obj/qtcore/qtwebengine_sources"
+            if owner == "chrome"
+            else f"{browser}/{api}"
+        )
+        QT_EXTENSIONS[f"{api}_api"] = f"{impl}/{api}_api.o"
+
+
+QT_HANDLERS = {
+    "chrome": {
+        "EnterpriseHardwarePlatformGetHardwarePlatformInfoFunction",
+        "WebrtcLoggingPrivateSetMetaDataFunction",
+        "WebrtcLoggingPrivateStartFunction",
+        "WebrtcLoggingPrivateSetUploadOnRenderCloseFunction",
+        "WebrtcLoggingPrivateStopFunction",
+        "WebrtcLoggingPrivateStoreFunction",
+        "WebrtcLoggingPrivateUploadFunction",
+        "WebrtcLoggingPrivateDiscardFunction",
+        "WebrtcLoggingPrivateStartRtpDumpFunction",
+        "WebrtcLoggingPrivateStopRtpDumpFunction",
+        "WebrtcLoggingPrivateStartAudioDebugRecordingsFunction",
+        "WebrtcLoggingPrivateStopAudioDebugRecordingsFunction",
+        "WebrtcLoggingPrivateStartEventLoggingFunction",
+        "WebrtcLoggingPrivateGetLogsDirectoryFunction",
+    },
+    "qtwebengine": {
+        "ResourcesPrivateGetStringsFunction",
+        "TabsUpdateFunction",
+        "WebrtcDesktopCapturePrivateChooseDesktopMediaFunction",
+    },
+}
+
+
+def check_qt_registries(out):
+    """Only enable the extension functions supplied by this embedder."""
+    for owner, expected in QT_HANDLERS.items():
+        path = out / f"gen/{owner}/browser/extensions/api/generated_api_registration.cc"
+        handlers = re.findall(
+            r"&NewExtensionFunction<(\w+)>", path.read_text(encoding="utf-8")
+        )
+        if sorted(handlers) != sorted(expected):
+            raise ValueError(f"Unexpected {owner} extension registry in {path}")
+
+
+def check_qt_extensions(symbols):
+    """Require both providers, both generated registries and every handler."""
+    for root, owner in (("chrome", "Chrome"), ("qtwebengine", "QtWebEngine")):
+        for symbol in (
+            f"{owner}ExtensionsBrowserAPIProvider::RegisterExtensionFunctions(",
+            f"api::{owner}GeneratedFunctionRegistry::RegisterAll(",
+            f"api::{owner}GeneratedSchemas::Get(",
+            *(f"{name}::Run()" for name in QT_HANDLERS[root]),
+        ):
+            if f" T extensions::{symbol}" not in symbols:
+                raise ValueError(f"Missing Qt extension definition for {symbol}")
+    for symbol in (
+        "search::kIsNTPProcessKey",
+        "features::kInitialWebUI",
+        "extensions::ExtensionTabUtil::",
+        "WebRtcLoggingController::UploadLog(",
+    ):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt requires Chrome desktop symbol {symbol}")
+
+
 def check_qt_accessibility(symbols):
     """Keep the Chromium entry points, Qt providers and both manager overloads."""
     for symbol in (
@@ -643,6 +727,7 @@ def commands(out, product, sources, *, frontend=False, jumbo=False):
         if product == "qt":
             rules.update(QT_SERVICES)
             rules.update(QT_DEVTOOLS)
+            rules.update(QT_EXTENSIONS)
             for group, members in QT_JUMBO.items():
                 path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
                 rules.update(dict.fromkeys(members, path))
@@ -786,6 +871,11 @@ def main():
         help="Compile and partially link Qt profile, sign-in and WebRTC services",
     )
     selection.add_argument(
+        "--qt-extensions",
+        action="store_true",
+        help="Link Qt's extension providers, generated registries, schemas and handlers",
+    )
+    selection.add_argument(
         "--qt-accessibility",
         action="store_true",
         help="Link Qt and Chromium accessibility factories, WebUI and spellchecking",
@@ -809,6 +899,7 @@ def main():
     for flag, sources in (
         ("qt-factories", QT_FACTORIES),
         ("qt-services", QT_SERVICES),
+        ("qt-extensions", QT_EXTENSIONS),
         ("qt-accessibility", QT_ACCESSIBILITY),
         ("qt-devtools", QT_DEVTOOLS),
         ("qt-printing", QT_PRINTING),
@@ -829,6 +920,8 @@ def main():
         out, args.product, args.sources, frontend=args.frontend, jumbo=args.jumbo
     )
     prepare(out, entries)
+    if args.qt_extensions:
+        check_qt_registries(out)
     failed = []
     for name, command in entries.items():
         with (dest / f"{name}.log").open("w") as log:
@@ -858,6 +951,8 @@ def main():
         link_qt_factories(dest)
     if args.qt_services:
         link_qt_objects(dest, QT_SERVICES, "qt-services", check_qt_services)
+    if args.qt_extensions:
+        link_qt_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
     if args.qt_accessibility:
         link_qt_objects(dest, QT_ACCESSIBILITY, "qt-accessibility", check_qt_accessibility)
     if args.qt_devtools:

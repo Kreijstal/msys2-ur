@@ -209,6 +209,15 @@ desktop capture binding. Qt manages local unpacked extensions. An attempt
 to use Chrome's CRX update service returns `INSTALL_NOT_ENABLED` and queues
 cleanup of the updater's temporary directory.
 
+Qt registers three functions for tab updates, resources and desktop
+capture. Chrome's registry contributes the 14 enterprise hardware and
+WebRTC logging functions implemented in this build. The shared manifest
+handlers still use the omnibox, side panel and sidebar types. Chrome's
+desktop tab and window schemas stay out of Qt. WebRTC logging requests
+that require a Chrome tab ID or a remote upload return an error.
+The `--qt-extensions` test checks the generated names against the linked
+implementations. Chromium and Electron keep their own full registries.
+
 Qt maps a Chromium split-view request to a foreground tab. DevTools
 attributes links to the originating frame or a worker in the same profile.
 An unresolved target gets an opaque origin.

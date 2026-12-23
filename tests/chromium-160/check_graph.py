@@ -181,6 +181,24 @@ def check_qt_chromium_sources(paths):
             raise ValueError(f"expected only the Chromium object for {name}")
 
 
+def check_qt_extensions(paths):
+    for owner in ("chrome", "qtwebengine"):
+        registry = f"obj/{owner}/browser/extensions/api/api_registration/generated_api_registration.o"
+        if registry not in paths:
+            raise ValueError(f"missing {owner} extension registry")
+    # Chrome's full extension registry also pulls its desktop AI,
+    # search and theme implementations into the Qt DLL.
+    for path in paths:
+        if re.match(r"obj/chrome/browser/(actor|ai|glic|search|themes)/.*\.o$", path):
+            raise ValueError(f"unexpected Chrome desktop object {path}")
+        if re.match(
+            r"obj/chrome/common/extensions/api/generated_api_types/"
+            r"(tabs|resources_private|webrtc_desktop_capture_private)\.o$",
+            path,
+        ):
+            raise ValueError(f"duplicate Qt extension schema {path}")
+
+
 def check_inputs(inputs, out=None, prefix=None, *, target=None):
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
@@ -189,6 +207,7 @@ def check_inputs(inputs, out=None, prefix=None, *, target=None):
         check_resources(target, paths)
     if target == "QtWebEngineCore":
         check_qt_chromium_sources(paths)
+        check_qt_extensions(paths)
     missing = REQUIRED - {PurePosixPath(path).name for path in paths}
     if missing:
         raise ValueError(f"missing shared libraries {sorted(missing)}")

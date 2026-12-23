@@ -401,6 +401,55 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_extension_providers(self):
+        names = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for directory, owner in (
+                ("chrome", "Chrome"),
+                ("qtwebengine", "QtWebEngine"),
+            ):
+                handlers = check_objects.QT_HANDLERS[directory]
+                self.assertEqual(len(handlers), 14 if directory == "chrome" else 3)
+                path = (
+                    root
+                    / f"gen/{directory}/browser/extensions/api/generated_api_registration.cc"
+                )
+                path.parent.mkdir(parents=True)
+                path.write_text(
+                    "".join(f"&NewExtensionFunction<{name}>,\n" for name in handlers)
+                )
+                names.extend(
+                    (
+                        f"{owner}ExtensionsBrowserAPIProvider::RegisterExtensionFunctions(",
+                        f"api::{owner}GeneratedFunctionRegistry::RegisterAll(",
+                        f"api::{owner}GeneratedSchemas::Get(",
+                        *(f"{name}::Run()" for name in handlers),
+                    )
+                )
+            check_objects.check_qt_registries(root)
+            original = path.read_text()
+            for bad in (
+                original.replace("TabsUpdateFunction", "WindowsCreateFunction"),
+                original + "&NewExtensionFunction<TabsUpdateFunction>,\n",
+                "",
+            ):
+                path.write_text(bad)
+                with self.assertRaisesRegex(ValueError, "extension registry"):
+                    check_objects.check_qt_registries(root)
+        symbols = "".join(f"0000 T extensions::{name}\n" for name in names)
+        check_objects.check_qt_extensions(symbols)
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Missing"):
+                check_objects.check_qt_extensions(symbols.replace(name, ""))
+        for symbol in (
+            "search::kIsNTPProcessKey",
+            "extensions::ExtensionTabUtil::GetTabById(",
+            "WebRtcLoggingController::UploadLog(",
+        ):
+            with self.subTest(symbol=symbol), self.assertRaisesRegex(ValueError, "Chrome desktop"):
+                check_objects.check_qt_extensions(symbols + f" U {symbol}\n")
+
     def test_windows_qt_accessibility(self):
         definitions = (
             "content::AXInspectFactory::CreateBlinkFormatter()",
@@ -990,6 +1039,22 @@ class LinkGraph(unittest.TestCase):
                 qt = path.replace("obj/chrome/", "obj/qtwebengine/")
                 with self.assertRaisesRegex(ValueError, name):
                     check_graph.check_qt_chromium_sources(paths | {qt})
+
+    def test_qt_extension_sources(self):
+        paths = {
+            f"obj/{owner}/browser/extensions/api/api_registration/generated_api_registration.o"
+            for owner in ("chrome", "qtwebengine")
+        }
+        check_graph.check_qt_extensions(paths)
+        for path in paths:
+            with self.assertRaisesRegex(ValueError, "extension registry"):
+                check_graph.check_qt_extensions(paths - {path})
+        with self.assertRaisesRegex(ValueError, "Chrome desktop"):
+            check_graph.check_qt_extensions(paths | {"obj/chrome/browser/ai/features/features.o"})
+        with self.assertRaisesRegex(ValueError, "extension schema"):
+            check_graph.check_qt_extensions(
+                paths | {"obj/chrome/common/extensions/api/generated_api_types/tabs.o"}
+            )
 
     def test_qt_profile_and_permission_objects(self):
         rule = (

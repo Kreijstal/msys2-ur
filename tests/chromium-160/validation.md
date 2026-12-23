@@ -916,6 +916,47 @@ the Linux MinGW cross-compiler. The combined 295-object cross-link passed.
 This tests symbol ownership. Inspecting page trees with a running Qt
 application still requires the completed DLL.
 
+### Qt extension registries
+
+The original Qt build generated 438 Chrome functions plus three Qt
+functions. Only 14 Chrome implementations were present. The old graph
+also brought in desktop AI, search and theme objects. The new Qt graph
+has 14 direct `chrome/browser` objects in its response file, down from
+298. It keeps both API providers and all 17 implemented functions.
+
+The Qt tabs source initially included the removed `base/containers/contains.h`.
+The clean Windows compile then exposed a dependency on Chrome's generated
+`tabs.h` through the WebRTC extension. An older cross-compiled object
+also referenced `extensions::ExtensionTabUtil::GetTabById`. The updated
+check rejects that reference and tests each generated registration.
+
+```sh
+python3 -B tests/chromium-160/test_shared.py
+python3 -B tests/qt6-webengine/chromium-160/test_response.py
+bash tests/qt6-webengine/chromium-160/replay.sh "$sources" "$work"
+```
+
+In the Windows UCRT64 checkout, `out` points to the regenerated GN
+directory. A fresh standalone graph needs the four SDK generator copies
+before the shared input check.
+
+```sh
+(cd qt-recipe && MINGW_ARCH=ucrt64 makepkg-mingw --verifysource --holdver --noconfirm)
+python -B -u port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
+python -B -u port/tests/qt6-webengine/chromium-160/check_generated.py "$out"
+ninja -C "$out" -j1 cppgen_plugin.exe protoc.exe protozero_descriptor_diff.exe protozero_plugin.exe
+python -B -u port/tests/chromium-160/check_graph.py --prefix "$(cygpath -am /ucrt64)" --v8-config /ucrt64/share/v8-c160/v8-sdk-config.json --chromium native-chromium/out --electron native-electron/out --qt "$out" --qt-probe native-qt/url-out
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-extensions
+```
+
+The response files matched 138,751 WebEngineCore inputs and 4,915
+dictionary inputs on Windows and Linux. The Windows graph generated
+223 files. The SDK check found no mismatches in 5,652 sources and
+1,552 generated files. All four graphs passed with 150 V8 settings and
+44 shared imports each. All 16 Windows extension test objects compiled
+and linked together. The MinGW cross-link passed with 317 objects.
+Extension invocation in a running Qt process still requires the DLL.
+
 ### Qt frontend coverage
 
 The MinGW cross-compiler accepted all 164 C++ translation units in the

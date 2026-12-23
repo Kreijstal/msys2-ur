@@ -3247,10 +3247,21 @@ index 73568118e82851b12974af09382c6b671f6a542b..d1ab762c2afdb602f0fd523f6daead9a
  
  #endif  // CHROME_BROWSER_UI_WEBUI_DEVTOOLS_DEVTOOLS_UI_H_
 diff --git a/chrome/browser/spellchecker/spellcheck_service.cc b/chrome/browser/spellchecker/spellcheck_service.cc
-index 2be97a92afb2fbff8ecd65eab794fa68a68c2211..33ce5357ee5c996fad697319f2f517529aaf13d4 100644
+index 2be97a92afb2fbff8ecd65eab794fa68a68c2211..40ca3d3659ad59fa31d8102065fe03e0fe8c4d1d 100644
 --- a/chrome/browser/spellchecker/spellcheck_service.cc
 +++ b/chrome/browser/spellchecker/spellcheck_service.cc
-@@ -75,7 +75,11 @@ SpellcheckService::SpellCheckerBinder& GetSpellCheckerBinderOverride() {
+@@ -26,8 +26,10 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profiles_state.h"
+ #include "chrome/browser/search/search.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/spellchecker/spellcheck_factory.h"
+ #include "chrome/browser/spellchecker/spellcheck_hunspell_dictionary.h"
+ #include "chrome/common/chrome_features.h"
+@@ -75,7 +77,11 @@ SpellcheckService::SpellCheckerBinder& GetSpellCheckerBinderOverride() {
  // Only record spelling-configuration metrics for profiles in which the user
  // can configure spelling.
  bool RecordSpellingConfigurationMetrics(content::BrowserContext* context) {
@@ -3262,6 +3273,22 @@ index 2be97a92afb2fbff8ecd65eab794fa68a68c2211..33ce5357ee5c996fad697319f2f51752
  }
  
  }  // namespace
+@@ -497,6 +503,7 @@ void SpellcheckService::StartRecordingMetrics(bool spellcheck_enabled) {
+ 
+ void SpellcheckService::InitForRenderer(content::RenderProcessHost* host) {
+   base::ScopedUmaHistogramTimer timer("SpellCheck.Browser.InitForRendererTime");
++#if !BUILDFLAG(IS_QTWEBENGINE)
+   // Skip initialization of the spellcheck service for top chrome and NTP web UI
+   // pages when Initial WebUI feature is enabled for optimizing browser startup.
+   if (host->IsForTopChromeWebUI() &&
+@@ -509,6 +516,7 @@ void SpellcheckService::InitForRenderer(content::RenderProcessHost* host) {
+       host->GetUserData(search::kIsNTPProcessKey)) {
+     return;
+   }
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ 
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
+ 
 diff --git a/chrome/browser/ui/webui/accessibility/accessibility_ui.cc b/chrome/browser/ui/webui/accessibility/accessibility_ui.cc
 index 6631c82c4725bd819349a472c0da4292a5922251..993f5ffcbe9a7ea956468b07530d9e60023ec6bc 100644
 --- a/chrome/browser/ui/webui/accessibility/accessibility_ui.cc
@@ -3408,3 +3435,320 @@ index a4a8ed5a9ee368e67bc7d76364fa7928a8e2d033..7595fa0954067ef8f9dc8eed41eb1fcf
  // static
  BrowserAccessibilityManager* BrowserAccessibilityManager::Create(
      const AXTreeUpdate& initial_tree,
+diff --git a/chrome/browser/extensions/api/BUILD.gn b/chrome/browser/extensions/api/BUILD.gn
+index 3178cc7061fcf98e61dcab02c3f1dc91ec6d23f5..211f1adfbdb3649a76fa10d9eaab3cc2d9c50b73 100644
+--- a/chrome/browser/extensions/api/BUILD.gn
++++ b/chrome/browser/extensions/api/BUILD.gn
+@@ -131,85 +131,98 @@ function_registration("api_registration") {
+   root_namespace = chrome_extensions_api_root_namespace
+   schema_include_rules = chrome_extensions_api_schema_include_rules
+ 
+-  custom_impl_schemas = [
+-    "accessibility_service_private",
+-    "action",
+-    "browser_action",
+-    "chrome_web_view_internal",
+-    "chromeos_info_private",
+-    "commands",
+-    "developer_private",
+-    "enterprise_login",
+-    "enterprise_platform_keys_internal",
+-    "experimental_actor",
+-    "experimental_ai_data",
+-    "extension",
+-    "media_player_private",
+-    "platform_keys_internal",
+-    "speech_recognition_private",
+-    "terminal_private",
+-    "glic_private",
+-    "page_action",
+-    "windows",
+-  ]
+-
+-  inputs = [
+-    "//chrome/browser/chromeos/extensions/accessibility_service_private/accessibility_service_private.h",
+-    "//chrome/browser/chromeos/extensions/info_private/info_private_api.h",
+-    "//chrome/browser/ash/extensions/media_player_api.h",
+-    "//chrome/browser/extensions/api/enterprise_login/enterprise_login_api.h",
+-    "enterprise_platform_keys/enterprise_platform_keys_api.h",
+-    "platform_keys/platform_keys_api.h",
+-    "commands/commands.h",
+-    "developer_private/developer_private_functions.h",
+-    "experimental_actor/experimental_actor_api.h",
+-    "experimental_ai_data/experimental_ai_data_api.h",
+-    "extension_action/extension_action_api.h",
+-    "glic_private/glic_private_api.h",
+-    "module/module.h",
+-    "tabs/tabs_api.h",
+-    "tabs/windows_api.h",
+-    "terminal/terminal_private_api.h",
+-    "web_view/chrome_web_view_internal_api.h",
+-  ]
++  if (is_qtwebengine) {
++    # The Qt embedder compiles these two Chrome implementations directly.
++    # Their generated registry only needs the corresponding API types.
++    deps = [
++      "//chrome/common:mojo_bindings",
++      "//chrome/common/extensions/api",
++      "//content/public/browser",
++      "//extensions/browser",
++      "//extensions/common/api",
++      "//third_party/blink/public/mojom:mojom_platform",
++    ]
++  } else {
++    custom_impl_schemas = [
++      "accessibility_service_private",
++      "action",
++      "browser_action",
++      "chrome_web_view_internal",
++      "chromeos_info_private",
++      "commands",
++      "developer_private",
++      "enterprise_login",
++      "enterprise_platform_keys_internal",
++      "experimental_actor",
++      "experimental_ai_data",
++      "extension",
++      "media_player_private",
++      "platform_keys_internal",
++      "speech_recognition_private",
++      "terminal_private",
++      "glic_private",
++      "page_action",
++      "windows",
++    ]
+ 
+-  deps = [
+-    # This is not directly included by the target, but specified here
+-    # to avoid cyclic dependency chain related to private_membership
+-    # protos.
+-    "//components/policy/proto",
+-
+-    # Different APIs include headers from these targets.
+-    "//chrome/browser/ai",
+-    "//chrome/common",
+-    "//chrome/common:mojo_bindings",
+-    "//components/autofill/core/common/mojom:mojo_types",
+-    "//components/omnibox/browser",
+-    "//components/translate/core/browser",
+-    "//components/zoom",
+-    "//content/public/browser",
+-    "//extensions/browser",
+-    "//extensions/browser/api:api_implementations",
+-    "//extensions/common/api",
+-
+-    # Different APIs include some headers from chrome/common that in turn
+-    # include generated headers from these targets.
+-    # TODO(brettw) this should be made unnecessary if possible.
+-    "//chrome/common/extensions/api",
+-    "//components/sync",
+-    "//skia",
+-    "//third_party/metrics_proto",
+-    "//ui/accessibility:ax_enums_mojo",
+-  ]
++    inputs = [
++      "//chrome/browser/chromeos/extensions/accessibility_service_private/accessibility_service_private.h",
++      "//chrome/browser/chromeos/extensions/info_private/info_private_api.h",
++      "//chrome/browser/ash/extensions/media_player_api.h",
++      "//chrome/browser/extensions/api/enterprise_login/enterprise_login_api.h",
++      "enterprise_platform_keys/enterprise_platform_keys_api.h",
++      "platform_keys/platform_keys_api.h",
++      "commands/commands.h",
++      "developer_private/developer_private_functions.h",
++      "experimental_actor/experimental_actor_api.h",
++      "experimental_ai_data/experimental_ai_data_api.h",
++      "extension_action/extension_action_api.h",
++      "glic_private/glic_private_api.h",
++      "module/module.h",
++      "tabs/tabs_api.h",
++      "tabs/windows_api.h",
++      "terminal/terminal_private_api.h",
++      "web_view/chrome_web_view_internal_api.h",
++    ]
+ 
+-  if (is_chromeos) {
+-    deps += [
+-      # TODO: We should pull these out into a separate build and function
+-      # generation step so that //chrome/browser/extensions has fewer
+-      # dependencies on //chrome/browser/chromeos.
+-      "//chrome/browser/chromeos/extensions/accessibility_service_private",
+-      "//chrome/browser/chromeos/extensions/info_private",
++    deps = [
++      # This is not directly included by the target, but specified here
++      # to avoid cyclic dependency chain related to private_membership
++      # protos.
++      "//components/policy/proto",
++
++      # Different APIs include headers from these targets.
++      "//chrome/browser/ai",
++      "//chrome/common",
++      "//chrome/common:mojo_bindings",
++      "//components/autofill/core/common/mojom:mojo_types",
++      "//components/omnibox/browser",
++      "//components/translate/core/browser",
++      "//components/zoom",
++      "//content/public/browser",
++      "//extensions/browser",
++      "//extensions/browser/api:api_implementations",
++      "//extensions/common/api",
++
++      # Different APIs include some headers from chrome/common that in turn
++      # include generated headers from these targets.
++      # TODO(brettw) this should be made unnecessary if possible.
++      "//chrome/common/extensions/api",
++      "//components/sync",
++      "//skia",
++      "//third_party/metrics_proto",
++      "//ui/accessibility:ax_enums_mojo",
+     ]
++
++    if (is_chromeos) {
++      deps += [
++        # TODO: We should pull these out into a separate build and function
++        # generation step so that //chrome/browser/extensions has fewer
++        # dependencies on //chrome/browser/chromeos.
++        "//chrome/browser/chromeos/extensions/accessibility_service_private",
++        "//chrome/browser/chromeos/extensions/info_private",
++      ]
++    }
+   }
+ }
+ 
+diff --git a/chrome/common/extensions/api/api_sources.gni b/chrome/common/extensions/api/api_sources.gni
+index deb0594b58f0bf8e1a4484d7d960d6c8d357d732..7f6d20bbfe5ead339ca383b06be79e3ee805b8cb 100644
+--- a/chrome/common/extensions/api/api_sources.gni
++++ b/chrome/common/extensions/api/api_sources.gni
+@@ -146,6 +146,23 @@ if (enable_extensions) {
+   }
+ }
+ 
++if (is_qtwebengine) {
++  # Qt registers the tabs, resources and desktop capture APIs separately.
++  # Keep the two Chrome implementations that Qt actually links. Chrome-only
++  # types used by shared manifest handlers do not register browser functions.
++  schema_sources_ = []
++  schema_sources_ = [
++    "enterprise_hardware_platform.webidl",
++    "webrtc_logging_private.idl",
++  ]
++  uncompiled_sources_ = []
++  types_only_schema_sources_ += [
++    "omnibox.json",
++    "side_panel.idl",
++    "sidebar.webidl",
++  ]
++}
++
+ chrome_extensions_api_schema_sources = get_path_info(schema_sources_, "abspath")
+ 
+ chrome_extensions_types_only_schema_sources =
+diff --git a/qtwebengine/browser/extensions/api/tabs/tabs_api.cc b/qtwebengine/browser/extensions/api/tabs/tabs_api.cc
+index 369b7f4b4b025db5a087440f74e8b6a83c885c17..3d066efa19ed853d7c56dbd6a737cd2f75ab0995 100644
+--- a/qtwebengine/browser/extensions/api/tabs/tabs_api.cc
++++ b/qtwebengine/browser/extensions/api/tabs/tabs_api.cc
+@@ -9,7 +9,6 @@
+ #include "qtwebengine/browser/extensions/api/tabs/tabs_api.h"
+ #include "qtwebengine/common/extensions/api/tabs.h"
+ 
+-#include "base/containers/contains.h"
+ #include "base/containers/fixed_flat_set.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "chrome/common/url_constants.h"  // nogncheck
+@@ -23,6 +22,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/permissions/permissions_data.h"
++#include "third_party/blink/public/common/chrome_debug_urls.h"
+ 
+ #include <optional>
+ #include <string>
+@@ -57,6 +57,9 @@ static bool IsKillURL(const GURL& url) {
+   if (!url.SchemeIs(content::kChromeUIScheme))
+     return false;
+ 
++  if (blink::IsRendererDebugURL(url))
++    return true;
++
+   // Also disallow a few more hosts which are not covered by the check above.
+   constexpr auto kKillHosts = base::MakeFixedFlatSet<std::string_view>({
+       chrome::kChromeUIDelayedHangUIHost,
+@@ -67,7 +70,7 @@ static bool IsKillURL(const GURL& url) {
+       content::kChromeUIMemoryExhaustHost,
+   });
+ 
+-  return base::Contains(kKillHosts, url.host());
++  return kKillHosts.contains(url.host());
+ }
+ 
+ static bool PrepareURLForNavigation(const std::string& url_string,
+diff --git a/chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.cc b/chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.cc
+index 6449cd580b3994360b025023d7fbe1e47e8c65ae..750fea0bf16f6e22f5a255c7afe97f31502df2db 100644
+--- a/chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.cc
++++ b/chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.cc
+@@ -15,7 +15,9 @@
+ #include "base/strings/stringprintf.h"
+ #include "base/supports_user_data.h"
+ #include "build/build_config.h"
++#if !BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/extensions/extension_tab_util.h"
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "components/guest_view/buildflags/buildflags.h"
+@@ -157,6 +159,12 @@ content::RenderProcessHost* WebrtcLoggingPrivateFunction::RphFromRequest(
+     return nullptr;
+   }
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  // The Qt embedder does not assign Chrome tab IDs. Never substitute
++  // a different WebContents for the requested tab.
++  *error = "Tab IDs are unavailable in Qt WebEngine.";
++  return nullptr;
++#else
+   int tab_id = *request.tab_id;
+   content::WebContents* contents = nullptr;
+   if (!ExtensionTabUtil::GetTabById(tab_id, browser_context(),
+@@ -183,6 +191,7 @@ content::RenderProcessHost* WebrtcLoggingPrivateFunction::RphFromRequest(
+     *error = "Failed to get RPH.";
+   }
+   return rph;
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ WebRtcLoggingController*
+@@ -297,6 +306,9 @@ WebrtcLoggingPrivateSetUploadOnRenderCloseFunction::Run() {
+       SetUploadOnRenderClose::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return RespondNow(Error("Log upload is unavailable in Qt WebEngine."));
++#else
+   std::string error;
+   WebRtcLoggingController* webrtc_logging_controller(
+       LoggingControllerFromRequest(params->request, params->security_origin,
+@@ -309,6 +321,7 @@ WebrtcLoggingPrivateSetUploadOnRenderCloseFunction::Run() {
+       params->should_upload);
+ 
+   return RespondNow(NoArguments());
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ ExtensionFunction::ResponseAction WebrtcLoggingPrivateStopFunction::Run() {
+@@ -350,6 +363,9 @@ ExtensionFunction::ResponseAction WebrtcLoggingPrivateUploadFunction::Run() {
+   std::optional<Upload::Params> params = Upload::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
++#if BUILDFLAG(IS_QTWEBENGINE)
++  return RespondNow(Error("Log upload is unavailable in Qt WebEngine."));
++#else
+   std::string error;
+   WebRtcLoggingController* logging_controller = LoggingControllerFromRequest(
+       params->request, params->security_origin, &error);
+@@ -362,6 +378,7 @@ ExtensionFunction::ResponseAction WebrtcLoggingPrivateUploadFunction::Run() {
+ 
+   logging_controller->UploadLog(std::move(callback));
+   return RespondLater();
++#endif  // BUILDFLAG(IS_QTWEBENGINE)
+ }
+ 
+ ExtensionFunction::ResponseAction WebrtcLoggingPrivateDiscardFunction::Run() {

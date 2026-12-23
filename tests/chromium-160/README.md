@@ -205,6 +205,12 @@ to check the Qt accessibility factories alongside Chromium's tree and
 manager code. It also checks the accessibility page and spellchecker
 against the Qt profile.
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-extensions`
+to check both extension registries and link their providers, schemas and
+17 handlers. The test rejects duplicate or unexpected registrations,
+missing implementations and dependencies on Chrome's tab manager,
+diagnostic uploader or new-tab page.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that
