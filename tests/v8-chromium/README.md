@@ -31,7 +31,7 @@ With c160 the two drivers and Qt's profile test also run the same
 WebCodecs AV1 encode/decode check. A successful decode must reproduce
 the original colour within 12 levels per channel. The renderer must
 load the prefix's libaom, dav1d, FFmpeg (avcodec, avformat and avutil),
-Opus and FLAC DLLs. The driver checks file identity and rejects mixed
+Opus, FLAC and Little CMS DLLs. The driver checks file identity and rejects mixed
 versions of a library.
 
 ### Electron 38

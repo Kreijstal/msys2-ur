@@ -118,7 +118,7 @@ class SharedSources(unittest.TestCase):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
-                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-17",
+                        f"mingw-w64-ucrt-x86_64-chromium-base-c160>={VERSION}-18",
                         [path for kind, path in sources if kind == "build"],
                     )
                     self.assertIn(
@@ -1404,7 +1404,7 @@ class LinkGraph(unittest.TestCase):
             prefix = root / "test prefix"
             imports = {prefix / name for name in names}
             paths = " ".join(path.as_posix().replace(" ", "$ ") for path in imports)
-            rule = f"  libs = {paths} -laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus\n"
+            rule = f"  libs = {paths} -laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus -llcms2\n"
             self.assertEqual(check_graph.check_link(rule, imports), names)
             with self.assertRaisesRegex(ValueError, "wrong SDK import paths"):
                 check_graph.check_link(rule.replace("test$ prefix", "fixture"), imports)
@@ -1413,7 +1413,7 @@ class LinkGraph(unittest.TestCase):
 
     def test_application_link(self):
         libs = " ".join(check_graph.REQUIRED)
-        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus"
+        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus -llcms2"
         rule = f"build app: link | {libs}\n  libs = {libs} {media}\n"
         self.assertEqual(check_graph.check_link(rule), check_graph.REQUIRED)
         for bad in (
@@ -1458,9 +1458,26 @@ class LinkGraph(unittest.TestCase):
                     bad.write_text(emitted)
                 self.assertEqual(run.call_count, 1)
 
+    def test_pdfium_system_lcms(self):
+        libs = " ".join(check_graph.REQUIRED | check_graph.MEDIA_LIBS)
+        obj = "obj/third_party/pdfium/third_party/fx_lcms2/cmsio0.o"
+        rule = f"build pdf: link {obj}\n  libs = {libs}\n"
+        with self.assertRaisesRegex(ValueError, "Little CMS"):
+            check_graph.check_link(rule)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in ("fxcodec/fxcodec", "fpdfapi/page/page"):
+                rule = out / f"obj/third_party/pdfium/core/{name}.ninja"
+                rule.parent.mkdir(parents=True)
+                rule.write_text("defines = -DPDF_ENABLE_V8 -DUSE_SYSTEM_LCMS2\n")
+            check_graph.check_pdfium(out)
+            rule.write_text("defines = -DUSE_SYSTEM_LCMS2_OTHER\n")
+            with self.assertRaisesRegex(ValueError, "USE_SYSTEM_LCMS2"):
+                check_graph.check_pdfium(out)
+
     def test_system_media_links(self):
         libs = " ".join(check_graph.REQUIRED)
-        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus"
+        media = "-laom -ldav1d -lavcodec -lavformat -lavutil -lFLAC -lopus -llcms2"
         probe = f"  libs = {libs}\n"
         for flag in media.split():
             rule = probe.rstrip() + " " + media.replace(flag, flag + "_private") + "\n"
@@ -1486,6 +1503,8 @@ class LinkGraph(unittest.TestCase):
             "obj/third_party/protobuf/libprotobuf_lite_library.a",
             "obj/third_party/protobuf/protobuf_full_library/message.o",
             "obj/third_party/protobuf/protoc/main.o",
+            "obj/third_party/pdfium/third_party/fx_lcms2/cmsio0.o",
+            "third_party/pdfium/third_party/lcms/src/src/cmsio0.c",
             "v8/src/objects.cc",
             "v8/include/v8.h",
             "third_party/electron_node/deps/v8/src/x.cc",

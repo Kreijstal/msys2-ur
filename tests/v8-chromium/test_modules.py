@@ -115,6 +115,7 @@ class SharedModules(unittest.TestCase):
         "avutil-61.dll",
         "libopus-0.dll",
         "libflac.dll",
+        "liblcms2-2.dll",
     )
 
     def setUp(self):
