@@ -384,7 +384,7 @@ index fc23f52ff6235c70bec8bd223a3db2488a6d6978..8fae1e61c29893513e2a152d250526fd
  #if !BUILDFLAG(USE_BROWSER_SPELLCHECKER)
  #error Config sanity check for webengine_native_spellchecker failed
 diff --git a/src/core/chromium_overrides.cpp b/src/core/chromium_overrides.cpp
-index 3a1db29b3348d3cb5dabe2527d7148244dad4d92..49128804690d7528653b06495f3125c9ac38592f 100644
+index 3a1db29b3348d3cb5dabe2527d7148244dad4d92..6a024efa1af64c150dafa305f7359fd256bb0d65 100644
 --- a/src/core/chromium_overrides.cpp
 +++ b/src/core/chromium_overrides.cpp
 @@ -24,7 +24,7 @@
@@ -396,16 +396,70 @@ index 3a1db29b3348d3cb5dabe2527d7148244dad4d92..49128804690d7528653b06495f3125c9
  #include "chrome/browser/extensions/api/webrtc_logging_private/webrtc_logging_private_api.h"
  #endif
  
-@@ -141,7 +141,7 @@ std::unique_ptr<ui::OSExchangeDataProvider> ui::OSExchangeDataProviderFactory::C
+@@ -36,6 +36,9 @@
+ #include "compositor/vulkan_implementation_qt.h"
+ 
+ #include "gpu/vulkan/init/vulkan_factory.h"
++#if BUILDFLAG(IS_WIN)
++#include "gpu/vulkan/win32/vulkan_implementation_win32.h"
++#endif
+ 
+ #if BUILDFLAG(IS_OZONE)
+ #include "ui/ozone/public/ozone_platform.h"
+@@ -79,7 +82,7 @@ base::FilePath getSandboxPath()
+ #endif
+ } // namespace content
+ 
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_OZONE)
++#if BUILDFLAG(IS_OZONE) && !BUILDFLAG(IS_WIN)
+ namespace content {
+ 
+ // content/common/font_list.h
+@@ -98,12 +101,12 @@ base::ListValue GetFontList_SlowBlocking()
+ }
+ 
+ } // namespace content
+-#endif // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_OZONE)
++#endif // BUILDFLAG(IS_OZONE) && !BUILDFLAG(IS_WIN)
+ 
+ #if BUILDFLAG(ENABLE_VULKAN)
+ namespace gpu {
+-std::unique_ptr<VulkanImplementation> CreateVulkanImplementation(bool use_swiftshader,
+-                                                                 bool allow_protected_memory)
++std::unique_ptr<VulkanImplementation> CreateVulkanImplementation(
++        bool use_swiftshader, bool allow_protected_memory, bool /*force_native*/)
+ {
+ #if QT_CONFIG(webengine_vulkan)
+ #if BUILDFLAG(IS_APPLE)
+@@ -126,6 +129,11 @@ std::unique_ptr<VulkanImplementation> CreateVulkanImplementation(bool use_swifts
+     // VulkanImplementation is initialized above.
+     DCHECK(!allow_protected_memory) << "Protected memory is not supported on this platform.";
+ 
++#if BUILDFLAG(IS_WIN)
++    // Qt renders offscreen. Let Chromium select its packaged ICD for SwiftShader.
++    if (use_swiftshader)
++        return std::make_unique<VulkanImplementationWin32>(true);
++#endif
+     return std::make_unique<VulkanImplementationQt>();
+ #endif // BUILDFLAG(IS_APPLE)
+ #else
+@@ -136,12 +144,14 @@ std::unique_ptr<VulkanImplementation> CreateVulkanImplementation(bool use_swifts
+ } // namespace gpu
+ #endif // BUILDFLAG(ENABLE_VULKAN)
+ 
++#if !BUILDFLAG(IS_WIN)
+ std::unique_ptr<ui::OSExchangeDataProvider> ui::OSExchangeDataProviderFactory::CreateProvider()
+ {
      return nullptr;
  }
++#endif
  
 -#if !BUILDFLAG(ENABLE_WEBRTC) && BUILDFLAG(ENABLE_EXTENSIONS)
 +#if !QT_CONFIG(webengine_webrtc) && BUILDFLAG(ENABLE_EXTENSIONS)
  namespace extensions {
  ExtensionFunction::ResponseAction WebrtcLoggingPrivateSetMetaDataFunction::Run()
  {
-@@ -208,4 +208,4 @@ ExtensionFunction::ResponseAction WebrtcLoggingPrivateGetLogsDirectoryFunction::
+@@ -208,4 +218,4 @@ ExtensionFunction::ResponseAction WebrtcLoggingPrivateGetLogsDirectoryFunction::
      return RespondNow(NoArguments());
  }
  } // namespace extensions

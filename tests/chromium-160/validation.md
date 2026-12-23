@@ -37,15 +37,15 @@ python -B port/tests/chromium-160/compare_sources.py --chromium native-chromium/
 | --- | ---: | ---: |
 | URL | 21 | 6 |
 | Net | 599 | 3 |
-| Content browser | 1,027 | 38 |
+| Content browser | 1,026 | 39 |
 | Content renderer | 68 | 4 |
 | Blink core | 2,452 | 73 |
 | Blink platform | 586 | 6 |
 | Blink modules | 9 | 0 |
-| **Total** | **4,762** | **130** |
+| **Total** | **4,761** | **131** |
 
-Of the 130 differences, 114 were specific to Electron and 13 to Qt.
-All three products differed on the other three inputs. This is a sample
+Of the 131 differences, 112 were specific to Electron and 14 to Qt.
+All three products differed on the other five inputs. This is a sample
 of the named targets. For example, Blink modules depends on many more
 targets that compile their own sources.
 
@@ -308,6 +308,10 @@ the six targets. Chromium, Electron and both Qt layouts each contributed
 107. It used the Windows GN flags with paths adjusted for the Linux
 MinGW compiler, `-O0 -fsyntax-only` and UCRT64 headers. The Qt package
 layout used a separate GN generation under the pinned Qt source path.
+An audit later found two stale generated headers in both Linux Qt
+layouts. They disabled Vulkan in that cross-check. The Windows builds
+enabled Vulkan in both headers. The inventory of generated flags for
+Chromium and Electron matched the Windows files.
 These results cover parsing and type checking. They exclude code
 generation, linking and application startup.
 
@@ -738,6 +742,33 @@ python3 -B tests/qt6-webengine/chromium-160/check.py --qt "$QT_SRC" --chromium "
 OUT_DIR="$QT_LINUX_TREE/out/qt" JOBS=5 bash tests/qt6-webengine/chromium-160/cookie-probe/run.sh "$QT_LINUX_TREE"
 python3 -B tests/qt6-webengine/chromium-160/cookie-probe/run.py "$QT_LINUX_TREE/out/qt/qt_cookie_probe"
 ```
+
+### Qt Windows factory symbols
+
+The original Qt override object collided with Chromium's definitions
+of `CreateWebContentsView`, `GetFontList_SlowBlocking` and
+`OSExchangeDataProviderFactory::CreateProvider`. Its two-argument
+`CreateVulkanImplementation` also went unused because Chromium 160
+calls the three-argument function.
+
+The corrected Windows objects passed the symbol checks and the
+relocatable link. Qt owns the view and Vulkan factories. Chromium
+supplies the Windows font list and drag data provider. The Qt object
+references both Vulkan backends. Runtime selection still needs a GPU
+process test.
+
+```sh
+out=native-qt/real/qt-build/src/core/Release/AMD64
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" --qt-factories
+```
+
+The Linux MinGW check used the full `browser_jumbo_18` object in place
+of the individual Aura source and the refreshed Windows Vulkan headers.
+The same `ld -r --oformat pe-bigobj-x86-64` command reported the three
+duplicate definitions before the patch and passed after it. The
+unoptimized browser object contained 54,157 sections. A second link
+using the optimized browser and Qt override objects also passed.
+A clean source replay reproduced the three patched files exactly.
 
 ### Qt frontend coverage
 

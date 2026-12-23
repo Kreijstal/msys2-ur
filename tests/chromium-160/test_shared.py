@@ -397,6 +397,39 @@ class ElectronBuild(unittest.TestCase):
 
 
 class SourceComparison(unittest.TestCase):
+    def test_windows_qt_factories(self):
+        qt = (
+            "0000 T content::CreateWebContentsView(content::WebContentsImpl*)\n"
+            "0100 T gpu::CreateVulkanImplementation(bool, bool, bool)\n"
+            "     U QtWebEngineCore::WebContentsViewQt::WebContentsViewQt(content::WebContents*)\n"
+            "     U gpu::VulkanImplementationQt::VulkanImplementationQt()\n"
+            "     U gpu::VulkanImplementationWin32::VulkanImplementationWin32(bool)\n"
+        )
+        symbols = {
+            "chromium_overrides": qt,
+            "web_contents_view_aura": "     U content::CreateWebContentsView(...)\n",
+            "font_list_win": "0000 T content::GetFontList_SlowBlocking()\n",
+            "os_exchange_data_provider_factory": (
+                "0000 T ui::OSExchangeDataProviderFactory::CreateProvider()\n"
+            ),
+            "vulkan_factory": "",
+        }
+        self.assertEqual(set(symbols), set(check_objects.QT_FACTORIES))
+        check_objects.check_qt_factories(symbols)
+        for change in (
+            {"web_contents_view_aura": "0000 T content::CreateWebContentsView(...)"},
+            {"chromium_overrides": qt + symbols["font_list_win"]},
+            {"chromium_overrides": qt + symbols["os_exchange_data_provider_factory"]},
+            {"chromium_overrides": qt.replace("bool, bool, bool", "bool, bool")},
+            {"vulkan_factory": "0000 T gpu::CreateVulkanImplementation(bool, bool)"},
+            {"chromium_overrides": qt.replace("Win32", "Other")},
+            {"chromium_overrides": qt.replace("VulkanImplementationQt", "Other")},
+            {"chromium_overrides": qt.replace("WebContentsViewQt", "Other")},
+            {"font_list_win": ""},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_objects.check_qt_factories(symbols | change)
+
     def test_discover_frontend(self):
         group = "electron/electron_lib"
         with tempfile.TemporaryDirectory() as tmp:

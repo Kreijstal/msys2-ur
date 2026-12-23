@@ -174,6 +174,13 @@ python -B -u tests/chromium-160/check_objects.py electron "$electron/out" --fron
 python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --frontend --syntax-only
 ```
 
+Run `python -B -u tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories`
+to compile five objects and link them with `ld -r`. The test checks that
+Qt creates the embedded view, Chromium supplies the Windows font list and
+drag data provider, and only the three-argument Vulkan factory is defined.
+It also checks the Qt and Win32 backend references for hardware Vulkan
+and SwiftShader.
+
 Use `--jumbo` to compile the generated C++ units in content/browser,
 extensions/browser, net, services/network, Blink core and Blink platform.
 This keeps the include order chosen by GN, so it catches collisions that
