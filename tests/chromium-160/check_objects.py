@@ -305,6 +305,7 @@ QT_DEVTOOLS = {
         "devtools_ui_bindings",
         "gdp_service_handler",
         "url_constants",
+        "visual_logging",
     )
 }
 QT_DEVTOOLS.update(
@@ -327,6 +328,19 @@ QT_PRINTING = (
 
 
 QT_SPELLCHECK = PRODUCTS["qt"]["qtcore/qtwebengine_spellcheck_sources"]
+
+QT_CAPTURE = {
+    name: f"obj/qtcore/{group}/{name}.o"
+    for group, names in {
+        "QtWebEngineCore": ("desktop_media_controller", "media_capture_devices_dispatcher"),
+        "qtwebengine_sources": (
+            "native_desktop_media_list",
+            "webrtc_text_log_handler",
+            "window_capture_win",
+        ),
+    }.items()
+    for name in names
+}
 
 QT_ACCESSIBILITY = (
     "ax_inspect_factory",
@@ -496,6 +510,26 @@ def check_qt_push(symbols):
             raise ValueError(f"Qt push requires Chrome desktop symbol {symbol}")
 
 
+def check_qt_capture(symbols):
+    """Resolve the window checks and WebRTC diagnostics in the Qt embedder."""
+    for symbol in (
+        "QtWebEngineCore::DesktopMediaControllerPrivate::selectWindow(",
+        "QtWebEngineCore::MediaCaptureDevicesDispatcher::handleMediaAccessPermissionResponse(",
+        "QtWebEngineCore::MediaCaptureDevicesDispatcher::processDesktopCaptureAccessRequest(",
+        "NativeDesktopMediaList::Refresh(",
+        "WebRtcTextLogHandler::StartLogging(",
+        "IsWindowSharingBlockedByDataProtection(content::DesktopMediaID const&)",
+    ):
+        if f" T {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt capture definition for {symbol}")
+    for symbol in ("__imp_GetWindowDisplayAffinity", "kAudioServiceSandbox"):
+        if f" U {symbol}" not in symbols:
+            raise ValueError(f"Missing Qt capture dependency {symbol}")
+    for symbol in ("IsAudioServiceSandboxEnabled(", "g_browser_process"):
+        if f" U {symbol}" in symbols:
+            raise ValueError(f"Qt capture requires Chrome desktop symbol {symbol}")
+
+
 def check_qt_spellcheck(symbols):
     """The Windows host instantiates SpellingRequest for local text checks."""
     for symbol in (
@@ -555,6 +589,8 @@ def check_qt_devtools(symbols):
         "DevToolsUIBindings::DispatchHttpRequest(",
         "DevToolsUIBindings::GetHostConfigDictionary(",
         "DevToolsUIBindings::SaveToFile(",
+        "ImpressionEvent::ImpressionEvent(",
+        "ImpressionEvent::~ImpressionEvent(",
         "DevToolsFileHelper::ConnectAutomaticFileSystem(",
         "DevToolsHttpServiceRegistry::Request(",
         "DevToolsHttpServiceRegistry::RequestAsStream(",
@@ -823,6 +859,7 @@ def commands(out, product, sources, *, frontend=False, jumbo=False):
             rules.update(QT_DEVTOOLS)
             rules.update(QT_EXTENSIONS)
             rules.update(QT_PUSH)
+            rules.update(QT_CAPTURE)
             for group, members in QT_JUMBO.items():
                 path = f"obj/{group}/{Path(group).name}_jumbo_1.o"
                 rules.update(dict.fromkeys(members, path))
@@ -976,6 +1013,11 @@ def main():
         help="Link Qt's extension providers, generated registries, schemas and handlers",
     )
     selection.add_argument(
+        "--qt-capture",
+        action="store_true",
+        help="Link Qt window capture and WebRTC logging with the Windows capture policy",
+    )
+    selection.add_argument(
         "--qt-spellcheck",
         action="store_true",
         help="Link Qt's Windows spellcheck host, dictionaries and request handler",
@@ -1006,6 +1048,7 @@ def main():
         ("qt-services", QT_SERVICES),
         ("qt-extensions", QT_EXTENSIONS),
         ("qt-push", QT_PUSH),
+        ("qt-capture", QT_CAPTURE),
         ("qt-spellcheck", QT_SPELLCHECK),
         ("qt-accessibility", QT_ACCESSIBILITY),
         ("qt-devtools", QT_DEVTOOLS),
@@ -1062,6 +1105,8 @@ def main():
         link_qt_objects(dest, QT_EXTENSIONS, "qt-extensions", check_qt_extensions)
     if args.qt_push:
         link_qt_objects(dest, QT_PUSH, "qt-push", check_qt_push)
+    if args.qt_capture:
+        link_qt_objects(dest, QT_CAPTURE, "qt-capture", check_qt_capture)
     if args.qt_spellcheck:
         link_qt_objects(dest, QT_SPELLCHECK, "qt-spellcheck", check_qt_spellcheck)
     if args.qt_accessibility:

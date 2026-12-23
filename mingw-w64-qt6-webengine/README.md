@@ -128,6 +128,9 @@ python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-factories
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-services
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-push
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-spellcheck
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-devtools
+python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-capture
+python -B "$q/check_capture.py" "$QT_OUT"
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT" --qt-printing
 python -B tests/chromium-160/check_objects.py qt "$QT_OUT"
 python -B "$q/check_pump.py" "$QT_SRC" "$QT_OUT"
@@ -256,6 +259,13 @@ both the browser spellchecker and spelling service are compiled. The GN
 template follows the same condition as the host. The remote spelling
 preference stays off by default. The `--qt-spellcheck` test links the
 seven host and dictionary objects together.
+
+On Windows, Qt checks each native window when listing sources, when
+the user selects a window and before the stream starts. A missing window
+or an unsuccessful display affinity query blocks that window. Screens
+and native picker sessions use separate identifiers. Run `check_capture.py`
+on an interactive Windows desktop. From SSH, pass `--compile-only`, then
+run `"$QT_OUT/private-check/check_capture.exe"` on the desktop.
 
 `response_files.py` exports the MinGW link inputs for the core and
 dictionary converter and compares the Ninja input sets with the original

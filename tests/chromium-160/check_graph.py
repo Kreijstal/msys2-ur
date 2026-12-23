@@ -302,10 +302,14 @@ def check_qt_objects(rule):
     if len(edges) != 1:
         raise ValueError("expected one QtWebEngineCore link edge")
     objects = edges[0].split(" |", 1)[0].split()
-    spellcheck = "obj/qtcore/qtwebengine_spellcheck_sources/"
-    for name in ("spell_check_host_chrome_impl", "spelling_request"):
-        if objects.count(f"{spellcheck}{name}.o") != 1:
-            raise ValueError(f"expected exactly one Qt spellcheck object for {name}")
+    for path in (
+        "qtwebengine_spellcheck_sources/spell_check_host_chrome_impl",
+        "qtwebengine_spellcheck_sources/spelling_request",
+        "qtwebengine_sources/window_capture_win",
+        "devtools_sources/visual_logging",
+    ):
+        if objects.count(f"obj/qtcore/{path}.o") != 1:
+            raise ValueError(f"expected exactly one Qt object for {path}")
     groups = {
         "chrome/browser/profiles/profile": (
             "profile",
