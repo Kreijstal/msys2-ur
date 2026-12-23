@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Timer
 
 import check_graph
+import check_objects
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "v8-chromium"))
@@ -104,9 +105,61 @@ def audit(exe, system_bin):
                 process.kill()
 
 
+def check_icc(out, stage, prefix):
+    """Run PDFium's real color conversion with the product's GN flags."""
+    check_graph.check_pdfium(out)
+    root = "obj/third_party/pdfium/core"
+    transform = f"{root}/fxcodec/fxcodec/icc_transform.o"
+    paths = [transform] + [
+        f"{root}/fxcrt/fxcrt/{name}.o"
+        for name in ("fx_memory", "fx_memory_pa", "alias")
+    ]
+    commands = check_objects.compile_rules(out, paths)
+    source = HERE / "icc-probe.cc"
+    commands["probe.o"] = commands[transform].rpartition(" -c ")[0] + f' -c "{source}"'
+    check_objects.prepare(out, commands)
+    objects = []
+    for path, command in commands.items():
+        obj = stage / Path(path).name
+        subprocess.run(command + f' -o "{obj}"', cwd=out, check=True)
+        objects.append(obj)
+    allocator = (
+        "base_allocator_partition_allocator_src_partition_alloc_allocator_core-c160"
+    )
+    exe = stage / "icc.exe"
+    subprocess.run(
+        [
+            "g++",
+            *objects,
+            f"-L{prefix / 'lib/chromium-c160'}",
+            f"-l{allocator}",
+            "-llcms2",
+            "-o",
+            exe,
+        ],
+        cwd=stage,
+        check=True,
+    )
+    imports = subprocess.check_output(["objdump", "-p", exe], text=True)
+    dlls = re.findall(r"dll name: (\S+)", imports.lower())
+    if f"{allocator}.dll" not in dlls or not any(
+        re.fullmatch(r"liblcms2(-[0-9]+)?\.dll", dll) for dll in dlls
+    ):
+        raise ValueError(f"Missing PDFium shared libraries in {dlls}")
+    env = os.environ.copy()
+    env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
+    subprocess.run([exe], cwd=stage, env=env, check=True, timeout=30)
+    print(f"PASS PDFium ICC conversion for {out}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prefix", type=Path, required=True)
+    parser.add_argument(
+        "--pdfium",
+        action="store_true",
+        help="Also compile and run PDFium ICC conversions",
+    )
     for product in check_graph.TARGETS:
         parser.add_argument("--" + product, type=Path, required=True)
     args = parser.parse_args()
@@ -117,12 +170,15 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for product, target in check_graph.TARGETS.items():
             out = getattr(args, product).resolve()
+            if args.pdfium:
+                check_icc(out, Path(tmp).resolve(), prefix)
             targets = (target, "chrome_renderer") if target == "chrome" else (target,)
             for name in targets:
                 exe, count = build(out, name, Path(tmp).resolve(), installed)
                 audit(exe, prefix / "bin")
                 print(
-                    f"PASS {name} resolved {count} link inputs and loaded seven shared media DLLs"
+                    f"PASS {name} resolved {count} link inputs and loaded "
+                    f"{len(check_modules.MEDIA_DLLS)} shared media and color management DLLs"
                 )
 
 

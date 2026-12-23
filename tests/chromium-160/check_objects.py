@@ -28,6 +28,10 @@ COMMON = {
         "character_property_data_generator",
     ),
     "third_party/blink/renderer/platform/wtf/wtf": ("string_impl",),
+    "third_party/pdfium/core/fxcodec/fxcodec": ("icc_transform",),
+    "third_party/pdfium/core/fpdfapi/page/page": (
+        "cpdf_colorspace", "cpdf_dib", "cpdf_docpagedata", "cpdf_iccprofile",
+    ),
     "ui/gl/gl": ("direct_composition_support",),
 }
 FRONTENDS = {

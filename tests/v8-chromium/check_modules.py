@@ -14,6 +14,7 @@ MEDIA_DLLS = (
     "avutil",
     "libopus",
     "libflac",
+    "liblcms2",
 )
 
 

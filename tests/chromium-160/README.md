@@ -93,7 +93,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 17 of the 160.0.8195.45 base package for the
+requires at least release 18 of the 160.0.8195.45 base package for the
 common MinGW fixes, including Dawn's Win32 surface support, and the
 AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable
@@ -162,8 +162,11 @@ It rejects MSVC warning switches on Blink's generated CSS sources and
 Dawn's UWP surface code in each MinGW build. It checks that Dawn retains
 the OpenGL and Vulkan backends.
 It requires all four application link commands to select the system
-libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus
-and FLAC. The URL-only Qt probe does not link the media stack.
+libraries for FFmpeg (avcodec, avformat and avutil), libaom, dav1d, Opus,
+FLAC and Little CMS. PDFium's ICC transform and its callers must select
+the system header. The checks reject the bundled Little CMS sources
+and objects even when the link includes `-llcms2`. The URL-only Qt probe
+does not link the media stack.
 The source report expands the GN jumbo actions and compares SHA-256 hashes
 for direct C++ inputs to seven targets. A null value means a product omits
 the file. The report lists generated sources separately. Identical direct
@@ -182,7 +185,7 @@ The command writes the report even when the fingerprint differs.
 python -B tests/chromium-160/compare_sources.py --all-inputs \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
     --report "$chrome/out/native-inputs.json" \
-    --expect bec465085608c2db60bdae390e6c2d433692cdced42431b3f3147d1e33bac468
+    --expect 0840b49314fd174a3d0c31fc92bf9bab00427df0a6478b4933129da2dce70a0b
 ```
 
 The frontend checks compile selected sources from the original Ninja
@@ -351,12 +354,14 @@ The two Chromium probes and the Electron probe use Chromium's MinGW
 wrapper. The Qt probe passes the exported external libraries directly
 to g++, as CMake does, and checks the CMake copy when present. It omits
 the product's local Rust crates, which may still be compiling.
-Each uses all seven media libraries. The test compares loaded
-DLLs to installed files by identity. This can catch missing libraries
-before the application objects finish compiling.
+Each uses all seven media libraries and creates an sRGB profile with
+Little CMS. The test compares loaded DLLs to installed files by identity.
+With `--pdfium`, it also builds PDFium's ICC transform and allocator
+using each product's flags. It checks an invalid profile, a floating-point
+RGB conversion and a two-pixel BGR scanline.
 
 ```sh
-python -B tests/chromium-160/check_media.py --prefix "$MINGW_PREFIX" \
+python -B tests/chromium-160/check_media.py --pdfium --prefix "$MINGW_PREFIX" \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT"
 ```
 
@@ -452,7 +457,7 @@ WebEngine DLLs and helper with GPU rendering disabled. It checks the
 application and the renderer that decoded the video. All three applications
 use the same [local media fixture](../v8-chromium/browser.html) to encode
 and decode an AV1 key frame, then verify the decoded pixel. The c160
-renderer audit checks the identity of all seven media DLLs
+renderer audit checks the identity of all seven media DLLs and Little CMS
 against the installed files and rejects mixed versions.
 
 All three live checks require Chromium `160.0.8195.45`. The Chromium

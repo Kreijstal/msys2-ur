@@ -43,7 +43,31 @@ MEDIA_LIBS = {
     "-lavutil",
     "-lFLAC",
     "-lopus",
+    "-llcms2",
 }
+
+
+def check_pdfium(out):
+    """The public ICC header must select the same library as its implementation."""
+    for name in ("fxcodec/fxcodec", "fpdfapi/page/page"):
+        rule = out / f"obj/third_party/pdfium/core/{name}.ninja"
+        defines = next(
+            (
+                line.split()[2:]
+                for line in rule.read_text(encoding="utf-8").splitlines()
+                if line.startswith("defines =")
+            ),
+            [],
+        )
+        if "-DUSE_SYSTEM_LCMS2" not in defines:
+            raise ValueError(f"{rule} lacks USE_SYSTEM_LCMS2")
+
+
+def reject_bundled_lcms(text):
+    if "third_party/pdfium/third_party/fx_lcms2/" in text or (
+        "third_party/pdfium/third_party/lcms/src/" in text
+    ):
+        raise ValueError("bundled PDFium Little CMS input")
 
 
 def check_dawn(out):
@@ -225,6 +249,7 @@ def check_qt_extensions(paths):
 
 
 def check_inputs(inputs, out=None, prefix=None, *, target=None):
+    reject_bundled_lcms(inputs.replace("\\", "/"))
     paths = {
         line.strip().strip("'\"").replace("\\", "/") for line in inputs.splitlines()
     }
@@ -362,6 +387,7 @@ def link_libraries(rule):
 def check_link(rule, installed=None, *, media=True):
     # A host tool can bring in an import library without the application
     # linking it. Inspect the final link edge separately from the input tree.
+    reject_bundled_lcms(rule.replace("\\", "/"))
     flags = link_libraries(rule)
     libraries = {
         Path(token).name for token in flags if re.search(r"-c\d+\.dll\.a$", token)
@@ -449,6 +475,7 @@ def main():
         if target != "qt_url_probe":
             check_blink_flags(out)
             check_dawn(out)
+            check_pdfium(out)
             check_angle(out, target)
         if target == "chrome":
             launcher = out / "obj/chrome/chrome_initial.ninja"

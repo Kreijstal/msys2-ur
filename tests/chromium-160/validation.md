@@ -52,17 +52,17 @@ targets that compile their own sources.
 
 ### Native source inventory
 
-The full application graphs list 37,308 native source inputs under the
-Chromium checkout for Chromium, 28,911 for Electron and 28,452 for Qt.
-All 94,671 path and content hashes matched between Linux and Windows.
+The full application graphs list 37,282 native source inputs under the
+Chromium checkout for Chromium, 28,885 for Electron and 28,426 for Qt.
+All 94,593 path and content hashes matched between Linux and Windows.
 The comparison uses unique file paths per product. It excludes generated
 files outside the source tree, headers and the separate Qt frontend.
 
 | Inputs present in all three graphs | Common paths | Byte-identical | Different |
 | --- | ---: | ---: | ---: |
-| C, C++ and assembly | 24,040 | 23,825 | 215 |
+| C, C++ and assembly | 24,014 | 23,799 | 215 |
 | Rust | 3,884 | 3,884 | 0 |
-| Total | 27,924 | 27,709 | 215 |
+| Total | 27,898 | 27,683 | 215 |
 
 Of the 215, Electron changed 174, Qt changed 28 and both changed 13.
 Another 41 paths appeared in only two graphs with different contents.
@@ -72,7 +72,7 @@ It does not establish that compiled objects are interchangeable.
 
 ```sh
 out=native-qt/real/fresh34/src/core/Release/AMD64
-python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --report link36/windows-full.json --expect bec465085608c2db60bdae390e6c2d433692cdced42431b3f3147d1e33bac468
+python -B -u port/tests/chromium-160/compare_sources.py --all-inputs --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out" --report link38/windows-full.json --expect 0840b49314fd174a3d0c31fc92bf9bab00427df0a6478b4933129da2dce70a0b
 ```
 
 ## Reproduce the checks
@@ -92,7 +92,7 @@ and dependency resolution against the installed SDKs. The checks verified
 1 Chromium, 13 Electron and 69 Qt checksums. Each recipe also pinned the
 two Microsoft Git inputs. Both commits were present in the source cache
 for each recipe. The generated package metadata selected
-`chromium-base-c160>=160.0.8195.45-17` at build time.
+`chromium-base-c160>=160.0.8195.45-18` at build time.
 
 ```sh
 set -e
@@ -121,7 +121,7 @@ V8 before building chromium-base. The V8 build produced shared objects
 and tools. This slot omits the static V8 monolith. Both package builds
 passed. The installed V8 test passed the embedder, CppGC, stack scanning,
 tracing and snapshot checks. Pacman reported 6,294 V8 files and 6,701
-base files at revision 17 with zero altered files.
+base files at revision 18 with zero altered files.
 
 The base package gained the paint patch in revision 2, the ANGLE path
 fix in revision 3, the DirectComposition declaration in revision 4,
@@ -194,6 +194,17 @@ timestamps and checksums found only the change to
 `integration/mingw-chromium.patch`. The isolated install and upgrade
 passed again, with all 70 build and runtime requirements satisfied.
 
+Revision 18 fixes [Little CMS selection in PDFium](#pdfium-and-little-cms).
+All 34 source checks and four SDK smoke tests passed. The only payload
+change after normalizing PE timestamps and checksums was
+`integration/mingw-pdfium.patch`. All 40 import libraries matched.
+The installed packages passed `pacman -Qkk` and the isolated sandbox
+installation and upgrade test.
+
+The revision 18 checks passed all 57 Linux integration tests and the
+48-test Windows subset. The four Windows graphs passed with the same
+44 import libraries and all 150 V8 settings.
+
 The fresh GN directories below use each product's normal arguments.
 Build all four installed SDK generators before checking their bytes.
 
@@ -215,7 +226,7 @@ bash port/tests/chromium-160/test_transaction.sh
 (cd mingw-w64-v8-c160 && V8_BUILD_JOBS=2 MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 python -B port/tests/v8-chromium/run_sdk.py --slot c160 --prefix "$(cygpath -am /ucrt64)" --out "$(cygpath -am v8-verify)"
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j3 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
-# Revisions 3 through 17
+# Revisions 3 through 18
 (cd mingw-w64-chromium-base-c160 && NINJAFLAGS="-j2 -k 2" MINGW_ARCH=ucrt64 makepkg-mingw -e --noconfirm)
 pacman -Qkk mingw-w64-ucrt-x86_64-{v8-c160,chromium-base-c160}
 sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
@@ -241,6 +252,7 @@ sha256sum mingw-w64-{v8-c160,chromium-base-c160}/*.zst
 | `chromium-base-c160 160.0.8195.45-15` | `8973edcd024f578128c340b33a40584b744678048ccea4c202ac5c627628a4f4` |
 | `chromium-base-c160 160.0.8195.45-16` | `181ea9669637d5e448c73ce7c182e2740cfd7eea3ff7ac26c9889f19ba403b5f` |
 | `chromium-base-c160 160.0.8195.45-17` | `c495229041e0bca276f1431f6f502a3b287e15a567add89ecf13927915c4d132` |
+| `chromium-base-c160 160.0.8195.45-18` | `cf049af3f739497455a221a1c73107a1ef385338d7773e677522267f44f8e78c` |
 
 ### Application inputs
 
@@ -1312,6 +1324,39 @@ ninja -C native-qt/verify/qt-build -n -j1 qwebengine_convert_dict
  _test_dictionary native-qt/verify/qt-build/share/qt6/bin/qwebengine_convert_dict.exe)
 ```
 
+### PDFium and Little CMS
+
+The original browser, renderer, Electron and Qt link commands all had
+`-llcms2` and 26 bundled Little CMS objects. PDFium's `fxcodec` selected
+the system ICC header privately. The page code including its public
+header selected the bundled copy. The new checks rejected all four links
+and all three sets of page compiler flags.
+
+The revision 18 patch makes `third_party:lcms2` a public dependency of
+`fxcodec`. That group already selects the implementation from the GN
+setting. With `use_system_lcms2=true`, both sets of compiler flags now
+include `USE_SYSTEM_LCMS2`. Each product dropped exactly 26 C files from
+the native inventory. Every remaining input kept its revision 17 hash.
+On Windows, all five objects compiled in each of the three configurations.
+The updated Qt response files matched 138,707 WebEngineCore inputs and
+4,915 dictionary converter inputs on Linux and Windows. The core link
+lists 11,404 objects, 1,746 archives and 416 library arguments.
+
+The three native ICC runs used PDFium's actual transform and allocator
+objects with each product's GN flags. Each rejected a malformed profile,
+preserved the floating-point sRGB pixel and converted two RGB pixels to
+a BGR scanline. Each executable imported `liblcms2-2.dll` and the
+shared c160 PartitionAlloc library.
+
+```sh
+export RUSTC_BOOTSTRAP=1 NODEJS_EXECUTABLE="$(cygpath -am /ucrt64/bin/node.exe)" NINJAFLAGS="-j1 -k 2"
+export ELECTRON_V8_EMBEDDER_STRING="-electron.27ffcd7390799f67"
+out=native-qt/real/fresh34/src/core/Release/AMD64
+python -B -u port/tests/chromium-160/check_objects.py electron native-electron/fix34 icc_transform cpdf_colorspace cpdf_dib cpdf_docpagedata cpdf_iccprofile
+python -B -u port/tests/chromium-160/check_objects.py qt "$out" icc_transform cpdf_colorspace cpdf_dib cpdf_docpagedata cpdf_iccprofile
+python -B -u port/tests/chromium-160/check_objects.py chromium native-chromium/fix33 icc_transform cpdf_colorspace cpdf_dib cpdf_docpagedata cpdf_iccprofile
+```
+
 ### Media library resolution
 
 The first media probes used Chromium's MinGW linker wrapper for all
@@ -1325,19 +1370,19 @@ The four UCRT64 probes passed again using the MinGW wrapper for Chromium
 and Electron and the Qt response file for the direct g++ link. The Qt
 probe checks the 274 external library arguments and leaves out the 142
 local Rust archives that are generated as the application builds.
-All seven DLLs in each process matched the installed files for avcodec,
-avformat, avutil, libaom, dav1d, Opus and FLAC. The probes check the
+All eight DLLs in each process matched the installed files for avcodec,
+avformat, avutil, libaom, dav1d, Opus, FLAC and Little CMS. The probes check the
 library search path and call each library. They omit the application
 objects, so unresolved references in those objects remain possible.
 
 | Link rule | Library arguments | Matching DLLs |
 | --- | ---: | ---: |
-| Chromium browser | 280 | 7 |
-| Chromium renderer | 265 | 7 |
-| Electron | 277 | 7 |
-| Qt WebEngineCore | 274 | 7 |
+| Chromium browser | 280 | 8 |
+| Chromium renderer | 265 | 8 |
+| Electron | 277 | 8 |
+| Qt WebEngineCore | 274 | 8 |
 
-The repeat with revision 17 used fresh GN directories. The Qt response
+The repeat with revision 18 used fresh GN directories. The Qt response
 file check needs the Rust system libraries staged in that directory.
 
 ```sh
@@ -1346,7 +1391,7 @@ mapfile -t libs < <(sed -n 's/^build \(prebuilt_rustc_sysroot\/[^:]*\): copy .*/
 test "${#libs[@]}" = 24
 ninja -C "$out" -j1 "${libs[@]}" protoc.exe cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe
 python -B -u port/tests/qt6-webengine/chromium-160/response_files.py "$out" --check
-python -B -u port/tests/chromium-160/check_media.py --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out"
+python -B -u port/tests/chromium-160/check_media.py --pdfium --prefix "$(cygpath -am /ucrt64)" --chromium native-chromium/fix33 --electron native-electron/fix34 --qt "$out"
 ```
 
 ### Live DLL audit controls
@@ -1385,7 +1430,7 @@ decoded one frame with RGBA `[248, 145, 54, 255]`. When extended to all seven
 system media libraries, the audit correctly rejected Electron 38. It
 loaded six but lacks libFLAC. Its executable has no libFLAC import.
 Both Chromium 160 DLL link commands, Electron 46 and Qt WebEngineCore
-passed the seven-library link check. Verifying DLL paths in the running
+passed the eight-library link check with Little CMS. Verifying DLL paths in the running
 applications requires the finished builds.
 
 The older Chromium 159 control with sandboxing
