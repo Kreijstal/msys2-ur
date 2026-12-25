@@ -1159,6 +1159,9 @@ class LinkGraph(unittest.TestCase):
                     rule.write_text(f"{flags} {bad}\n")
                     with self.assertRaisesRegex(ValueError, "DAWN_USE_WINDOWS_UI"):
                         check_graph.check_dawn(out)
+            rule.write_text(flags + " -DDAWN_ENABLE_VULKAN_VALIDATION_LAYERS\n")
+            with self.assertRaisesRegex(ValueError, "validation layers"):
+                check_graph.check_dawn(out)
 
     def test_blink_generated_css_flags(self):
         with tempfile.TemporaryDirectory() as directory:
