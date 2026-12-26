@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -84,7 +85,9 @@ def loaded_modules(pid):
             raise ctypes.WinError(ctypes.get_last_error())
         while success:
             name = entry.szModule.lower()
-            if name in modules and modules[name] != entry.szExePath:
+            # Windows itself may load side-by-side versions of its own DLLs.
+            system = entry.szExePath.lower().startswith(os.environ.get("SYSTEMROOT", "?").lower() + "\\")
+            if name in modules and modules[name] != entry.szExePath and not system:
                 raise ValueError(f"{pid} loaded two copies of {name}")
             modules[name] = entry.szExePath
             success = kernel.Module32NextW(snapshot, ctypes.byref(entry))
