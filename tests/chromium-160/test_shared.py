@@ -135,14 +135,13 @@ class SharedSources(unittest.TestCase):
     def test_qt_only_downloads_its_own_chromium_additions(self):
         sources = [path for kind, path in recipe(QT) if kind not in {"dep", "build"}]
         additions = [p for p in sources if "qt/qtwebengine-chromium/" in p]
-        self.assertEqual(sum("/commit/" in p for p in additions), 2)
-        self.assertEqual(sum("/chromium/" in p for p in additions), 49)
+        self.assertEqual(len(additions), 49)
         self.assertEqual(len({p.split("::")[0] for p in additions}), len(additions))
         self.assertFalse(any("webrtc_logging.mojom" in p for p in additions))
         for path in additions:
             self.assertRegex(
                 path,
-                r"/(commit/[a-f0-9]{40}\.patch|chromium/qtwebengine/.+|"
+                r"/(chromium/qtwebengine/.+|"
                 r"chromium/chrome/browser/profiles/profile\.(?:cc|h)|"
                 r"chromium/extensions/common/api/_webengine_api_features\.json)$",
             )

@@ -69,10 +69,8 @@ API_INTERFACES = (
 
 def check_clipboard(inputs):
     # Both the upstream Qt implementation and ClipboardWin define
-    # ui::Clipboard::Create(). Use Chromium's Win32 implementation.
+    # ui::Clipboard::Create(). Use Chromium's, which is in the engine DLL.
     by_name = {Path(path.replace("\\", "/")).name for path in inputs.splitlines()}
-    if "clipboard_win.cc" not in by_name:
-        raise ValueError("Missing Chromium Win32 clipboard")
     conflicts = by_name & {
         "clipboard_qt.cpp",
         "clipboard_util_win.cpp",

@@ -11,16 +11,18 @@ _slot=c160
 _chromiumver=160.0.8195.45
 _qtcommit=282bb323d15c8bc6e9518421e365bfbede10b45b
 _qtchromium=754ecd3c2f40827877b32c56d1dab2432059397b
-_qt=qtwebengine-${_qtcommit}
+# Short, because Chromium has paths that would pass Windows' 260 characters.
+_qt=qt
 _src="chromium-${_chromiumver}"
 _archive="${_src}-lite.tar.xz"
-pkgdesc="Qt WebEngine built from source on the shared Chromium 160 base and V8 (mingw-w64)"
+pkgdesc="Qt WebEngine built from source on the shared Chromium 160 engine and V8 (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
 url="https://www.qt.io"
 msys2_repository_url="https://github.com/qt/qtwebengine"
 license=('spdx:BSD-3-Clause AND LGPL-3.0-only AND GPL-3.0-only' 'custom')
 depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-engine-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
          "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
          "${MINGW_PACKAGE_PREFIX}-aom"
@@ -98,18 +100,13 @@ _parser=b74af817dcabb77ee24b7ce4390c5a345d6ca459
 source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
         "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
         "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
-        "${_qt}.tar.gz::https://codeload.github.com/qt/qtwebengine/tar.gz/${_qtcommit}"
+        "qtwebengine-${_qtcommit}.tar.gz::https://codeload.github.com/qt/qtwebengine/tar.gz/${_qtcommit}"
         "https://raw.githubusercontent.com/Kreijstal/msys2-ur/${_parser}/mingw-w64-qt6-webengine/QtWebEngineNinjaGraph.py"
-        "https://github.com/qt/qtwebengine-chromium/commit/aa0123710d6460d43dbd4f6ce317a60e1143edf6.patch"
-        "https://github.com/qt/qtwebengine-chromium/commit/c1ad8f3157adeda60af6d89ec3a61e080e943fc1.patch"
         0001-adapt-core-apis.patch
-        0002-chromium-url.patch
         0003-chromium-qtcore.patch
         0004-qt-cmake.patch
-        0005-cookie-filter.patch
         core-graph.sh
         core-graph.cmake
-        url-patches.sh
         configure.sh
         render.cmake
         response_files.py
@@ -123,21 +120,16 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'SKIP'
             '9d9be5c00705cf3fbadd6d1db6103277bf146f68980e5a27e3eb1755fc6f2afc'
             '38f976011201c1c6434c2d247bf8f254d6ecc06c8f7579cf6edb35c2337a3d87'
-            '821ced19a7c4eae1948bc9ff96908bd4f77fdad404bbb4ae3690e11d11e48cab'
-            '755a02bb32306c2e54a70e03cbd0d5787949e40eacd29b9f219dc82d3a32562a'
-            '16ce67944c367722457fa46d62ed3d7644dd3a311ec4d30ccbef0dcbe597dd32'
-            '1e3c2377bc1055675de627e87d91ba452f5e837bdccd1ed5308241a7c8047c7b'
-            'd67d44119b07756fc53baf932c6144c4de32ada8f62d6608079301f0e643d2ef'
-            'e0341b988a68295cb113f6efc37686d72810fd3831032a453c11b82dbb48967e'
-            'f3a76e91396d878dc92dc76681d4208d9dce346e79d3bad2bdb271735b2cb422'
-            '5aee5671504c01a24166d1d74866be6c0a6a34677234e158f7fcdf67cfd8f2dc'
+            '0130489e0c2706c8449d34ca3595c0d160d3094b14d3f7476c7ced77efdf8913'
+            '9b8bfa6878b43c35122f4d4a399c97732a5e24cc4675dc929d67f4d797a207bc'
+            '27f6a90d6e371927460ced104ef9c89b996183357d6ae3c4040bd167dbfa6d57'
+            '797a1e1894236d255d7eee315bb0b04c128bfcedca1e92e6334c51acf266a193'
             '78a1e8d1ea90d1d996b5c755b82690b487654a998c21cf174d0243a2822634c6'
-            '8a9f7c2ecff48db7d2ad65c026b180b7380bd37612ee09536f85b7cf9f789e2f'
-            '6da8a7e437a5ca06944842351d0b6d31a31150d75bd017b1880f4cfc2cd922b7'
+            '5df294f8d6faca45656519864c57a5757aaa466d029735f6353579d8dc8ed191'
             '27fc4a7f22fa996c5d289c0d9caca66c0eb1f077ec3475ac7ff267b45927360c'
             '261acae1ba6bb3b7abb6c0d3771253552d4d3fb99d97807aa99d3745aa3cab9b'
             '13411ef8322e4938f8ae9c81c355bb44b10e3d9c14111a35ffedcee465a49f64'
-            'd75402276fb112d752feb380a594b95e29ebed4edd4b5373e03564c67b298df7'
+            '7ee1a9480f4be1da18c2d65a32f31100cc506fbcad50136857363f223cd365b0'
             'c5c635edf587483dc5fa6fae5883e98e35b6d4b6979af57116c0a8c664502054'
             '1ecd5ee7d51ac9f19cd17f50aba02328d9a4f6cb5a7409aacefe5c0d1d943e4f')
 # Only Qt's browser, resource and Mojo additions come from its Chromium tree.
@@ -248,23 +240,27 @@ sha256sums+=(
   '37f7dbfad7aa9db23c258462456340ea9ab8b5b1011bc0b66c0c0735e4553593'
 )
 _integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
+_engine="${MINGW_PREFIX}/share/chromium-engine-${_slot}"
 _qt_additions() {
-  local _file _target
+  local _file
   for _file in "${_qtfiles[@]}"; do
-    _target=${_file#extensions/common/api/}
-    install -Dm644 "qt152-${_file//\//_}" "qt-additions/${_target}"
+    install -Dm644 "qt152-${_file//\//_}" "qt-additions/${_file}"
   done
-  install -Dm644 {aa0123710d6460d43dbd4f6ce317a60e1143edf6,c1ad8f3157adeda60af6d89ec3a61e080e943fc1}.patch -t qt-additions/
 }
 
 prepare() {
   source "${_integration}/prepare.sh"
   local _tree="${srcdir}/${_qt}/src/3rdparty/chromium"
   # Only remove the extraction owned by this package build.
-  rm -rf "${_tree}" "${srcdir}/qt-additions"
+  rm -rf "${srcdir:?}/${_qt}" "${srcdir}/qt-additions"
+  mv "qtwebengine-${_qtcommit}" "${_qt}"
   _qt_additions
   chromium_extract "${srcdir}/${_archive}" "${_tree}"
   chromium_patch "${_tree}"
+  # The engine's source, so that both are compiled from the same headers.
+  patch --binary --batch -s -F0 -Np1 -d "${_tree}" -i "${_engine}/application.patch"
+  install -m644 "${_engine}/units.json" "${_tree}/build/jumbo/"
+  python "${_tree}/build/jumbo/write_gni.py"
   GIT_CEILING_DIRECTORIES="${srcdir}" bash core-graph.sh "${_qt}" qt-additions "${_tree}"
   patch --binary --batch -s -F0 -Np1 -d "${_qt}" -i "${srcdir}/0004-qt-cmake.patch"
   chromium_unbundle "${_tree}" "${_integration}/crubit" \
@@ -305,7 +301,7 @@ check() {
   local _core=qt-build/bin/Qt6WebEngineCore.dll _name
   test -s "${_core}"
   objdump -p "${_core}" > qt-build/imports.txt
-  for _name in base ipc mojo_core_embedder libv8; do
+  for _name in engine base ipc mojo_core_embedder libv8; do
     grep -Fiq "DLL Name: ${_name}-c160.dll" qt-build/imports.txt || return 1
   done
   test -s qt-build/bin/Qt6WebEngineQuick.dll

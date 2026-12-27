@@ -1,5 +1,5 @@
 diff --git a/CHROMIUM_VERSION b/CHROMIUM_VERSION
-index 6a57ef03c78da1b8caaabcf7df78462854c33f1e..1dd5e184db91cd0f08f0e63dd8b78f7c0c0ecd22 100644
+index 6a57ef0..1dd5e18 100644
 --- a/CHROMIUM_VERSION
 +++ b/CHROMIUM_VERSION
 @@ -1,2 +1,2 @@
@@ -8,7 +8,7 @@ index 6a57ef03c78da1b8caaabcf7df78462854c33f1e..1dd5e184db91cd0f08f0e63dd8b78f7c
 +Based on Chromium version:                                      160.0.8195.45
 +Patched with security patches up to Chromium version:           160.0.8195.45
 diff --git a/cmake/Functions.cmake b/cmake/Functions.cmake
-index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..833a9a715c2fd090c7925f4b48bc290920a9a22c 100644
+index 1ab374f..ace34f5 100644
 --- a/cmake/Functions.cmake
 +++ b/cmake/Functions.cmake
 @@ -140,7 +140,21 @@ function(add_linker_options target buildDir completeStatic)
@@ -79,7 +79,7 @@ index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..833a9a715c2fd090c7925f4b48bc2909
              set_property(TARGET ${arg_CMAKE_TARGET} APPEND PROPERTY LINK_DEPENDS
                  "$<$<CONFIG:${config}>:${arg_BUILDDIR}/${config}/${arch}/${arg_NINJA_STAMP}>"
              )
-@@ -568,37 +597,73 @@ function(add_gn_command)
+@@ -568,37 +597,80 @@ function(add_gn_command)
      get_config_filenames(cConfigFileName cxxConfigFileName staticConfigFileName targetConfigFileName)
      set(gnArgArgFile ${arg_BUILDDIR}/args.gn)
  
@@ -108,6 +108,13 @@ index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..833a9a715c2fd090c7925f4b48bc2909
 +            COMMAND $<TARGET_FILE:Gn::gn> --fail-on-unused-args --threads=2
 +                gen ${arg_BUILDDIR} --root=${QTWEBENGINE_SHARED_CHROMIUM}
 +                --root-target=//qtcore:QtWebEngineCore --script-executable=${Python3_EXECUTABLE}
++            # Core has its own copy of the sandbox launcher, which finds
++            # QtWebEngineProcess.exe's variables by name.
++            COMMAND ${Python3_EXECUTABLE} -B ${QTWEBENGINE_SHARED_ENGINE}/use_engine.py
++                --out ${arg_BUILDDIR} --parts ${QTWEBENGINE_SHARED_ENGINE}/engine-parts.txt
++                --implib ${QTWEBENGINE_SHARED_ENGINE_LIB}
++                --own obj/sandbox/win/ --own obj/sandbox/common/
++                qtcore/QtWebEngineCore.ninja=QtWebEngineCore.dll
 +            COMMAND ${Python3_EXECUTABLE} -B ${QTWEBENGINE_SHARED_INTEGRATION}/response_files.py
 +                --check ${arg_BUILDDIR}
 +            DEPENDS
@@ -184,7 +191,7 @@ index 1ab374fe41c5d58c022b841b44a71119a7ef87ca..833a9a715c2fd090c7925f4b48bc2909
          DEPENDS #TODO this is fixed in cmake 3.20 so we could simply use GN_TARGET and not create new one
              ${output}
 diff --git a/configure.cmake b/configure.cmake
-index 4bd1e64b3039d7fccd47ac1c7d3e04ee3edb1299..0fd05708347c2dc5e15ab1730961e27358e24b32 100644
+index 4bd1e64..0fd0570 100644
 --- a/configure.cmake
 +++ b/configure.cmake
 @@ -60,7 +60,11 @@ if(QT_CONFIGURE_RUNNING)
@@ -245,7 +252,7 @@ index 4bd1e64b3039d7fccd47ac1c7d3e04ee3edb1299..0fd05708347c2dc5e15ab1730961e273
  qt_webengine_configure_check_for_optional_unix(vpx VPX_FOUND)
  qt_webengine_configure_check_for_optional_unix(libavutil FFMPEG_FOUND)
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 0fe07498da9b01c7456931c66a01a63b68e9e965..62f22864ad633387a6ee5b11704136daae0b9e88 100644
+index 0fe0749..62f2286 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -67,6 +67,12 @@ if(CMAKE_CROSSCOMPILING AND NOT IOS AND NOT MACOS AND NOT WIN32)
@@ -262,7 +269,7 @@ index 0fe07498da9b01c7456931c66a01a63b68e9e965..62f22864ad633387a6ee5b11704136da
  #  MODULES
  ##
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
-index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf0fda184a 100644
+index 08da677..8aadc35 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
 @@ -13,6 +13,17 @@ endif()
@@ -283,7 +290,45 @@ index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf
  add_subdirectory(api)
  add_subdirectory(tools/webenginedriver)
  add_subdirectory(tools/qwebengine_convert_dict)
-@@ -666,18 +677,18 @@ if(WIN32)
+@@ -90,10 +101,9 @@ foreach(arch ${archs})
+                 build_config_qt.h
+                 certificate_error_controller.cpp certificate_error_controller.h
+                 chromium_overrides.cpp
++                engine_hooks_qt.cpp engine_hooks_qt.h
+                 client_cert_select_controller.cpp client_cert_select_controller.h
+                 client_hints.cpp client_hints.h
+-                clipboard_change_observer.h
+-                clipboard_qt.cpp clipboard_qt.h
+                 color_chooser_controller.cpp color_chooser_controller.h color_chooser_controller_p.h
+                 color_chooser_qt.cpp color_chooser_qt.h
+                 compositor/compositor.cpp compositor/compositor.h
+@@ -150,7 +160,6 @@ foreach(arch ${archs})
+                 permission_manager_qt.cpp permission_manager_qt.h
+                 pdf_util_qt.cpp pdf_util_qt.h
+                 platform_notification_service_qt.cpp platform_notification_service_qt.h
+-                pointer_device_qt.cpp
+                 pref_service_adapter.cpp pref_service_adapter.h
+                 process_main.cpp
+                 profile_adapter.cpp profile_adapter.h
+@@ -309,9 +318,16 @@ foreach(arch ${archs})
+                 printing/pdf_document_helper_client_qt.cpp printing/pdf_document_helper_client_qt.h
+         )
+ 
++        # Chromium 160 supplies Clipboard::Create and Win32 format conversion
++        # through ui/base/clipboard/clipboard_win.cc.
++        extend_gn_target(${buildGn} CONDITION NOT WIN32
++            SOURCES
++                clipboard_change_observer.h
++                clipboard_qt.cpp clipboard_qt.h
++        )
++
+         extend_gn_target(${buildGn} CONDITION WIN32
+             SOURCES
+-                clipboard_util_win.cpp
+                 compositor/native_skia_output_device_direct3d11.cpp compositor/native_skia_output_device_direct3d11.h
+         )
+ 
+@@ -661,18 +677,18 @@ if(WIN32)
          string(TOUPPER ${config} cfg)
          add_ninja_command(
              TARGET QtWebEngineCoreSandbox
@@ -305,7 +350,7 @@ index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf
          add_dependencies(run_core_NinjaDone sandboxLibrary_${config})
          add_dependencies(WebEngineCoreSandbox WebEngineCore)
      endforeach()
-@@ -689,6 +700,9 @@ endif()
+@@ -684,6 +700,9 @@ endif()
  
  if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
      qt_get_tool_target_name(dict_target_name qwebengine_convert_dict)
@@ -315,7 +360,7 @@ index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf
      target_include_directories(${dict_target_name} PRIVATE
          ../3rdparty/chromium
          ../3rdparty/chromium/third_party/boringssl/src/include
-@@ -704,8 +718,10 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
+@@ -699,8 +718,10 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
          COMPLETE_STATIC FALSE
          NINJA_STAMP convert_dict.stamp
      )
@@ -329,7 +374,7 @@ index df056ef5def1c18f8164c3cc090bd670299cf230..f1eccd51841cb2008bee1bfbf0ee2dbf
  
  ##
 diff --git a/src/core/api/CMakeLists.txt b/src/core/api/CMakeLists.txt
-index ed57aa1c8e209fcfbca504bc731b471b31709985..b501f16438231f4d8aa776d745717518f6005163 100644
+index ed57aa1..b501f16 100644
 --- a/src/core/api/CMakeLists.txt
 +++ b/src/core/api/CMakeLists.txt
 @@ -53,7 +53,6 @@ qt_internal_add_module(WebEngineCore
@@ -357,7 +402,7 @@ index ed57aa1c8e209fcfbca504bc731b471b31709985..b501f16438231f4d8aa776d745717518
  qt_skip_warnings_are_errors(WebEngineCore)
  
 diff --git a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
-index 4d36ca004fbace5207acff7ca91636bcfcf28baa..d038ad9ba8497259c64c30217e7315839b60f81a 100644
+index 4d36ca0..d038ad9 100644
 --- a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
 +++ b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
 @@ -19,7 +19,9 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
@@ -372,10 +417,10 @@ index 4d36ca004fbace5207acff7ca91636bcfcf28baa..d038ad9ba8497259c64c30217e731583
          DEFINES WIN32_LEAN_AND_MEAN
      )
 diff --git a/src/process/CMakeLists.txt b/src/process/CMakeLists.txt
-index 9a435a0a0e317a58bed4f9251e4cc28b528fb590..c90d49169a2e5613656fe84b1cb1548a17b12ece 100644
+index 9a435a0..d140bd2 100644
 --- a/src/process/CMakeLists.txt
 +++ b/src/process/CMakeLists.txt
-@@ -37,12 +37,22 @@ if(WIN32)
+@@ -37,12 +37,23 @@ if(WIN32)
          string(TOUPPER "${rsp_config}" rsp_cfg)
          get_target_property(libs_rsp WebEngineCore LIBS_RSP_${rsp_cfg})
          get_target_property(archives_rsp WebEngineCore ARCHIVES_RSP_${rsp_cfg})
@@ -392,7 +437,8 @@ index 9a435a0a0e317a58bed4f9251e4cc28b528fb590..c90d49169a2e5613656fe84b1cb1548a
      endforeach()
 -    target_link_options(${qtWebEngineProcessName} PRIVATE "/STACK:0x800000")
 +    if(MINGW)
-+        target_link_options(${qtWebEngineProcessName} PRIVATE "-Wl,--stack,0x800000")
++        # The broker finds the interceptors by name only, so ask for their file.
++        target_link_options(${qtWebEngineProcessName} PRIVATE "-Wl,--stack,0x800000" "-Wl,-u,TargetNtMapViewOfSection64")
 +    else()
 +        target_link_options(${qtWebEngineProcessName} PRIVATE "/STACK:0x800000")
 +    endif()

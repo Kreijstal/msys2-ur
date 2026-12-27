@@ -104,8 +104,7 @@ class Responses(unittest.TestCase):
     def test_single_clipboard_backend(self):
         win32 = "ui/base/clipboard/clipboard_win.cc\nui/base/clipboard/clipboard_util_win.cc"
         check_generated.check_clipboard(win32)
-        with self.assertRaisesRegex(ValueError, "Missing Chromium Win32"):
-            check_generated.check_clipboard("src/core/clipboard_qt.cpp")
+        check_generated.check_clipboard("the engine DLL has the clipboard")
         for source in (
             "clipboard_qt.cpp",
             "clipboard_util_win.cpp",
