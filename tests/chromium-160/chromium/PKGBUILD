@@ -10,13 +10,14 @@ _slot=c160
 _chromiumver=${pkgver}
 _src="chromium-${_chromiumver}"
 _archive="${_src}-lite.tar.xz"
-pkgdesc="Web browser from the Chromium project, unbundled, on the shared Chromium 160 base and V8 (mingw-w64)"
+pkgdesc="Web browser from the Chromium project, unbundled, on the shared Chromium 160 engine and V8 (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
 url="https://www.chromium.org/Home"
 msys2_repository_url="https://chromium.googlesource.com/chromium/src"
 license=('spdx:BSD-3-Clause')
 depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
+         "${MINGW_PACKAGE_PREFIX}-chromium-engine-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-chromium-sandbox-access-${_slot}"
          "${MINGW_PACKAGE_PREFIX}-v8-${_slot}=16.0.141.27"
          "${MINGW_PACKAGE_PREFIX}-aom"
@@ -80,18 +81,28 @@ _mmr_commit=8b1d8893d126547309f1bab8d8232418aa7c7109
 _webauthn_commit=ef82c157125a0490e05f6ea82a7adb1b8e1bad08
 source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_archive}"
         "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
-        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}")
+        "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
+        chrome.patch
+        args.gn)
 noextract=("${_archive}")
 sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'SKIP'
-            'SKIP')
+            'SKIP'
+            '0d1a062065bc7df8eefa3a396c27680421b83e5a20bbc52e83ed4eef2b3d2ba6'
+            '7dcc583880a3aa9c9f256b88558911868862e0065f9d185f2c66f0e1968c3c85')
 
 _integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
+_engine="${MINGW_PREFIX}/share/chromium-engine-${_slot}"
 prepare() {
   source "${_integration}/prepare.sh"
   rm -rf "${_src}"
   chromium_extract "${srcdir}/${_archive}" "${_src}"
   chromium_patch "${_src}"
+  # The engine's source, so that both are compiled from the same headers.
+  patch --binary --batch -s -F0 -Np1 -d "${_src}" -i "${_engine}/application.patch"
+  patch --binary --batch -s -F0 -Np1 -d "${_src}" -i "${srcdir}/chrome.patch"
+  install -m644 "${_engine}/units.json" "${_src}/build/jumbo/"
+  python "${_src}/build/jumbo/write_gni.py"
 
   chromium_unbundle "${_src}" "${_integration}/crubit" \
     "$(cygpath -m "${MINGW_PREFIX}/share/v8-${_slot}/integration")"
@@ -101,7 +112,15 @@ prepare() {
 
 build() {
   source "${_integration}/prepare.sh"
-  chromium_build "${srcdir}/${_src}" "${srcdir}/out" chromium ""
+  local -a _flags
+  read -ra _flags <<< "${NINJAFLAGS:--j$(nproc)}"
+  chromium_configure "${srcdir}/${_src}" "${srcdir}/out" chromium ""
+  cat args.gn >> out/args.gn
+  ninja -C out build.ninja
+  python "${_engine}/use_engine.py" --out out --parts "${_engine}/engine-parts.txt" \
+    --implib "$(cygpath -m "${MINGW_PREFIX}")/lib/chromium-${_slot}/libengine-${_slot}.dll.a" \
+    chrome/chrome_dll.ninja=chrome.dll chrome/chrome_renderer.ninja=chrome_renderer.dll
+  ninja "${_flags[@]}" -C out chrome
 }
 
 check() (

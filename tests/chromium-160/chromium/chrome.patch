@@ -1,0 +1,236 @@
+diff --git a/chrome/app/chrome_renderer_main.cc b/chrome/app/chrome_renderer_main.cc
+index 47f8984..73a2c50 100644
+--- a/chrome/app/chrome_renderer_main.cc
++++ b/chrome/app/chrome_renderer_main.cc
+@@ -64,6 +64,18 @@ DLLEXPORT int __cdecl ChromeRendererMain(
+     startup_metric_utils::PrereadExperimentGroup preread_group) {
+   SetLLVMProfileProcessType(ProfileProcessType::kRenderer);
+   install_static::InitializeFromPrimaryModule();
++#if defined(__MINGW32__)
++  // base is a shared DLL here, so DIR_MODULE/DIR_ASSETS would name its
++  // directory. Resources and locales live next to chrome_renderer.dll.
++  {
++    wchar_t module_path[MAX_PATH];
++    if (::GetModuleFileNameW(CURRENT_MODULE(), module_path, MAX_PATH)) {
++      const base::FilePath dir = base::FilePath(module_path).DirName();
++      base::PathService::Override(base::DIR_MODULE, dir);
++      base::PathService::Override(base::DIR_ASSETS, dir);
++    }
++  }
++#endif
+   static crash_reporter::CrashKeyString<32> child_module_version(
+       kChildModuleVersionCrashKey);
+   child_module_version.Set(chrome::kChromeVersion);
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 9bf9d52..eb54395 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -4602,6 +4602,8 @@ bool ChromeContentBrowserClient::CanCreateWindow(
+     const std::string& frame_name,
+     ui::mojom::WindowOpenDisposition disposition,
+     const blink::mojom::WindowFeatures& features,
++    const std::string& raw_features,
++    const scoped_refptr<network::ResourceRequestBody>& body,
+     bool user_gesture,
+     bool opener_suppressed,
+     bool* no_javascript_access) {
+@@ -5635,8 +5637,9 @@ bool ChromeContentBrowserClient::PreSpawnChild(
+ // Does not work under component build because all the component DLLs would need
+ // to be manually added and maintained. Does not work under ASAN build because
+ // ASAN has not yet fully initialized its instrumentation by the time the CIG
+-// intercepts run.
+-#if !defined(COMPONENT_BUILD) && !defined(ADDRESS_SANITIZER)
++// intercepts run. Nor with MinGW, whose shared libraries are unsigned too.
++#if !defined(COMPONENT_BUILD) && !defined(ADDRESS_SANITIZER) && \
++    !defined(__MINGW32__)
+   bool enforce_code_integrity = false;
+ 
+   switch (sandbox_type) {
+@@ -5725,7 +5728,8 @@ std::optional<content::ContentBrowserClient::RendererSandboxPolicyExtension>
+ ChromeContentBrowserClient::GetRendererSandboxPolicyExtension(
+     content::ChildProcessId render_process_id) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M163);
+-#if defined(COMPONENT_BUILD) || defined(ADDRESS_SANITIZER)
++#if defined(COMPONENT_BUILD) || defined(ADDRESS_SANITIZER) || \
++    defined(__MINGW32__)
+   return std::nullopt;
+ #else
+   if (!IsLaunchedFromChromeExe()) {
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index c8852e2..363853f 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -526,6 +526,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+                        const std::string& frame_name,
+                        ui::mojom::WindowOpenDisposition disposition,
+                        const blink::mojom::WindowFeatures& features,
++                       const std::string& raw_features,
++                       const scoped_refptr<network::ResourceRequestBody>& body,
+                        bool user_gesture,
+                        bool opener_suppressed,
+                        bool* no_javascript_access) override;
+diff --git a/chrome/browser/hid/chrome_hid_delegate.cc b/chrome/browser/hid/chrome_hid_delegate.cc
+index 0d8f8fc..2622153 100644
+--- a/chrome/browser/hid/chrome_hid_delegate.cc
++++ b/chrome/browser/hid/chrome_hid_delegate.cc
+@@ -303,6 +303,7 @@ std::unique_ptr<content::HidChooser> ChromeHidDelegate::RunChooser(
+ 
+ bool ChromeHidDelegate::CanRequestDevicePermission(
+     content::BrowserContext* browser_context,
++    content::RenderFrameHost* render_frame_host,
+     const url::Origin& origin) {
+   return browser_context &&
+          GetChooserContext(browser_context)->CanRequestObjectPermission(origin);
+@@ -469,7 +470,7 @@ void ChromeHidDelegate::OnWebViewHidPermissionRequestCompleted(
+ 
+   auto* browser_context = render_frame_host->GetBrowserContext();
+   auto origin = render_frame_host->GetMainFrame()->GetLastCommittedOrigin();
+-  if (!CanRequestDevicePermission(browser_context, origin)) {
++  if (!CanRequestDevicePermission(browser_context, render_frame_host, origin)) {
+     std::move(callback).Run(/*devices=*/{});
+     return;
+   }
+diff --git a/chrome/browser/hid/chrome_hid_delegate.h b/chrome/browser/hid/chrome_hid_delegate.h
+index c9b8612..f9fddc7 100644
+--- a/chrome/browser/hid/chrome_hid_delegate.h
++++ b/chrome/browser/hid/chrome_hid_delegate.h
+@@ -41,6 +41,7 @@ class ChromeHidDelegate : public content::HidDelegate {
+   bool IsHidAllowedForFrame(
+       content::RenderFrameHost* render_frame_host) override;
+   bool CanRequestDevicePermission(content::BrowserContext* browser_context,
++                                  content::RenderFrameHost* render_frame_host,
+                                   const url::Origin& origin) override;
+   bool HasDevicePermission(content::BrowserContext* browser_context,
+                            content::RenderFrameHost* render_frame_host,
+diff --git a/chrome/browser/notifications/platform_notification_service_impl.cc b/chrome/browser/notifications/platform_notification_service_impl.cc
+index 22b4f18..b43034e 100644
+--- a/chrome/browser/notifications/platform_notification_service_impl.cc
++++ b/chrome/browser/notifications/platform_notification_service_impl.cc
+@@ -257,6 +257,7 @@ bool PlatformNotificationServiceImpl::WasClosedProgrammatically(
+ 
+ // TODO(awdf): Rename to DisplayNonPersistentNotification (Similar for Close)
+ void PlatformNotificationServiceImpl::DisplayNotification(
++    content::RenderFrameHost* render_frame_host,
+     const std::string& notification_id,
+     const GURL& origin,
+     const GURL& document_url,
+diff --git a/chrome/browser/notifications/platform_notification_service_impl.h b/chrome/browser/notifications/platform_notification_service_impl.h
+index b16268e..989eade 100644
+--- a/chrome/browser/notifications/platform_notification_service_impl.h
++++ b/chrome/browser/notifications/platform_notification_service_impl.h
+@@ -56,6 +56,7 @@ class PlatformNotificationServiceImpl
+ 
+   // content::PlatformNotificationService implementation.
+   void DisplayNotification(
++      content::RenderFrameHost* render_frame_host,
+       const std::string& notification_id,
+       const GURL& origin,
+       const GURL& document_url,
+diff --git a/chrome/browser/printing/print_view_manager_base.cc b/chrome/browser/printing/print_view_manager_base.cc
+index 13af97d..f45931f 100644
+--- a/chrome/browser/printing/print_view_manager_base.cc
++++ b/chrome/browser/printing/print_view_manager_base.cc
+@@ -167,7 +167,7 @@ bool PrintViewManagerBase::PrintNowImpl(content::RenderFrameHost* rfh,
+     return false;
+   }
+ 
+-  GetPrintRenderFrame(rfh)->PrintRequestedPages();
++  GetPrintRenderFrame(rfh)->PrintRequestedPages(base::DictValue());
+ 
+   for (auto& observer : GetTestObservers()) {
+     observer.OnPrintNow(rfh);
+diff --git a/chrome/browser/printing/print_view_manager_base.h b/chrome/browser/printing/print_view_manager_base.h
+index f124be0..4ea07bf 100644
+--- a/chrome/browser/printing/print_view_manager_base.h
++++ b/chrome/browser/printing/print_view_manager_base.h
+@@ -130,6 +130,13 @@ class PrintViewManagerBase : public PrintManager, public PrintJob::Observer {
+   void GetDefaultPrintSettings(
+       GetDefaultPrintSettingsCallback callback) override;
+   void IsPrintingEnabled(IsPrintingEnabledCallback callback) override;
++#if BUILDFLAG(ENABLE_PRINT_PREVIEW)
++  // The shared engine has this for Electron, the only application that asks.
++  void UpdatePrintSettings(base::DictValue job_settings,
++                           UpdatePrintSettingsCallback callback) override {
++    std::move(callback).Run(nullptr);
++  }
++#endif
+   void ScriptedPrint(mojom::ScriptedPrintParamsPtr params,
+                      ScriptedPrintCallback callback) override;
+   void PrintingFailed(int32_t cookie,
+diff --git a/chrome/browser/printing/print_view_manager_basic.cc b/chrome/browser/printing/print_view_manager_basic.cc
+index 26b7f10..2945032 100644
+--- a/chrome/browser/printing/print_view_manager_basic.cc
++++ b/chrome/browser/printing/print_view_manager_basic.cc
+@@ -120,7 +120,7 @@ bool PrintViewManagerBasic::PrintNowAndroid(
+   fd_ = std::move(file_descriptor);
+   set_cookie(PrintSettings::NewCookie());
+ 
+-  GetPrintRenderFrame(rfh)->PrintRequestedPages();
++  GetPrintRenderFrame(rfh)->PrintRequestedPages(base::DictValue());
+ 
+   for (auto& observer : GetTestObservers()) {
+     observer.OnPrintNow(rfh);
+diff --git a/chrome/browser/shell_integration_win.cc b/chrome/browser/shell_integration_win.cc
+index 9d294bd..ed9fab6 100644
+--- a/chrome/browser/shell_integration_win.cc
++++ b/chrome/browser/shell_integration_win.cc
+@@ -68,6 +68,9 @@
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "ui/base/l10n/l10n_util.h"
+ 
++// mingw-w64's shlwapi.h has no __CRT_UUID_DECL for it.
++__CRT_UUID_DECL(IQueryAssociations, 0xC46CA590, 0x3C3F, 0x11D2, 0xBE, 0xE6, 0x00, 0x00, 0xF8, 0x05, 0xCA, 0x57)
++
+ namespace shell_integration {
+ 
+ namespace {
+diff --git a/chrome/browser/ui/webui/print_preview/fake_print_render_frame.cc b/chrome/browser/ui/webui/print_preview/fake_print_render_frame.cc
+index 107e9a7..e5e143a 100644
+--- a/chrome/browser/ui/webui/print_preview/fake_print_render_frame.cc
++++ b/chrome/browser/ui/webui/print_preview/fake_print_render_frame.cc
+@@ -21,7 +21,7 @@ FakePrintRenderFrame::FakePrintRenderFrame(
+ 
+ FakePrintRenderFrame::~FakePrintRenderFrame() = default;
+ 
+-void FakePrintRenderFrame::PrintRequestedPages() {}
++void FakePrintRenderFrame::PrintRequestedPages(base::DictValue settings) {}
+ 
+ void FakePrintRenderFrame::PrintWithParams(mojom::PrintPagesParamsPtr params,
+                                            PrintWithParamsCallback callback) {
+diff --git a/chrome/browser/ui/webui/print_preview/fake_print_render_frame.h b/chrome/browser/ui/webui/print_preview/fake_print_render_frame.h
+index d1446e8..b131dbb 100644
+--- a/chrome/browser/ui/webui/print_preview/fake_print_render_frame.h
++++ b/chrome/browser/ui/webui/print_preview/fake_print_render_frame.h
+@@ -25,7 +25,7 @@ class FakePrintRenderFrame : public mojom::PrintRenderFrame {
+ 
+  private:
+   // printing::mojom::PrintRenderFrame:
+-  void PrintRequestedPages() override;
++  void PrintRequestedPages(base::DictValue settings) override;
+   void PrintWithParams(mojom::PrintPagesParamsPtr params,
+                        PrintWithParamsCallback callback) override;
+   void PrintForSystemDialog() override;
+diff --git a/chrome/browser/usb/chrome_usb_delegate.cc b/chrome/browser/usb/chrome_usb_delegate.cc
+index 7115fc5..3340d19 100644
+--- a/chrome/browser/usb/chrome_usb_delegate.cc
++++ b/chrome/browser/usb/chrome_usb_delegate.cc
+@@ -295,6 +295,7 @@ bool ChromeUsbDelegate::PageMayUseUsb(content::Page& page) {
+ 
+ bool ChromeUsbDelegate::CanRequestDevicePermission(
+     content::BrowserContext* browser_context,
++    content::RenderFrameHost* frame,
+     const url::Origin& origin) {
+   return browser_context &&
+          GetChooserContext(browser_context)->CanRequestObjectPermission(origin);
+diff --git a/chrome/browser/usb/chrome_usb_delegate.h b/chrome/browser/usb/chrome_usb_delegate.h
+index 0f8281c..190c8ad 100644
+--- a/chrome/browser/usb/chrome_usb_delegate.h
++++ b/chrome/browser/usb/chrome_usb_delegate.h
+@@ -39,6 +39,7 @@ class ChromeUsbDelegate : public content::UsbDelegate {
+       blink::mojom::WebUsbService::GetPermissionCallback callback) override;
+   bool PageMayUseUsb(content::Page& page) override;
+   bool CanRequestDevicePermission(content::BrowserContext* browser_context,
++                                  content::RenderFrameHost* frame,
+                                   const url::Origin& origin) override;
+   void RevokeDevicePermissionWebInitiated(
+       content::BrowserContext* browser_context,
