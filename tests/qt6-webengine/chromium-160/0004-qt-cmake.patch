@@ -402,16 +402,21 @@ index ed57aa1..b501f16 100644
  qt_skip_warnings_are_errors(WebEngineCore)
  
 diff --git a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
-index 4d36ca0..d038ad9 100644
+index 4d36ca0..279ea00 100644
 --- a/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
 +++ b/src/core/tools/qwebengine_convert_dict/CMakeLists.txt
-@@ -19,7 +19,9 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
+@@ -19,7 +19,14 @@ if(QT_FEATURE_webengine_spellchecker AND NOT CMAKE_CROSSCOMPILING)
          qt_internal_return_unless_building_tools()
      endif()
      qt_skip_warnings_are_errors(${dict_target_name})
 -    add_dependencies(${dict_target_name} WebEngineCore)
 +    if(NOT (MINGW AND QTWEBENGINE_SHARED_INTEGRATION))
 +        add_dependencies(${dict_target_name} WebEngineCore)
++    endif()
++    if(MINGW)
++        # Keep the build machine's folders out of __FILE__.
++        target_compile_options(${dict_target_name} PRIVATE
++            "-fmacro-prefix-map=${WEBENGINE_ROOT_SOURCE_DIR}/=")
 +    endif()
      qt_internal_extend_target(${dict_target_name} CONDITION WIN32
          DEFINES WIN32_LEAN_AND_MEAN

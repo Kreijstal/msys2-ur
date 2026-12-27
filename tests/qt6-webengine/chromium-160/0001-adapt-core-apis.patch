@@ -1443,10 +1443,19 @@ index 8671966..427145b 100644
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
  #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 diff --git a/src/core/configure/BUILD.root.gn.in b/src/core/configure/BUILD.root.gn.in
-index e766cba..a589b55 100644
+index e766cba..9d887ae 100644
 --- a/src/core/configure/BUILD.root.gn.in
 +++ b/src/core/configure/BUILD.root.gn.in
-@@ -82,6 +82,7 @@ config("QtWebEngineCore_config") {
+@@ -77,11 +77,16 @@ config("QtWebEngineCore_config") {
+     @GN_INCLUDE_DIRS@,
+     rebase_path("${target_gen_dir}/.moc/")
+   ]
++  if (is_mingw) {
++    # Keep the build machine's folders out of __FILE__.
++    cflags += [ "-fmacro-prefix-map=@WEBENGINE_ROOT_SOURCE_DIR@/=" ]
++  }
+ }
+ 
  declare_args() {
    use_embedded_config = false
    enable_webenginedriver = true
@@ -1454,7 +1463,7 @@ index e766cba..a589b55 100644
  }
  
  config("embedded_config") {
-@@ -89,8 +90,10 @@ config("embedded_config") {
+@@ -89,8 +94,10 @@ config("embedded_config") {
  }
  
  config("cpp20_config") {
@@ -1467,7 +1476,7 @@ index e766cba..a589b55 100644
      cflags_cc = [ "/std:c++20" ]
    } else if (is_gcc) {
      cflags_cc = [ "-std=gnu++20" ]
-@@ -106,8 +109,6 @@ if (ozone_platform_x11) {
+@@ -106,8 +113,6 @@ if (ozone_platform_x11) {
  }
  
  shared_library("QtWebEngineCore") {
@@ -1476,7 +1485,7 @@ index e766cba..a589b55 100644
    configs += [
      ":cpp20_config",
      ":QtWebEngineCore_config",
-@@ -136,6 +137,7 @@ shared_library("QtWebEngineCore") {
+@@ -136,6 +141,7 @@ shared_library("QtWebEngineCore") {
      "//components/embedder_support/origin_trials",
      "//components/error_page/common",
      "//components/favicon/content",
@@ -1484,7 +1493,7 @@ index e766cba..a589b55 100644
      "//components/gcm_driver",
      "//components/history/content/browser",
      "//components/keyed_service/content",
-@@ -157,7 +159,6 @@ shared_library("QtWebEngineCore") {
+@@ -157,7 +163,6 @@ shared_library("QtWebEngineCore") {
      "//content/public/app",
      "//content/public/browser",
      "//content",
@@ -1492,7 +1501,7 @@ index e766cba..a589b55 100644
      "//media:media_buildflags",
      "//net",
      "//services/proxy_resolver:lib",
-@@ -170,6 +171,7 @@ shared_library("QtWebEngineCore") {
+@@ -170,6 +175,7 @@ shared_library("QtWebEngineCore") {
      "//qtwebengine/browser:interfaces",
      "//qtwebengine/userscript",
      "//qtwebengine/common:mojo_bindings",
@@ -1500,7 +1509,7 @@ index e766cba..a589b55 100644
      ":qtwebengine_sources",
      ":qtwebengine_resources",
    ]
-@@ -195,6 +197,10 @@ shared_library("QtWebEngineCore") {
+@@ -195,6 +201,10 @@ shared_library("QtWebEngineCore") {
    if (is_win) {
      configs -= [ "//build/config/compiler:no_rtti" ]
      configs += [ "//build/config/compiler:rtti" ]
@@ -1511,7 +1520,7 @@ index e766cba..a589b55 100644
      data_deps += [ ":QtWebEngineCoreSandbox" ]
    }
    if (use_embedded_config) {
-@@ -251,7 +257,7 @@ source_set("qtwebengine_spellcheck_sources") {
+@@ -251,7 +261,7 @@ source_set("qtwebengine_spellcheck_sources") {
      "//third_party/blink/public:blink",
      "//third_party/hunspell",
    ]
@@ -1520,7 +1529,7 @@ index e766cba..a589b55 100644
      sources += [
          "//chrome/browser/spellchecker/spelling_request.cc",
      ]
-@@ -266,6 +272,8 @@ source_set("devtools_sources") {
+@@ -266,6 +276,8 @@ source_set("devtools_sources") {
      "//third_party/blink/public/mojom:mojom_platform",
      "//chrome/common:buildflags",
      "//components/compose:buildflags",
@@ -1529,7 +1538,7 @@ index e766cba..a589b55 100644
      "//rlz/buildflags:buildflags",
      ]
    if (enable_extensions) {
-@@ -302,6 +310,8 @@ source_set("devtools_sources") {
+@@ -302,6 +314,8 @@ source_set("devtools_sources") {
       "//chrome/browser/devtools/gdp_service_handler.h",
       "//chrome/browser/devtools/url_constants.cc",
       "//chrome/browser/devtools/url_constants.h",
@@ -1538,7 +1547,7 @@ index e766cba..a589b55 100644
    ]
  }
  
-@@ -315,14 +325,20 @@ source_set("qtwebengine_sources") {
+@@ -315,14 +329,20 @@ source_set("qtwebengine_sources") {
      ":devtools_sources",
      "//build:branding_buildflags",
      "//build/config/chromebox_for_meetings:buildflags",
@@ -1560,7 +1569,7 @@ index e766cba..a589b55 100644
      "//chrome/common:version_header",
      "//components/custom_handlers",
      "//components/embedder_support",
-@@ -343,6 +359,7 @@ source_set("qtwebengine_sources") {
+@@ -343,6 +363,7 @@ source_set("qtwebengine_sources") {
      "//rlz/buildflags:buildflags",
      "//services/proxy_resolver/public/mojom",
      "//third_party/blink/public/mojom:mojom_platform",
@@ -1568,7 +1577,7 @@ index e766cba..a589b55 100644
    ]
    sources = [
      "//chrome/browser/gcm/gcm_product_util.cc",
-@@ -361,18 +378,14 @@ source_set("qtwebengine_sources") {
+@@ -361,18 +382,14 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/media/webrtc/native_desktop_media_list.h",
      "//chrome/browser/media/webrtc/thumbnail_capturer.cc",
      "//chrome/browser/media/webrtc/thumbnail_capturer.h",
@@ -1589,7 +1598,7 @@ index e766cba..a589b55 100644
      "//chrome/browser/push_messaging/push_messaging_app_identifier.cc",
      "//chrome/browser/push_messaging/push_messaging_app_identifier.h",
      "//chrome/browser/push_messaging/push_messaging_notification_manager.cc",
-@@ -385,6 +398,8 @@ source_set("qtwebengine_sources") {
+@@ -385,6 +402,8 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/push_messaging/push_messaging_service_impl.h",
      "//chrome/browser/push_messaging/push_messaging_unsubscribed_entry.cc",
      "//chrome/browser/push_messaging/push_messaging_unsubscribed_entry.h",
@@ -1598,7 +1607,7 @@ index e766cba..a589b55 100644
      "//chrome/browser/signin/chrome_signin_client.cc",
      "//chrome/browser/signin/chrome_signin_client.h",
      "//chrome/browser/signin/chrome_signin_client_factory.cc",
-@@ -393,6 +408,8 @@ source_set("qtwebengine_sources") {
+@@ -393,6 +412,8 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/signin/force_signin_verifier.h",
      "//chrome/browser/signin/identity_manager_factory.cc",
      "//chrome/browser/signin/identity_manager_factory.h",
@@ -1607,7 +1616,7 @@ index e766cba..a589b55 100644
      "//chrome/browser/tab_contents/form_interaction_tab_helper.cc",
      "//chrome/browser/tab_contents/form_interaction_tab_helper.h",
      "//chrome/browser/tab_contents/web_contents_collection.cc",
-@@ -411,20 +428,11 @@ source_set("qtwebengine_sources") {
+@@ -411,20 +432,11 @@ source_set("qtwebengine_sources") {
      "//chrome/browser/ui/webui/usb_internals/usb_internals_page_handler.h",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.cc",
      "//chrome/browser/ui/webui/usb_internals/usb_internals_ui.h",
@@ -1630,7 +1639,7 @@ index e766cba..a589b55 100644
    ]
    if (use_ozone) {
      deps += [
-@@ -454,6 +462,8 @@ source_set("qtwebengine_sources") {
+@@ -454,6 +466,8 @@ source_set("qtwebengine_sources") {
        "//chrome/app:generated_resources",
        "//chrome/browser/extensions/api:api_registration",
        "//chrome/browser/resources:component_extension_resources_grit",
@@ -1639,7 +1648,7 @@ index e766cba..a589b55 100644
        "//chrome/common/extensions/api:api",
        "//chrome/common/extensions/api:extensions_features",
        "//components/crx_file",
-@@ -470,24 +480,18 @@ source_set("qtwebengine_sources") {
+@@ -470,24 +484,18 @@ source_set("qtwebengine_sources") {
        "//extensions/renderer",
        "//extensions:extensions_resources",
        "//extensions/strings",
@@ -1668,7 +1677,7 @@ index e766cba..a589b55 100644
      ]
    } else {
      sources += [
-@@ -510,6 +514,7 @@ source_set("qtwebengine_sources") {
+@@ -510,6 +518,7 @@ source_set("qtwebengine_sources") {
        "//chrome/browser/net/chrome_mojo_proxy_resolver_win.h",
        "//chrome/browser/ui/webui/sandbox/sandbox_handler.cc",
        "//chrome/browser/ui/webui/sandbox/sandbox_handler.h",
@@ -1676,7 +1685,7 @@ index e766cba..a589b55 100644
      ]
      deps += [
        "//services/proxy_resolver_win",
-@@ -518,7 +523,6 @@ source_set("qtwebengine_sources") {
+@@ -518,7 +527,6 @@ source_set("qtwebengine_sources") {
    if (enable_spellcheck) {
      deps += [
        ":qtwebengine_spellcheck_sources",
@@ -1684,7 +1693,7 @@ index e766cba..a589b55 100644
        "//third_party/hunspell",
      ]
    }
-@@ -539,6 +543,7 @@ source_set("qtwebengine_sources") {
+@@ -539,6 +547,7 @@ source_set("qtwebengine_sources") {
        "//chrome/browser/printing/print_job_worker.cc",
        "//chrome/browser/printing/print_job_worker.h",
      ]
@@ -1692,7 +1701,7 @@ index e766cba..a589b55 100644
    }
    if (enable_pdf) {
      deps += [
-@@ -645,7 +650,6 @@ repack("qtwebengine_repack_resources") {
+@@ -645,7 +654,6 @@ repack("qtwebengine_repack_resources") {
      "$root_gen_dir/components/dev_ui_components_resources.pak",
      "$root_gen_dir/components/ukm_resources.pak",
      "$root_gen_dir/components/user_actions_ui_resources.pak",
@@ -1700,7 +1709,7 @@ index e766cba..a589b55 100644
      "$root_gen_dir/content/browser/resources/media/media_internals_resources.pak",
      "$root_gen_dir/content/browser/tracing/tracing_resources.pak",
      "$root_gen_dir/content/content_resources.pak",
-@@ -680,7 +684,6 @@ repack("qtwebengine_repack_resources") {
+@@ -680,7 +688,6 @@ repack("qtwebengine_repack_resources") {
       "//components/resources:dev_ui_components_resources_grit",
       "//components/ukm/debug:resources",
       "//components/webui/user_actions/resources",
@@ -1708,7 +1717,7 @@ index e766cba..a589b55 100644
       "//content/browser/resources/gpu:resources",
       "//content/browser/resources/histograms:resources_grit",
       "//content/browser/resources/indexed_db:resources",
-@@ -702,12 +705,14 @@ repack("qtwebengine_repack_resources") {
+@@ -702,12 +709,14 @@ repack("qtwebengine_repack_resources") {
      sources += [
        "$root_gen_dir/qtwebengine/browser/extensions/resources/extensions_ui_qt_resources.pak",
        "$root_gen_dir/chrome/component_extension_resources.pak",
@@ -1724,7 +1733,7 @@ index e766cba..a589b55 100644
        "//extensions:extensions_resources_grd_grit",
        "//qtwebengine/browser/extensions/resources:resources_grit"
      ]
-@@ -838,7 +843,6 @@ if (enable_extensions) {
+@@ -838,7 +847,6 @@ if (enable_extensions) {
      method_name = "AddQtPermissionFeatures"
      sources = [
        "//chrome/common/extensions/api/_permission_features.json",
@@ -1732,7 +1741,7 @@ index e766cba..a589b55 100644
      ]
    }
    group("qtwebengine_extensions_features") {
-@@ -853,7 +857,7 @@ if (enable_extensions) {
+@@ -853,7 +861,7 @@ if (enable_extensions) {
  
  if (enable_spellcheck) {
    shared_library("convert_dict") {
