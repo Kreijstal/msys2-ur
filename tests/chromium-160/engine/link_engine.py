@@ -68,7 +68,8 @@ def link(out, definition, dest):
     # Applications bring their own PEImage, which the sandbox uses before DLLs load.
     public = out / "engine-public.def"
     public.write_text("".join(l + "\n" for l in definition.read_text().split("\n") if l and "4base3win7PEImage" not in l), newline="\n")
-    subprocess.run(["dlltool", "-m", "i386:x86-64", "-d", str(public), "-l", str(dest / f"lib{name}.dll.a")], check=True)
+    # dlltool puts the output path it is given into symbol names.
+    subprocess.run(["dlltool", "-m", "i386:x86-64", "-d", str(public), "-l", f"lib{name}.dll.a"], cwd=dest, check=True)
     subprocess.run(["g++", "-shared", "-Wl,--subsystem,windows:5.02", "-o", str(dest / f"{name}.dll"), "@engine.rsp", str(definition)], cwd=out, check=True)
     print(f"{name}.dll: {len(symbols)} exports")
 
