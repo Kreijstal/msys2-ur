@@ -4,7 +4,7 @@ _realname=recoll
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 pkgver=1.44.2
-pkgrel=2
+pkgrel=3
 pkgdesc="Full-text desktop search tool based on Xapian (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64' 'clang64')
@@ -68,8 +68,10 @@ source=("${_realname}::git+https://framagit.org/medoc92/recoll.git#commit=${_com
         "0001-build-with-mingw-w64.patch"
         "0002-find-data-and-config-in-msys2-layout.patch"
         "0003-qtgui-build-with-mingw-w64.patch"
-        "0004-run-script-filters-on-windows.patch")
+        "0004-run-script-filters-on-windows.patch"
+        "0005-find-the-web-renderer-dlls.patch")
 sha256sums=('SKIP'
+            'SKIP'
             'SKIP'
             'SKIP'
             'SKIP'
@@ -93,6 +95,9 @@ prepare() {
   # the tools they use; support py7zr >= 1.0 in rcl7z.py; build rclstartw and
   # install the Windows mimeview, so "Open" uses the default application
   patch -p1 -i "${srcdir}/0004-run-script-filters-on-windows.patch"
+  # let the sandboxed Qt WebEngine renderer find its DLLs, or the result list
+  # stays empty
+  patch -p1 -i "${srcdir}/0005-find-the-web-renderer-dlls.patch"
 
   # filters/{rclconfig,conftree}.py are symlinks into python/recoll/recoll/;
   # without symlink support git checks them out as text files holding the
