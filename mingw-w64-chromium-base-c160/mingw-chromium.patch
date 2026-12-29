@@ -766,6 +766,59 @@ index 188791e1c77d39d28af4a8a2ca44805ed0c86158..7fa4866c6d87c3b219ea1cddab70e178
  #define BASE_FEATURE_STATE_SECTION \
    __attribute__((section(".data$cr_feature_states")))
  #else
+diff --git a/base/files/file_util_win.cc b/base/files/file_util_win.cc
+index 4b3b7ee..85cffdb 100644
+--- a/base/files/file_util_win.cc
++++ b/base/files/file_util_win.cc
+@@ -37,6 +37,7 @@
+ #include "base/location.h"
+ #include "base/logging.h"
+ #include "base/metrics/histogram_functions.h"
++#include "base/no_destructor.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/path_service.h"
+ #include "base/process/process_handle.h"
+@@ -65,7 +66,10 @@ namespace base {
+ 
+ namespace {
+ 
+-int g_extra_allowed_path_for_no_execute = 0;
++std::vector<int>& GetExtraAllowedPathsForNoExecute() {
++  static base::NoDestructor<std::vector<int>> paths;
++  return *paths;
++}
+ 
+ constexpr DWORD kFileShareAll =
+     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+@@ -500,9 +504,8 @@ bool IsPathSafeToSetAclOn(const FilePath& path) {
+   }
+ #endif  // BUILDFLAG(CLANG_PROFILING)
+   std::vector<int> valid_path_keys({DIR_TEMP});
+-  if (g_extra_allowed_path_for_no_execute) {
+-    valid_path_keys.push_back(g_extra_allowed_path_for_no_execute);
+-  }
++  // More than one: every Qt profile has its own storage path.
++  valid_path_keys.append_range(GetExtraAllowedPathsForNoExecute());
+ 
+   // MakeLongFilePath is needed here because temp files can have an 8.3 path
+   // under certain conditions. See comments in base::MakeLongFilePath.
+@@ -1562,12 +1565,11 @@ bool PreventExecuteMappingUnchecked(
+ }
+ 
+ void SetExtraNoExecuteAllowedPath(int path_key) {
+-  DCHECK(!g_extra_allowed_path_for_no_execute ||
+-         g_extra_allowed_path_for_no_execute == path_key);
+-  g_extra_allowed_path_for_no_execute = path_key;
++  if (!std::ranges::contains(GetExtraAllowedPathsForNoExecute(), path_key)) {
++    GetExtraAllowedPathsForNoExecute().push_back(path_key);
++  }
+   base::FilePath valid_path;
+-  DCHECK(
+-      base::PathService::Get(g_extra_allowed_path_for_no_execute, &valid_path));
++  DCHECK(base::PathService::Get(path_key, &valid_path));
+ }
+ 
+ // -----------------------------------------------------------------------------
 diff --git a/base/lazy_instance.h b/base/lazy_instance.h
 index 865bb4fbdcc71909eacef05861cf4d19ed50e255..31331c4b13802849c9ee71c29a68f4bddac5fd11 100644
 --- a/base/lazy_instance.h
