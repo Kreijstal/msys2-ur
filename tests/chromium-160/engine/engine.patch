@@ -84,7 +84,7 @@ index f7583e0..416e24d 100644
  
    # System-specific flags. If your compiler flags apply to one of the
 diff --git a/build/config/jumbo.gni b/build/config/jumbo.gni
-index 0474911..3be4c28 100644
+index 0474911..0788268 100644
 --- a/build/config/jumbo.gni
 +++ b/build/config/jumbo.gni
 @@ -119,6 +119,12 @@ template("internal_jumbo_target") {
@@ -100,6 +100,24 @@ index 0474911..3be4c28 100644
      has_c_file = false
      has_objective_c_file = false
      sources_in_jumbo_files = []
+@@ -245,14 +251,13 @@ template("internal_jumbo_target") {
+       }
+       include_dirs += [ root_build_dir ]
+ 
+-      # GCC can use over 8 GiB for one of these merged units. Share the
+-      # memory-based link pool so large compiles and links do not overlap
+-      # on small Windows builders. Other targets keep normal parallelism.
++      # GCC can use 6 GiB for one of these merged units. Limit how many are
++      # compiled together. Other targets keep normal parallelism.
+       if (is_mingw && !is_clang && !defined(invoker.pool)) {
+         _label = get_label_info(":$target_name", "label_no_toolchain")
+         if (_label == "//content/browser:browser" ||
+             _label == "//third_party/blink/renderer/core:core") {
+-          pool = "//build/toolchain:link_pool($default_toolchain)"
++          pool = "//build/toolchain:large_compile_pool($default_toolchain)"
+         }
+       }
+     }
 diff --git a/build/jumbo/write_gni.py b/build/jumbo/write_gni.py
 new file mode 100644
 --- /dev/null
@@ -154,6 +172,22 @@ new file mode 100644
 +                continue
 +    with open(output, "w", encoding="utf-8", newline="\n") as f:
 +        f.write(text)
+diff --git a/build/toolchain/BUILD.gn b/build/toolchain/BUILD.gn
+index 6f3bc67..794d344 100644
+--- a/build/toolchain/BUILD.gn
++++ b/build/toolchain/BUILD.gn
+@@ -19,6 +19,11 @@ if (current_toolchain == default_toolchain) {
+     depth = concurrent_links
+   }
+ 
++  # Merged files that need several GiB each: two at a time.
++  pool("large_compile_pool") {
++    depth = 2
++  }
++
+   pool("action_pool") {
+     depth = action_pool_depth
+   }
 diff --git a/cc/animation/scroll_offset_animation_curve.cc b/cc/animation/scroll_offset_animation_curve.cc
 index 3e57ae3..713b6f8 100644
 --- a/cc/animation/scroll_offset_animation_curve.cc
