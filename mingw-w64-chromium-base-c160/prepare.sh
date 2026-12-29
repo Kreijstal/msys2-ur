@@ -142,6 +142,8 @@ chromium_configure() {
   esac
   MSYS2_ARG_CONV_EXCL='*' gn gen "$out_win" --root="$root" "${opts[@]}" \
     --script-executable="$prefix/bin/python.exe"
+  MSYS2_ARG_CONV_EXCL='*' python "$prefix/share/chromium-base-c160/integration/shims.py" \
+    --source "$root" --out "$out_win"
   MSYS2_ARG_CONV_EXCL='*' python "$prefix/share/chromium-base-c160/integration/gate.py" \
     --manifest "$prefix/share/chromium-base-c160/manifest.json" \
     --source "$root" --out "$out_win" --allow base/generated_build_date.h \

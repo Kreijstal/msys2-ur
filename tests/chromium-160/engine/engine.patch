@@ -4582,3 +4582,117 @@ index 0000000..1c5ac74
 +}  // namespace url
 +
 +#endif  // URL_URL_UTIL_QT_H_
+diff --git a/third_party/zlib/google/zip_reader.cc b/third_party/zlib/google/zip_reader.cc
+index 7b5b289..03ea743 100644
+--- a/third_party/zlib/google/zip_reader.cc
++++ b/third_party/zlib/google/zip_reader.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <cstdint>
++#include <string>
+ #include <string_view>
+ #include <utility>
+ 
+@@ -27,6 +28,7 @@
+ #include "build/build_config.h"
+ #include "third_party/zlib/google/redact.h"
+ #include "third_party/zlib/google/zip_internal.h"
++#include "third_party/zlib/zlib.h"
+ 
+ #if defined(USE_SYSTEM_MINIZIP)
+ #include <minizip/unzip.h>
+@@ -44,6 +46,43 @@
+ namespace zip {
+ namespace {
+ 
++// Returns the name in the current entry's Info-ZIP Unicode Path Extra Field.
++// Chromium's own minizip reads it into unz_file_info64, the system one does not.
++std::string GetUnicodePath(unzFile file, std::string_view name, size_t size) {
++  std::string extra(size, '\0');
++  if (extra.empty() ||
++      unzGetCurrentFileInfo64(file, nullptr, nullptr, 0, extra.data(),
++                              extra.size(), nullptr, 0) != UNZ_OK) {
++    return {};
++  }
++  const auto read = [](std::string_view s, size_t bytes) {
++    uint32_t value = 0;
++    for (size_t i = bytes; i > 0; --i) {
++      value = value << 8 | static_cast<uint8_t>(s[i - 1]);
++    }
++    return value;
++  };
++  const uint32_t crc = crc32(0, reinterpret_cast<const Bytef*>(name.data()),
++                             static_cast<uInt>(name.size()));
++  std::string path;
++  for (std::string_view rest = extra; rest.size() >= 4;) {
++    const uint32_t id = read(rest, 2);
++    const size_t length = read(rest.substr(2), 2);
++    rest.remove_prefix(4);
++    if (length > rest.size()) {
++      break;
++    }
++    const std::string_view data = rest.substr(0, length);
++    rest.remove_prefix(length);
++    // A version byte, the CRC-32 of the name in the header, and the UTF-8 name.
++    if (id == 0x7075 && length >= 5 && data[0] == 1 &&
++        read(data.substr(1), 4) == crc) {
++      path = data.substr(5);
++    }
++  }
++  return path;
++}
++
+ enum UnzipError : int;
+ 
+ std::ostream& operator<<(std::ostream& out, UnzipError error) {
+@@ -307,6 +346,9 @@ bool ZipReader::OpenEntry() {
+ 
+   DCHECK(path_in_zip[info.size_filename] == '\0');
+   entry_.path_in_original_encoding = path_in_zip.data();
++  const std::string unicode_path = GetUnicodePath(
++      zip_file_, std::string_view(path_in_zip.data(), info.size_filename),
++      info.size_file_extra);
+ 
+     const char* const configured_encoding =
+       encoding_.empty() ? base::kCodepageUTF8 : encoding_.c_str();
+@@ -318,7 +360,7 @@ bool ZipReader::OpenEntry() {
+   // Directory path is about to be overridden. Decode and normalize it now into
+   // `entry_.physical_path` so consumers (e.g. Safe Browsing) can still see the
+   // name that other tools (e.g. Windows Explorer) would use for extraction.
+-  if (info.size_utf8_filename > 0) {
++  if (!unicode_path.empty()) {
+     std::u16string physical_path_in_utf16;
+     if (!base::CodepageToUTF16(entry_.path_in_original_encoding,
+                                configured_encoding,
+@@ -335,8 +377,7 @@ bool ZipReader::OpenEntry() {
+     physical_path_is_unsafe = entry_.is_unsafe;
+ 
+     // Use the Info-ZIP Unicode Path Extra Field if present.
+-    DCHECK(info.utf8_filename[info.size_utf8_filename] == '\0');
+-    entry_.path_in_original_encoding = info.utf8_filename;
++    entry_.path_in_original_encoding = unicode_path.c_str();
+     entry_path_encoding = base::kCodepageUTF8;
+   }
+ 
+@@ -353,7 +394,7 @@ bool ZipReader::OpenEntry() {
+   // Normalize path.
+   Normalize(path_in_utf16);
+ 
+-  if (info.size_utf8_filename > 0) {
++  if (!unicode_path.empty()) {
+     // Treat an entry as a directory only if both names are directories;
+     // otherwise callers that analyze file entries should inspect it as a file.
+     entry_.is_directory = entry_.is_directory && physical_path_is_directory;
+diff --git a/content/services/devtools_media_encoding_service/BUILD.gn b/content/services/devtools_media_encoding_service/BUILD.gn
+index ce2b615..ef222ca 100644
+--- a/content/services/devtools_media_encoding_service/BUILD.gn
++++ b/content/services/devtools_media_encoding_service/BUILD.gn
+@@ -18,6 +18,7 @@ source_set("devtools_media_encoding_service") {
+     "//media/mojo/common",
+     "//media/mojo/mojom",
+     "//mojo/public/cpp/bindings",
++    "//third_party/opus",
+     "//ui/gfx/geometry",
+   ]
+ 

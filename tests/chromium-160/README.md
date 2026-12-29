@@ -92,7 +92,7 @@ bash tests/chromium-160/replay.sh "$SRCDEST" "$work"
 On UCRT64, build the packages in dependency order. Install the resulting
 V8 package in the test prefix before building the base SDK. Install the
 base SDK before building the three application candidates. Building them
-requires at least release 20 of the 160.0.8195.45 base package. It
+requires at least release 22 of the 160.0.8195.45 base package. It
 includes the fix for the separate renderer link, Dawn's Win32 surface
 support and the AppContainer setup tool. The last three
 packages have the normal application names. Test them in a disposable

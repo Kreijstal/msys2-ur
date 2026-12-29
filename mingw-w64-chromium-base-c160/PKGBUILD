@@ -6,7 +6,7 @@ _slot=c160
 pkgbase=mingw-w64-${_realname}-${_slot}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}-${_slot}"
 pkgver=160.0.8195.45
-pkgrel=21
+pkgrel=22
 pkgdesc="Chromium base, mojo and ipc as shared libraries for Chromium 160 consumers (mingw-w64)"
 arch=('any')
 mingw_arch=('ucrt64')
@@ -90,6 +90,7 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         smoke.cc
         sdk.py
         gate.py
+        shims.py
         args.gn
         consumer.gn
         prepare.sh
@@ -125,9 +126,10 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'ab7f3882240ac6cdb7434c49b58279e6ba86a5e2beb4aa65b543ae37e7be6a27'
             'd5ed26381fe0d51bf3dd9d3f60662f564e575f37766a908c4a462768e8d81256'
             '9ddd20b4ad07b8c1b1270591a7d709cec9100f64cf427559c848ab242473a7f3'
+            'a131fba8aa7f83b6412e36a1e5fc65f0d245b6211c3eaaacd1a0991c39d04709'
             'cbef6d283ba1b8b30404d912c0565bcbd4fec8d1d2d81b65419233bf3e620fce'
             'f0bc0a5e9e603f79c8d7e2b672edf243bbb872ae5164ce66dccc323a5c9466f7'
-            '8bcd6bbdecb324d04026f87c66e3a82041c2c323de2408e68e077be45a58e9cb'
+            '5bed63e417f3201406ea8212bad3021dad3c1f009cc4238310a075132ae47944'
             '6b05e2855dc0799e09213b7cb38571f13dd92911b4a9654e95d57d1e5b4e8169'
             'dbf1c8c121ab8e1dfdf960752a74c571e002b4f7c570262fe2b6a9ec2a681ed7'
             '85af3f0865f36c2bef3a4621c75b5cae26784a22d50937128a2e1bf53460cebc'
@@ -169,6 +171,7 @@ build() {
   MSYS2_ARG_CONV_EXCL='*' gn --fail-on-unused-args gen "$(cygpath -m "${srcdir}/out")" --root="${_root}" \
     --root-target=//chromium_base_sdk \
     --script-executable="${_prefix}/bin/python.exe" --args="${_args}"
+  python "${srcdir}/shims.py" --source "${_root}" --out "$(cygpath -m "${srcdir}/out")"
   ninja "${_ninja_flags[@]}" -C "${srcdir}/out" chromium_base_sdk:sdk
   # Pacman runs the hook outside the UCRT64 shell. Avoid relying on PATH.
   g++ -std=c++20 -Wall -Wextra -O2 -municode -static "${srcdir}/sandbox-access.cc" \
@@ -191,7 +194,7 @@ package() {
     --chromium-version "${pkgver}" --vendor-sha256 "${sha256sums[0]}"
   local _share="${pkgdir}${MINGW_PREFIX}/share/${_realname}-${_slot}"
   install -Dm755 "${srcdir}/sandbox-access.exe" "${_share}/bin/sandbox-access.exe"
-  install -Dm644 "${srcdir}"/{mingw-*.patch,gate.py,args.gn,consumer.gn,prepare.sh,links.py,links,forks,system-libs} \
+  install -Dm644 "${srcdir}"/{mingw-*.patch,gate.py,shims.py,args.gn,consumer.gn,prepare.sh,links.py,links,forks,system-libs} \
     -t "${_share}/integration"
   cp -r "${srcdir}/${_srcdir}/third_party/rust-toolchain/lib/third_party/crubit" "${_share}/integration/"
   install -Dm644 "${srcdir}/crubit-${_crubit}/LICENSE" \

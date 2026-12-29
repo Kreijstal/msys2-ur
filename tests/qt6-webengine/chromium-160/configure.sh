@@ -45,6 +45,8 @@ cmake -S "$qt" -B "$build" -GNinja \
     -DQTWEBENGINE_SHARED_ENGINE="$engine" \
     -DQTWEBENGINE_SHARED_ENGINE_LIB="$prefix/lib/chromium-c160/libengine-c160.dll.a"
 cmake --build "$build" --target WebEngineCore_sync_headers WebEngineWidgets_sync_headers runGn_core_Release_AMD64
+MSYS2_ARG_CONV_EXCL='*' python -B "$prefix/share/chromium-base-c160/integration/shims.py" \
+    --source "$(cygpath -am "$tree")" --out "$(cygpath -am "$out")"
 bash "$here/check_profile.sh" --compile "$build"
 MSYS2_ARG_CONV_EXCL='*' python -B "$prefix/share/chromium-base-c160/integration/gate.py" \
     --manifest "$prefix/share/chromium-base-c160/manifest.json" \
