@@ -2,9 +2,8 @@
 
 ## Shared software WebGL in Electron and Chromium
 
-Electron 38.5.0-3 and Chromium 159.0.8154.34-4 use the same UCRT64
-`swiftshader>=2026.10.14-2` and `vulkan-loader` packages. Each application
-keeps its own ANGLE version and matching Chromium base and V8 packages.
+Electron 46 and Chromium 160 use the same UCRT64
+`swiftshader>=2026.10.14-2` and `vulkan-loader` packages.
 ANGLE resolves `bin/vulkan-1.dll` and `share/vulkan/icd.d/vk_swiftshader_icd.json`
 relative to its module. The manifest locates `bin/vk_swiftshader.dll`.
 All three paths use the same installation prefix.
@@ -23,8 +22,8 @@ an elevated process. Both tests select software WebGL only for a local test
 page, clear external Vulkan driver overrides, verify WebGL 1 and 2 pixel
 readback, and check the paths of both DLLs in the GPU process.
 See the [Chromium 160 instructions](../chromium-160/README.md#sandbox-and-live-sdk-checks)
-for the candidate builds. Use `--slot c159` for Chromium 159 or set
-`CHROMIUM_TEST_SLOT=c140` for Electron 38 to check the shared SDK in
+for the full commands. Use `--slot c160` for Chromium or set
+`CHROMIUM_TEST_SLOT=c160` for Electron to check the shared SDK in
 the browser, renderer and GPU. When staging the Electron application
 separately, point `CHROMIUM_TEST_BIN` at the installed Windows bin path.
 With c160 the two drivers and Qt's profile test also run the same
@@ -34,7 +33,7 @@ load the prefix's libaom, dav1d, FFmpeg (avcodec, avformat and avutil),
 Opus, FLAC and Little CMS DLLs. The driver checks file identity and rejects mixed
 versions of a library.
 
-### Electron 38
+### Electron
 
 ```sh
 (
@@ -46,12 +45,11 @@ versions of a library.
 )
 ```
 
-### Chromium 159
+### Chromium
 
 This test encodes and decodes one AV1 key frame and checks the renderer's libaom
-path. It requires Python's `websocket-client`. The current driver keeps
-the browser sandbox enabled. The last 159 control run lost the DevTools
-connection before the page test could run.
+path. It requires Python's `websocket-client`. The driver keeps the browser
+sandbox enabled.
 
 ```sh
 python -B tests/v8-chromium/run_browser.py /ucrt64/lib/chromium/chrome.exe
@@ -70,8 +68,8 @@ Run the configuration gate tests without building the engine:
 python tests/v8-chromium/test_sdk.py -v
 python tests/v8-chromium/test_gn_gate.py -v
 python tests/v8-chromium/test_link_evidence.py -v
-gn format --dry-run mingw-w64-v8-c140/system_v8_targets.gni
-bash -n mingw-w64-v8-c140/PKGBUILD
+gn format --dry-run mingw-w64-v8-c160/system_v8_targets.gni
+bash -n mingw-w64-v8-c160/PKGBUILD
 ```
 
 The GN tests use clearly identified temporary fixtures, not binary validation.
@@ -92,6 +90,9 @@ JavaScript, asynchronous jobs, WebAssembly, ICU and snapshot creation/restoratio
 Both linkage modes also record real V8 GC events through Perfetto. The static
 executables must not import any V8 component DLL.
 The installed `mksnapshot` must also produce a nonempty consumer snapshot.
+
+The rest of this section records the 2026-11-12 acceptance of V8 14.0.365.10
+with Qt 6.11.2. Its `v8-c140` recipe is in the Git history before 2026-12-30.
 
 For the consumer acceptance, first build the bundled `content_shell` control.
 Qt's source distribution omits files required by that target. Restore its

@@ -4,6 +4,9 @@ The Qt recipes use the approach from [MSYS2 PR #32123](https://github.com/msys2/
 
 Set `QTWEBENGINE_JUMBO=0` to disable Qt jumbo merging, or set a positive merge count. Build and install `qt6-webengine-thirdparty` first with the same setting as `qt6-webengine`. Its recorded build profile prevents consuming objects from a different Qt version, build type, or jumbo layout. `makepkg --repackage` preserves the recorded profile. `NINJAFLAGS` and `CMAKE_BUILD_PARALLEL_LEVEL` overrides remain available; use fewer workers on memory-constrained hosts.
 
+The Chromium 159 recipes named below were replaced by the 160 ones on
+2026-12-30 and remain in the Git history. The results are kept for reference.
+
 The Chromium 159 fork activates existing jumbo templates for content/browser, extensions/browser, net, services/network, Blink core and Blink platform. MinGW defaults to merging 50 files with GCC and 20 with Clang. Other platforms retain the previous disabled default; `use_jumbo_build=false` disables merging explicitly. The UCRT64 browser and base recipes select GCC's limit 50. Build/install the updated base package first: the browser takes its integration patches from that package.
 
 To check the shared base against a prepared UCRT64 browser tree, install

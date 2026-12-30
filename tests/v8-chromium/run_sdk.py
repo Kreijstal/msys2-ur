@@ -11,8 +11,6 @@ import subprocess
 from pathlib import Path
 
 ENGINES = {
-    "c140": ("14.0.365.10", "b7ed978e41b4bac7802b206404d0e2f3d09f31ac"),
-    "c159": ("15.9.128.11", "4593f4dc1e9b7c400645778417f394ba6d52f64b"),
     "c160": ("16.0.141.27", "0270a46d728e10b4a1c09f079da0fcf6b4bd2ff8"),
 }
 
@@ -29,7 +27,7 @@ def main():
     parser.add_argument("--cxx", default="g++")
     parser.add_argument("--pkg-config", default="pkg-config")
     parser.add_argument("--objdump", default="objdump")
-    parser.add_argument("--slot", default="c140", choices=ENGINES)
+    parser.add_argument("--slot", default="c160", choices=ENGINES)
     args = parser.parse_args()
     prefix, out = args.prefix.resolve(), args.out.resolve()
     share = prefix / f"share/v8-{args.slot}"

@@ -36,6 +36,10 @@ else
     touch out/{electron_wer.dll,chrome_wer.dll,chrome_renderer.dll,chrome_proxy.exe,chrome_pwa_launcher.exe}
     touch out/{vk_swiftshader.dll,vk_swiftshader_icd.json,vulkan-1.dll}
     touch out/{chrome_100_percent.pak,chrome_200_percent.pak,resources.pak}
+    touch out/{locales/en-US.pak,resources/default_app.asar,"${_chromiumver:-}.manifest"}
+    mkdir -p out/{MEIPreload,IwaKeyDistribution}
+    touch out/{MEIPreload,IwaKeyDistribution}/manifest.json
+    touch out/MEIPreload/preloaded_data.pb out/IwaKeyDistribution/iwa-key-distribution.pb
     echo "#define BUILDFLAG_INTERNAL_USE_STATIC_ANGLE() ($2)" >out/gen/ui/gl/buildflags.h
 fi
 package
@@ -65,22 +69,12 @@ class SwiftShader(unittest.TestCase):
 
     def test_consumers(self):
         for name in ("chromium", "electron"):
-            # The port branch moves the candidates to the package root.
-            package = Path(f"mingw-w64-{name}/PKGBUILD")
-            previous = REPO / "tests/previous-recipes" / package
-            if previous.exists():
-                candidate = REPO / package
-            else:
-                previous = REPO / package
-                candidate = REPO / "tests/chromium-160" / name / "PKGBUILD"
-            for recipe in (previous, candidate):
-                c160 = recipe == candidate
-                modes = (False, True) if c160 or name == "chromium" else (False,)
-                for static in modes:
-                    with self.subTest(recipe=recipe, static=static):
-                        self.check_consumer(recipe, name, static, c160)
+            recipe = REPO / "tests/chromium-160" / name / "PKGBUILD"
+            for static in (False, True):
+                with self.subTest(recipe=recipe, static=static):
+                    self.check_consumer(recipe, name, static)
 
-    def check_consumer(self, recipe, name, static, c160):
+    def check_consumer(self, recipe, name, static):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prefix = stage(root, name, static, recipe)
@@ -95,15 +89,14 @@ class SwiftShader(unittest.TestCase):
                 self.assertEqual(list(prefix.rglob(file)), [])
             for file in ("libEGL.dll", "libGLESv2.dll"):
                 self.assertEqual((prefix / "lib" / name / file).is_file(), not static)
-            if c160:
-                hook = f"mingw-w64-ucrt-x86_64-{name}-sandbox-c160.hook"
-                contents = (root / "pkg/usr/share/libalpm/hooks" / hook).read_text()
-                self.assertIn(f"Target = ucrt64/lib/{name}/*", contents.splitlines())
-                self.assertIn(
-                    f"Exec = /ucrt64/share/chromium-base-c160/bin/sandbox-access.exe {name}",
-                    contents.splitlines(),
-                )
-                self.assertNotIn("--no-sandbox", (prefix / "bin" / name).read_text())
+            hook = f"mingw-w64-ucrt-x86_64-{name}-sandbox-c160.hook"
+            contents = (root / "pkg/usr/share/libalpm/hooks" / hook).read_text()
+            self.assertIn(f"Target = ucrt64/lib/{name}/*", contents.splitlines())
+            self.assertIn(
+                f"Exec = /ucrt64/share/chromium-base-c160/bin/sandbox-access.exe {name}",
+                contents.splitlines(),
+            )
+            self.assertNotIn("--no-sandbox", (prefix / "bin" / name).read_text())
 
 
 if __name__ == "__main__":

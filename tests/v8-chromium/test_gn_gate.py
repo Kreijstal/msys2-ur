@@ -26,14 +26,17 @@ class GNGate(unittest.TestCase):
         self.root = self.fixture.prefix / "consumer"
         (self.root / "v8/include").mkdir(parents=True)
         (self.root / "build").mkdir()
-        self.flags = re.findall(r'^\+      (\w+) = \1$',
-                                (ROOT / "mingw-w64-v8-c140/018-sdk-interface.patch").read_text(), re.M)
-        values = {key: False for key in self.flags}
+        targets = (ROOT / "mingw-w64-v8-c160/system_v8_targets.gni").read_text()
+        copied = r'^    (\w+) =\s+\1$'
+        # The manifest holds one scope of these; GN reads all of them.
+        flags = re.search(r'^  flags = \{\n(.*?)^  \}', targets, re.M | re.S).group(1)
+        self.flags = re.findall(copied, flags, re.M)
+        values = {key: False for key in re.findall(copied, targets, re.M)}
         values.update(target_os="win", target_cpu="x64", v8_target_cpu="x64", v8_use_perfetto=True)
         self.fixture.manifest["private_defines"] = ["NDEBUG"]
         self.fixture.expected["private_defines"] = ["NDEBUG"]
-        self.fixture.manifest["flags"] = values
-        self.fixture.expected["flags"] = values.copy()
+        self.fixture.manifest["flags"] = {key: values[key] for key in self.flags}
+        self.fixture.expected["flags"] = self.fixture.manifest["flags"].copy()
         self.fixture.check()
         (self.root / ".gn").write_text('buildconfig = "//build/BUILDCONFIG.gn"\nexec_script_allowlist = [ "//build/BUILDCONFIG.gn" ]\n')
         config = 'set_default_toolchain("//build:default")\nhost_os = "win"\nhost_cpu = "x64"\nis_mingw = true\n'
@@ -49,10 +52,10 @@ class GNGate(unittest.TestCase):
   }
 }
 ''')
-        (self.root / "v8/include/v8-version.h").write_text('''#define V8_MAJOR_VERSION 14
+        (self.root / "v8/include/v8-version.h").write_text('''#define V8_MAJOR_VERSION 16
 #define V8_MINOR_VERSION 0
-#define V8_BUILD_NUMBER 365
-#define V8_PATCH_LEVEL 10
+#define V8_BUILD_NUMBER 141
+#define V8_PATCH_LEVEL 27
 ''')
         (self.root / "v8/BUILD.gn").write_text('''emit_builtins_as_inline_asm = false
 v8_random_seed = "314159265"
@@ -83,7 +86,7 @@ group("implementation_only") {
         perfetto = self.root / "third_party/perfetto"
         for directory in ("gn", "src/tracing/core"):
             (perfetto / directory).mkdir(parents=True)
-        shutil.copytree(self.fixture.prefix / "share/v8-c140/chromium-sdk/v8/third_party/perfetto/include",
+        shutil.copytree(self.fixture.prefix / "share/v8-c160/chromium-sdk/v8/third_party/perfetto/include",
                         perfetto / "include")
         (perfetto / "gn/perfetto.gni").write_text('# Tracing graph fixture only.\n')
         (perfetto / "gn/BUILD.gn").write_text('config("public_config") {}\n')
@@ -103,13 +106,13 @@ group("implementation_only") {
   # TODO(altimin): fixture of the following unrelated target.
 ''')
         (self.root / "BUILD.gn").write_text('group("all") { deps = [ "//v8:v8", "//v8:cppgc", "//v8:d8", "//third_party/perfetto:libperfetto" ] }\n')
-        spec = importlib.util.spec_from_file_location("apply_system_v8", ROOT / "mingw-w64-v8-c140/apply.py")
+        spec = importlib.util.spec_from_file_location("apply_system_v8", ROOT / "mingw-w64-v8-c160/apply.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.installer = module
         self.original_build = (self.root / "v8/BUILD.gn").read_text()
         self.original_perfetto = (perfetto / "BUILD.gn").read_text()
-        module.apply(self.root)
+        module.apply(self.root, self.fixture.manifest_path)
 
     def generate(self):
         manifest = self.fixture.manifest_path.as_posix()
@@ -124,8 +127,8 @@ group("implementation_only") {
         self.assertNotIn("forbidden-bundled-engine.cc", ninja)
         self.assertNotIn("forbidden-early-engine.cc", ninja)
         self.assertNotIn("forbidden-bundled-tracing.cc", ninja)
-        self.assertIn("libv8-c140.dll", ninja)
-        self.assertIn("libv8_libperfetto-c140.dll", ninja)
+        self.assertIn("libv8-c160.dll", ninja)
+        self.assertIn("libv8_libperfetto-c160.dll", ninja)
 
     def test_shared_third_party_tree_is_not_rewritten_twice(self):
         # A split build copies an already integrated third_party tree.
@@ -166,7 +169,7 @@ group("implementation_only") {
             'template("v8_source_set") {')
         (self.root / "v8/BUILD.gn").write_text(original)
         (self.root / "third_party/perfetto/BUILD.gn").write_text(self.original_perfetto)
-        self.installer.apply(self.root)
+        self.installer.apply(self.root, self.fixture.manifest_path)
         result = self.generate()
         self.assertEqual(result.returncode, 0, result.stdout)
 
@@ -176,7 +179,7 @@ group("implementation_only") {
             'v8_random_seed = read_file("//missing-bundled-generator-input")')
         (self.root / "v8/BUILD.gn").write_text(original)
         (self.root / "third_party/perfetto/BUILD.gn").write_text(self.original_perfetto)
-        self.installer.apply(self.root)
+        self.installer.apply(self.root, self.fixture.manifest_path)
         result = self.generate()
         self.assertEqual(result.returncode, 0, result.stdout)
 
@@ -221,7 +224,7 @@ group("implementation_only") {
 
     def test_gn_allows_registry_export_linkage_adjustment(self):
         relative = "perfetto/tracing/internal/track_event_macros.h"
-        sdk_relative = "share/v8-c140/chromium-sdk/v8/third_party/perfetto/include/" + relative
+        sdk_relative = "share/v8-c160/chromium-sdk/v8/third_party/perfetto/include/" + relative
         sdk = self.fixture.prefix / sdk_relative
         sdk.parent.mkdir(parents=True, exist_ok=True)
         sdk.write_text("attrs extern const ::perfetto::internal::TrackEventCategoryRegistry  \\\n")

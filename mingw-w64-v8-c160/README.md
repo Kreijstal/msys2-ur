@@ -39,7 +39,7 @@ uses the patch fingerprint `-electron.27ffcd7390799f67`. An Electron update
 requires checking its DEPS, patch fingerprint and embedder flags before
 rebuilding all consumers.
 
-The MinGW toolchain and platform patches come from the c140 recipe, rebased
+The MinGW toolchain and platform patches come from the former c140 recipe, rebased
 to this tree. Patches 020 and 021 served Qt's
 vendored sources, and V8 16.0 has the per-queue microtask policy API
 (`MicrotaskQueue::SetMicrotasksPolicy`) that patch 028 added for Electron.

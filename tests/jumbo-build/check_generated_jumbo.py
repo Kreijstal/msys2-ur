@@ -70,7 +70,7 @@ def main():
     source = re.search(r'^_src="([^"]+)"$', recipe, re.MULTILINE)
     if not source:
         parser.error(f'Cannot read Chromium source directory from {args.recipe}')
-    source_root = '../' + source[1].replace('${pkgver}', version[1]) + '/'
+    source_root = '../' + re.sub(r'\$\{(pkgver|_chromiumver)\}', version[1], source[1]) + '/'
 
     results, groups, generated = {}, {}, []
     for folder, target in LABELS.items():
