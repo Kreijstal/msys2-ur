@@ -69,7 +69,7 @@ class SwiftShader(unittest.TestCase):
 
     def test_consumers(self):
         for name in ("chromium", "electron"):
-            recipe = REPO / "tests/chromium-160" / name / "PKGBUILD"
+            recipe = REPO / f"mingw-w64-{name}" / "PKGBUILD"
             for static in (False, True):
                 with self.subTest(recipe=recipe, static=static):
                     self.check_consumer(recipe, name, static)

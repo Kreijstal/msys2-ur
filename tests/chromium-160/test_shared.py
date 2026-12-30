@@ -94,7 +94,7 @@ class SharedSources(unittest.TestCase):
             self.assertIn(f"mingw-w64-ucrt-x86_64-{package}", deps)
 
     def test_recipes_use_one_archive_and_pinned_local_inputs(self):
-        for directory in (BASE, V8, HERE / "chromium", HERE / "electron", QT):
+        for directory in (BASE, V8, REPO / "mingw-w64-chromium", REPO / "mingw-w64-electron", QT):
             with self.subTest(directory=directory):
                 sources = recipe(directory)
                 self.assertEqual(
@@ -114,7 +114,7 @@ class SharedSources(unittest.TestCase):
                 deps = [path for kind, path in sources if kind == "dep"]
                 if directory != V8:
                     self.assertIn("mingw-w64-ucrt-x86_64-v8-c160=16.0.141.27", deps)
-                if directory.parent == HERE or directory == QT:
+                if directory not in (BASE, V8):
                     # Version the build dependency for changes to the common
                     # source patches, even when the SDK ABI is unchanged.
                     self.assertIn(
@@ -161,7 +161,7 @@ class SharedSources(unittest.TestCase):
         ]
         for product in ("chromium", "electron", "qtwebengine"):
             flags = subprocess.check_output(
-                [*render, product, HERE / "electron/args.gn"], text=True
+                [*render, product, REPO / "mingw-w64-electron/args.gn"], text=True
             )
             self.assertIn("use_system_v8=true", flags)
             self.assertNotRegex(flags, r'jumbo_build_excluded\s*=.*"//base:base"')
@@ -203,14 +203,14 @@ class SharedSources(unittest.TestCase):
 class ApplicationStaging(unittest.TestCase):
     def test_sandbox_hooks(self):
         products = {
-            HERE / "chromium": "lib/chromium/*",
-            HERE / "electron": "lib/electron/*",
+            REPO / "mingw-w64-chromium": "lib/chromium/*",
+            REPO / "mingw-w64-electron": "lib/electron/*",
             QT: "bin/QtWebEngineProcess.exe",
         }
         with tempfile.TemporaryDirectory() as tmp:
             for recipe_dir, trigger in products.items():
                 with self.subTest(recipe=recipe_dir):
-                    product = "qt6-webengine" if recipe_dir == QT else recipe_dir.name
+                    product = "qt6-webengine" if recipe_dir == QT else recipe_dir.name.removeprefix("mingw-w64-")
                     subprocess.run(
                         [
                             "bash",
@@ -264,7 +264,7 @@ class ApplicationStaging(unittest.TestCase):
                 helper,
                 str(dest),
             ],
-            cwd=HERE / product,
+            cwd=REPO / f"mingw-w64-{product}",
             check=False,
             capture_output=True,
             text=True,

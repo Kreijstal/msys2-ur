@@ -860,7 +860,7 @@ Store signature and no App Installer metadata. No deployment was started.
 ```sh
 python -B port/tests/chromium-160/check_objects.py electron native-electron/out electron_api_msix_updater certificate_viewer_win
 source_dir=native-electron/chromium-160.0.8195.45/electron
-g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -municode -I"$source_dir" port/tests/chromium-160/electron/msix-probe.cc -lruntimeobject -lole32 -luuid -o msix-probe.exe
+g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -municode -I"$source_dir" port/mingw-w64-electron/msix-probe.cc -lruntimeobject -lole32 -luuid -o msix-probe.exe
 package=$(powershell.exe -NoProfile -NonInteractive -Command 'Get-AppxPackage Microsoft.WindowsCalculator | Select-Object -First 1 -ExpandProperty PackageFullName' | tr -d '\r')
 ./msix-probe.exe ${package:+"$package"}
 ```
@@ -889,14 +889,14 @@ returned 42 for 21 and raised a TypeError for a string. The staged
 ninja -C native-chromium/out -j1 -k 2 chrome_elf.dll
 ninja -C native-chromium/out -j1 -k 2 chrome_wer.dll
 ninja -C native-chromium/out -j2 -k 2 chrome_proxy.exe chrome_pwa_launcher.exe
-cp port/tests/chromium-160/electron/addon.c native-electron/
+cp port/mingw-w64-electron/addon.c native-electron/
 ninja -C native-electron/out -j1 -k 2 electron_node_probe
 for f in mingw-w64-chromium-base-c160/src/out/smoke.exe native-qt/{url-out/qt_url_probe,mojo-out/qt_mojo_probe}.exe; do
     bash port/tests/qt6-webengine/chromium-160/run-installed.sh "$f"
 done
 bash port/tests/chromium-160/check_elf.sh native-chromium/chromium-160.0.8195.45 native-chromium/out
 python -B port/tests/qt6-webengine/chromium-160/check_pump.py native-qt/qt-cmake "$out"
-(source port/tests/chromium-160/electron/PKGBUILD
+(source port/mingw-w64-electron/PKGBUILD
  srcdir="$PWD/native-electron"
  _test_embedding)
 ```

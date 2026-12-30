@@ -61,11 +61,11 @@ verify_port "$ANGLE_FORK" angle 69076251d8de236eae14cafed2ce9ea2a2496079 f7f40bf
   profiling scripts and inspector protocol. GN stages installed tools and
   their DLLs in the build directory. The application packages omit those
   copies. Test DLL resolution in a directory containing only the executable.
-* The remaining Chromium targets, including Blink and content, still build
-  in each application. This also applies to private Perfetto helpers and
-  generated message types. Qt and Electron have separate frontend patches and
-  feature settings. Sharing all of their compiled objects would require
-  a compatible build configuration and a checked binary interface.
+* [chromium-engine-c160](../../mingw-w64-chromium-engine-c160) builds Blink,
+  content and the other common targets once as `engine-c160.dll`, with the
+  patches for Electron and Node. [Chromium](../../mingw-w64-chromium),
+  [Electron](../../mingw-w64-electron) and the
+  [Qt WebEngine candidate](../qt6-webengine/chromium-160) link to it.
 
 The application recipes test the files that would ship in an isolated
 directory. Chromium exercises both renderer modes with separate profiles.
@@ -106,8 +106,10 @@ export MINGW_ARCH=ucrt64 NINJAFLAGS="-j2 -k 2"
 python -B tests/v8-chromium/run_sdk.py --slot c160 --prefix "$MINGW_PREFIX" --out "$PWD/v8-consumers"
 (cd mingw-w64-chromium-base-c160 && makepkg-mingw -s)
 # After installing chromium-base-c160
-(cd tests/chromium-160/chromium && makepkg-mingw -s)
-(cd tests/chromium-160/electron && makepkg-mingw -s)
+(cd mingw-w64-chromium-engine-c160 && makepkg-mingw -s)
+# After installing chromium-engine-c160
+(cd mingw-w64-chromium && makepkg-mingw -s)
+(cd mingw-w64-electron && makepkg-mingw -s)
 (cd tests/qt6-webengine/chromium-160 && makepkg-mingw -s)
 ```
 
@@ -118,8 +120,8 @@ also compile the Qt API and verify the CMake link inputs.
 
 ```sh
 source "$MINGW_PREFIX/share/chromium-base-c160/integration/prepare.sh"
-chrome="$PWD/tests/chromium-160/chromium/src"
-electron="$PWD/tests/chromium-160/electron/src"
+chrome="$PWD/mingw-w64-chromium/src"
+electron="$PWD/mingw-w64-electron/src"
 qt="$PWD/tests/qt6-webengine/chromium-160/src"
 chromium_configure "$chrome/chromium-160.0.8195.45" "$chrome/out" chromium ""
 chromium_configure "$electron/chromium-160.0.8195.45" "$electron/out" electron "$electron/args.gn"
@@ -145,12 +147,12 @@ export RUSTC_BOOTSTRAP=1
 for out in "$chrome/out" "$electron/out" "$QT_OUT"; do
     ninja -C "$out" -j2 protoc.exe cppgen_plugin.exe protozero_descriptor_diff.exe protozero_plugin.exe
 done
-python -B tests/chromium-160/check_electron.py tests/chromium-160/electron/src/out --js2c
+python -B tests/chromium-160/check_electron.py mingw-w64-electron/src/out --js2c
 python -B tests/chromium-160/check_graph.py \
     --prefix "$MINGW_PREFIX" \
     --v8-config "$MINGW_PREFIX/share/v8-c160/v8-sdk-config.json" \
-    --chromium tests/chromium-160/chromium/src/out \
-    --electron tests/chromium-160/electron/src/out --qt "$QT_OUT"
+    --chromium mingw-w64-chromium/src/out \
+    --electron mingw-w64-electron/src/out --qt "$QT_OUT"
 python -B tests/chromium-160/compare_sources.py \
     --chromium "$chrome/out" --electron "$electron/out" --qt "$QT_OUT" \
     --report "$chrome/out/source-differences.json"
@@ -397,9 +399,9 @@ Electron's locked Rolldown dependencies. It runs only during the build.
 
 ```sh
 # makepkg and replay.sh stage addon.c. For a manually prepared tree use
-test -f "$electron/addon.c" || cp tests/chromium-160/electron/addon.c "$electron/"
+test -f "$electron/addon.c" || cp mingw-w64-electron/addon.c "$electron/"
 ninja -C "$electron/out" -j2 electron_node_probe
-(source tests/chromium-160/electron/PKGBUILD
+(source mingw-w64-electron/PKGBUILD
  srcdir="$electron"
  _test_embedding)
 ```

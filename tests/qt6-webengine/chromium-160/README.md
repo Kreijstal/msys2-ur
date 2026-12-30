@@ -11,7 +11,7 @@ Chromium tarball or the old Qt third-party object package.
 
 The [recipe](PKGBUILD) downloads the frontend, 49 pinned integration files
 and the Chromium source archive used by the other products. It links
-against the [shared engine DLL](../../chromium-160/engine/PKGBUILD), which
+against the [shared engine DLL](../../../mingw-w64-chromium-engine-c160/PKGBUILD), which
 already contains what Qt changes in Chromium's engine. The engine package
 supplies those source changes as `application.patch`, so that Qt compiles
 against the same headers. The remaining patches cover:
