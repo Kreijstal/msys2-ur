@@ -3,14 +3,8 @@
 import argparse
 import re
 import subprocess
-import sys
 from pathlib import Path, PureWindowsPath
 
-if not Path(__file__).with_name("QtWebEngineNinjaGraph.py").is_file():
-    # In makepkg the pinned parser is fetched into srcdir alongside this file.
-    sys.path.insert(
-        0, str(Path(__file__).resolve().parents[3] / "mingw-w64-qt6-webengine")
-    )
 import QtWebEngineNinjaGraph as graph
 
 TARGETS = ("QtWebEngineCore", "convert_dict")
