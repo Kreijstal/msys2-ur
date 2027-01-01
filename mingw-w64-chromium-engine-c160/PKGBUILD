@@ -10,7 +10,7 @@ pkgver=160.0.8195.45
 _electron=46.0.0-beta.6
 _nodever=26.15.0
 _nancommit=a1b4ba8f4bf2f46d2f270dbbb7bc0af482dc3e32
-pkgrel=3
+pkgrel=4
 _chromiumver=${pkgver}
 _src="chromium-${_chromiumver}"
 _archive="${_src}-lite.tar.xz"
@@ -99,7 +99,9 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         engine.def
         extra-targets.txt
         link_engine.py
-        use_engine.py)
+        use_engine.py
+        merge_units.py
+        cross-units.json)
 noextract=("${_archive}")
 sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'SKIP'
@@ -120,7 +122,9 @@ sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'd2c7ca7233cb48412a61a2a72a9ab98dd48810a3d2d53fa00ea4d654fa3c246b'
             'd83770a266be2c16036209986704498ae8175246ca32aea086780c34332779dc'
             '46842a48d090451c53883d909ca1d302fceb212a4d897d7adaba93272a4237b6'
-            'ed4c8609e4aef73dfa2afe95b9c3586ba226985636d372cc0ac5030ced9a05a9')
+            'ed4c8609e4aef73dfa2afe95b9c3586ba226985636d372cc0ac5030ced9a05a9'
+            '6a687f91294f0f5855c7228996460bf4803acef601e11e3408574041172937f3'
+            'd7eff1dc163b01f572ac278fa9623c1c29fb5ea0f4422d77272269ec05a15469')
 
 _integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
 _electron_sources() {
@@ -163,6 +167,7 @@ build() {
   read -ra _flags <<< "${NINJAFLAGS:--j$(nproc)}"
   chromium_configure "${srcdir}/${_src}" "${srcdir}/out" electron "${srcdir}/args.gn"
   python link_engine.py plan out extra-targets.txt
+  python merge_units.py out cross-units.json
   ninja "${_flags[@]}" -C "${srcdir}/out" -f engine.ninja engine_parts
   python link_engine.py link out engine.def dll
 }
@@ -188,7 +193,7 @@ package() {
   install -Dm644 "dll/libengine-${_slot}.dll.a" -t "${pkgdir}${MINGW_PREFIX}/lib/chromium-${_slot}"
   # Applications compile their own code in the same source tree.
   install -Dm644 000?-*.patch node-probe.cc patches.py engine.patch application.patch \
-    units.json use_engine.py out/engine-parts.txt -t "${_share}"
+    units.json use_engine.py merge_units.py out/engine-parts.txt -t "${_share}"
 
   local _lic="${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}-${_slot}"
   install -Dm644 "${_src}/LICENSE" "${_lic}/LICENSE"
