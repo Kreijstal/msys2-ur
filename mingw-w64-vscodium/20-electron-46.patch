@@ -1,0 +1,281 @@
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+index ca0d6bca..57543d4d 100644
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -251,7 +251,8 @@ export class CodeApplication extends Disposable {
+ 		// !!! DO NOT CHANGE without consulting the documentation !!!
+ 		//
+ 
+-		const isUrlFromWindow = (requestingUrl?: string | undefined) => requestingUrl?.startsWith(`${Schemas.vscodeFileResource}://${VSCODE_AUTHORITY}`);
++		const vscodeFileOrigin = `${Schemas.vscodeFileResource}://${VSCODE_AUTHORITY}`;
++		const isUrlFromWindow = (requestingUrl?: string | undefined) => requestingUrl?.startsWith(vscodeFileOrigin);
+ 		const isUrlFromWebview = (requestingUrl: string | undefined) => requestingUrl?.startsWith(`${Schemas.vscodeWebview}://`);
+ 		const isUrlFromAuxiliaryWindow = (webContents: Electron.WebContents | null, requestingUrl: string | undefined, isMainFrame: boolean) =>
+ 			isMainFrame && requestingUrl === 'about:blank' && !!(webContents && this.auxiliaryWindowsMainService?.getWindowByWebContents(webContents));
+@@ -272,6 +273,7 @@ export class CodeApplication extends Disposable {
+ 		const allowedPermissionsInCore = new Set([
+ 			...alwaysAllowedPermissions,
+ 			'media',
++			'display-capture',
+ 			'local-fonts',
+ 			// TODO(deepak1556): Should be removed once migration is complete
+ 			// https://github.com/microsoft/vscode/issues/239228
+@@ -385,10 +387,25 @@ export class CodeApplication extends Disposable {
+ 
+ 		const isAllowedVsCodeFileRequest = (details: Electron.OnBeforeRequestListenerDetails) => {
+ 			const frame = details.frame;
+-			if (!frame || frame.isDestroyed() || !this.windowsMainService) {
++			if (!frame) {
++				// Web Worker requests are proxied through webRequest with no associated frame in
++				// Electron 45+ (electron/electron#55119); verify the browser-enforced initiator origin.
++				return details.webContentsId === undefined && details.initiatorOrigin === vscodeFileOrigin;
++			}
++			if (frame.isDestroyed() || !this.windowsMainService) {
+ 				return false;
+ 			}
+ 
++			// Fast path: check the owning BrowserWindow directly to avoid allocating
++			// BrowserWindow arrays via getAllWindowsExcludingOffscreen() on every request.
++			const contents = details.webContents;
++			if (contents && !contents.isDestroyed() && !contents.isOffscreen() && contents.mainFrame && !contents.mainFrame.isDestroyed() && frame.processId === contents.mainFrame.processId) {
++				const ownerWindow = BrowserWindow.fromWebContents(contents);
++				if (ownerWindow && ownerWindow.webContents === contents) {
++					return true;
++				}
++			}
++
+ 			// Check to see if the request comes from one of the main windows (or shared process) and not from embedded content
+ 			const windows = getAllWindowsExcludingOffscreen();
+ 			for (const window of windows) {
+diff --git a/src/vs/platform/browserView/electron-main/browserViewMainService.ts b/src/vs/platform/browserView/electron-main/browserViewMainService.ts
+index 6071bc72..5f544e07 100644
+--- a/src/vs/platform/browserView/electron-main/browserViewMainService.ts
++++ b/src/vs/platform/browserView/electron-main/browserViewMainService.ts
+@@ -7,7 +7,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
+ import { Disposable, DisposableMap, DisposableStore } from '../../../base/common/lifecycle.js';
+ import { VSBuffer } from '../../../base/common/buffer.js';
+ import { BrowserViewPresentation, BrowserViewSessionSelector, BrowserViewStorageScope, isBrowserViewStorageScopeShareableWithAgent, IBrowserElementCommentsUpdate, IBrowserElementSelectionOptions, IBrowserViewAudience, IBrowserViewBounds, IBrowserViewState, IBrowserViewService, IBrowserViewCaptureScreenshotOptions, IBrowserViewFindInPageOptions, BrowserViewCommandId, IBrowserViewOwner, IBrowserViewInfo, IBrowserViewCreatedEvent, IBrowserViewEditorOpenOptions, IBrowserViewCreateOptions, IBrowserViewCreationContext, IBrowserViewWindowConfiguration, IBrowserDeviceProfile, BrowserViewChangeEvent, BrowserViewEvent, BrowserViewEventMap, serializeBrowserViewInfo, IBrowserViewAccessibilitySnapshot } from '../common/browserView.js';
+-import { clipboard, Menu, MenuItem } from 'electron';
++import { clipboard, ClipboardItem, Menu, MenuItem } from 'electron';
+ import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
+ import { createDecorator, IInstantiationService } from '../../instantiation/common/instantiation.js';
+ import { BrowserView } from './browserView.js';
+@@ -606,10 +606,12 @@ export class BrowserViewMainService extends Disposable implements IBrowserViewMa
+ 			menu.append(new MenuItem({
+ 				label: localize('browser.contextMenu.copyLink', 'Copy Link'),
+ 				click: () => {
+-					clipboard.write({
+-						text: params.linkURL,
+-						html: `<a href="${encodeURI(params.linkURL)}">${htmlAttributeEncodeValue(params.linkText || params.linkURL)}</a>`
+-					});
++					clipboard.write([
++						new ClipboardItem({
++							'text/plain': params.linkURL,
++							'text/html': `<a href="${encodeURI(params.linkURL)}">${htmlAttributeEncodeValue(params.linkText || params.linkURL)}</a>`
++						})
++					]);
+ 				}
+ 			}));
+ 		}
+diff --git a/src/vs/platform/encryption/electron-main/encryptionMainService.ts b/src/vs/platform/encryption/electron-main/encryptionMainService.ts
+index 1b4b1e05..f3f9d817 100644
+--- a/src/vs/platform/encryption/electron-main/encryptionMainService.ts
++++ b/src/vs/platform/encryption/electron-main/encryptionMainService.ts
+@@ -34,7 +34,7 @@ export class EncryptionMainService implements IEncryptionMainService {
+ 	async encrypt(value: string): Promise<string> {
+ 		this.logService.trace('[EncryptionMainService] Encrypting value...');
+ 		try {
+-			const result = JSON.stringify(safeStorage.encryptString(value));
++			const result = JSON.stringify(await safeStorage.encryptStringAsync(value));
+ 			this.logService.trace('[EncryptionMainService] Encrypted value.');
+ 			return result;
+ 		} catch (e) {
+@@ -53,7 +53,7 @@ export class EncryptionMainService implements IEncryptionMainService {
+ 			const bufferToDecrypt = Buffer.from(parsedValue.data);
+ 
+ 			this.logService.trace('[EncryptionMainService] Decrypting value...');
+-			const result = safeStorage.decryptString(bufferToDecrypt);
++			const { result } = await safeStorage.decryptStringAsync(bufferToDecrypt);
+ 			this.logService.trace('[EncryptionMainService] Decrypted value.');
+ 			return result;
+ 		} catch (e) {
+@@ -62,11 +62,11 @@ export class EncryptionMainService implements IEncryptionMainService {
+ 		}
+ 	}
+ 
+-	isEncryptionAvailable(): Promise<boolean> {
++	async isEncryptionAvailable(): Promise<boolean> {
+ 		this.logService.trace('[EncryptionMainService] Checking if encryption is available...');
+-		const result = safeStorage.isEncryptionAvailable();
++		const result = await safeStorage.isAsyncEncryptionAvailable();
+ 		this.logService.trace('[EncryptionMainService] Encryption is available: ', result);
+-		return Promise.resolve(result);
++		return result;
+ 	}
+ 
+ 	getKeyStorageProvider(): Promise<KnownStorageProvider> {
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+index 33c0380f..adc4c53b 100644
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -5,7 +5,7 @@
+ 
+ import * as fs from 'fs';
+ import { exec } from 'child_process';
+-import { app, BrowserWindow, clipboard, contentTracing, Display, Menu, MessageBoxOptions, MessageBoxReturnValue, Notification, OpenDevToolsOptions, OpenDialogOptions, OpenDialogReturnValue, powerMonitor, powerSaveBlocker, SaveDialogOptions, SaveDialogReturnValue, screen, shell, systemPreferences, webContents } from 'electron';
++import { app, BrowserWindow, clipboard, ClipboardItem, contentTracing, Display, Menu, MessageBoxOptions, MessageBoxReturnValue, Notification, OpenDevToolsOptions, OpenDialogOptions, OpenDialogReturnValue, powerMonitor, powerSaveBlocker, SaveDialogOptions, SaveDialogReturnValue, screen, shell, systemPreferences, webContents } from 'electron';
+ import { arch, cpus, freemem, loadavg, platform, release, totalmem, type } from 'os';
+ import { promisify } from 'util';
+ import { memoize } from '../../../base/common/decorators.js';
+@@ -1058,9 +1058,31 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 
+ 	//#region Clipboard
+ 
++	private static readonly FIND_TEXT_MIME_TYPE = 'electron application/findtext';
++
++	private getClipboard(type?: 'selection' | 'clipboard'): Electron.Clipboard {
++		if (type === 'selection' && clipboard.selection) {
++			return clipboard.selection;
++		}
++
++		return clipboard;
++	}
++
++	private toRawClipboardMimeType(format: string): `electron application/osclipboard;format="${string}"` {
++		return `electron application/osclipboard;format="${format}"`;
++	}
++
++	private toBlobPart(buffer: VSBuffer): Uint8Array<ArrayBuffer> {
++		if (buffer.buffer.buffer instanceof ArrayBuffer) {
++			return buffer.buffer as Uint8Array<ArrayBuffer>;
++		}
++
++		return new Uint8Array(buffer.buffer);
++	}
++
+ 	async readClipboardText(windowId: number | undefined, type?: 'selection' | 'clipboard'): Promise<string> {
+ 		this.logService.trace(`readClipboardText in window ${windowId} with type:`, type);
+-		const clipboardText = clipboard.readText(type);
++		const clipboardText = await this.getClipboard(type).readText();
+ 		this.logService.trace(`clipboardText.length :`, clipboardText.length);
+ 		return clipboardText;
+ 	}
+@@ -1072,31 +1094,70 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 	}
+ 
+ 	async readImage(): Promise<Uint8Array> {
+-		return clipboard.readImage().toPNG();
++		const items = await clipboard.read();
++		const pngItem = items.find(item => item.types.includes('image/png'));
++		if (!pngItem) {
++			return new Uint8Array(0);
++		}
++
++		const blob = await pngItem.getType('image/png');
++		return blob.bytes();
+ 	}
+ 
+ 	async writeClipboardText(windowId: number | undefined, text: string, type?: 'selection' | 'clipboard'): Promise<void> {
+-		return clipboard.writeText(text, type);
++		return this.getClipboard(type).writeText(text);
+ 	}
+ 
+-	async readClipboardFindText(windowId: number | undefined,): Promise<string> {
+-		return clipboard.readFindText();
++	async readClipboardFindText(windowId: number | undefined): Promise<string> {
++		if (!isMacintosh) {
++			return '';
++		}
++
++		const items = await clipboard.read();
++		const foundItem = items.find(item => item.types.includes(NativeHostMainService.FIND_TEXT_MIME_TYPE));
++		if (!foundItem) {
++			return '';
++		}
++
++		const blob = await foundItem.getType(NativeHostMainService.FIND_TEXT_MIME_TYPE);
++		return blob.text();
+ 	}
+ 
+ 	async writeClipboardFindText(windowId: number | undefined, text: string): Promise<void> {
+-		return clipboard.writeFindText(text);
++		if (!isMacintosh) {
++			return;
++		}
++
++		return clipboard.write([
++			new ClipboardItem({
++				[NativeHostMainService.FIND_TEXT_MIME_TYPE]: text
++			})
++		]);
+ 	}
+ 
+ 	async writeClipboardBuffer(windowId: number | undefined, format: string, buffer: VSBuffer, type?: 'selection' | 'clipboard'): Promise<void> {
+-		return clipboard.writeBuffer(format, Buffer.from(buffer.buffer), type);
++		const mimeType = this.toRawClipboardMimeType(format);
++		return this.getClipboard(type).write([
++			new ClipboardItem({
++				[mimeType]: new Blob([this.toBlobPart(buffer)])
++			})
++		]);
+ 	}
+ 
+ 	async readClipboardBuffer(windowId: number | undefined, format: string): Promise<VSBuffer> {
+-		return VSBuffer.wrap(clipboard.readBuffer(format));
++		const mimeType = this.toRawClipboardMimeType(format);
++		const items = await clipboard.read();
++		const foundItem = items.find(item => item.types.includes(mimeType));
++		if (!foundItem) {
++			return VSBuffer.alloc(0);
++		}
++
++		const blob = await foundItem.getType(mimeType);
++		return VSBuffer.wrap(await blob.bytes());
+ 	}
+ 
+ 	async hasClipboard(windowId: number | undefined, format: string, type?: 'selection' | 'clipboard'): Promise<boolean> {
+-		return clipboard.has(format, type);
++		return this.getClipboard(type).has(this.toRawClipboardMimeType(format));
+ 	}
+ 
+ 	//#endregion
+@@ -1352,7 +1413,6 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 		}
+ 
+ 		if (options?.enableHeapProfiling) {
+-			await contentTracing.enableHeapProfiling();
+ 			await contentTracing.startRecording({
+ 				recording_mode: 'record-until-full',
+ 				included_categories: categories.split(','),
+@@ -1360,7 +1420,8 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 					triggers: [
+ 						{ mode: 'detailed', type: 'periodic_interval', periodic_interval_ms: 10000 }
+ 					]
+-				}
++				},
++				nativeHeapProfiling: {}
+ 			});
+ 		} else {
+ 			const traceOptions = ['record-until-full', 'enable-sampling'];
+@@ -1381,7 +1442,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 
+ 		this._isTracing = false;
+ 
+-		const path = await contentTracing.stopRecording(`${randomPath(this.environmentMainService.userHome.fsPath, this.productService.applicationName)}.trace.txt`);
++		const path = await contentTracing.stopRecording(`${randomPath(this.environmentMainService.userHome.fsPath, this.productService.applicationName)}.pftrace`);
+ 
+ 		// Inform user to report an issue
+ 		await this.dialogMainService.showMessageBox({
+diff --git a/src/vs/workbench/browser/parts/paneCompositePart.ts b/src/vs/workbench/browser/parts/paneCompositePart.ts
+index 7626411f..4cf47e98 100644
+--- a/src/vs/workbench/browser/parts/paneCompositePart.ts
++++ b/src/vs/workbench/browser/parts/paneCompositePart.ts
+@@ -610,7 +610,7 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
+ 		// leave room for the card margin and border applied via CSS on the part.
+ 		const floatingInset = this.getFloatingInset();
+ 		this.element.style.height = this.layoutService.isFloatingPanelsEnabled()
+-			? `calc(100% - ${floatingInset.verticalMargin}px)`
++			? (floatingInset.verticalMargin > 0 ? `calc(100% - ${floatingInset.verticalMargin}px)` : '100%')
+ 			: '';
+ 		if (floatingInset.width > 0 || floatingInset.height > 0) {
+ 			width = Math.max(0, width - floatingInset.width);

@@ -1,0 +1,128 @@
+# Maintainer: Kreijstal <rainb@tfwno.gf>
+
+_realname=vscodium
+pkgbase=mingw-w64-${_realname}
+pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
+pkgver=1.143.17232
+_vscode=e646868227c3e3a9e3f24277c8c7220be42c0be7   # upstream/stable.json
+_resolver=3c05e2659b3952c58e59ec2d5ae963b3d0d3d981 # v0.4.0-265898
+pkgrel=1
+pkgdesc="Free/Libre Open Source Software Binaries of VS Code, on the shared Electron (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64')
+url="https://vscodium.com"
+msys2_repository_url="https://github.com/VSCodium/vscodium"
+license=('spdx:MIT')
+depends=("${MINGW_PACKAGE_PREFIX}-conpty>=1.25.3521.0-1.1" # OpenConsole.exe of -1 does not work
+         "${MINGW_PACKAGE_PREFIX}-electron>=46"
+         "${MINGW_PACKAGE_PREFIX}-gcc-libs"
+         "${MINGW_PACKAGE_PREFIX}-ripgrep"
+         "${MINGW_PACKAGE_PREFIX}-sqlite3")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-jq"
+             "${MINGW_PACKAGE_PREFIX}-nodejs"
+             "${MINGW_PACKAGE_PREFIX}-python"
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             "git")
+optdepends=("git: source control")
+options=('!strip')
+source=("vscodium-${pkgver}.tar.gz::https://github.com/VSCodium/vscodium/archive/refs/tags/${pkgver}.tar.gz"
+        "vscode-${_vscode}.tar.gz::https://github.com/microsoft/vscode/archive/${_vscode}.tar.gz"
+        "os-proxy-resolver-${_resolver}.tar.gz::https://github.com/VSCodium/os-proxy-resolver/archive/${_resolver}.tar.gz"
+        "10-system-electron.patch"
+        "20-electron-46.patch"
+        "parcel-watcher-mingw.patch"
+        "node-pty-conpty.patch"
+        "build_native.py")
+sha256sums=('5cc688b22f09bc08a20dfbcec862f3e4625ac8ce4a59f0b23c80743322e17912'
+            '648542ab2eabca0f6bab9cb4b86f0167322d4c5df1a72d07210cad883d598bed'
+            'b13b46352e580c760e7fa24dbb62a1a87c8a45aadce877317b2338495fac735e'
+            '297578605e88fcf3cc24847c1ae77d58540b16045f91f2a51b89208e6526a482'
+            'f17760192a0e3b555d88dc7ee92d5e95aae8688ea3fa9003782dd29f9fb7d025'
+            '87d272e8fcc9bb0355a3ebcf6dd6633b5ae5c54883e0e47958565c38718fb265'
+            '6ee76ef9c3b5dfd1b95ba54facdae7c3f2e7253af48ee2cc537ea1e0e1d1d793'
+            'b6e313cdda540febc5a08df8624d10b307f3ae17a901df649d65e68a09619490')
+
+_environment() {
+  export VSCODE_QUALITY=stable OS_NAME=windows VSCODE_ARCH=x64 RELEASE_VERSION="${pkgver}" \
+    DISABLE_UPDATE=yes CI_BUILD=no BUILD_SOURCEVERSION="${_vscode}" VSCODE_PUBLISH_COUNTER=1 \
+    VSCODE_SKIP_NODE_VERSION_CHECK=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    npm_config_arch=x64 npm_config_cache="${srcdir}/npm-cache" NODE_OPTIONS=--max-old-space-size=8192
+}
+
+prepare() {
+  _environment
+  cd "${srcdir}/vscodium-${pkgver}"
+  rm -rf vscode
+  mv "${srcdir}/vscode-${_vscode}" vscode
+  # VSCodium applies its patches with git
+  git init -q vscode
+  git -C vscode config core.autocrlf false
+  sed '/^# {{{ install dependencies/,/^# }}}/d' prepare_vscode.sh > prepare_sources.sh
+  bash prepare_sources.sh
+
+  cd vscode
+  patch -Np1 -i "${srcdir}/10-system-electron.patch"
+  patch -Np1 -i "${srcdir}/20-electron-46.patch"
+
+  local _dir
+  for _dir in . build remote extensions extensions/*/ extensions/*/server/; do
+    [[ -e ${_dir}/package-lock.json ]] || continue
+    (cd "${_dir}" && npm ci --ignore-scripts --no-audit --no-fund)
+  done
+
+  patch -d node_modules/@parcel/watcher -Np1 -i "${srcdir}/parcel-watcher-mingw.patch"
+  patch -d node_modules/node-pty -Np1 -i "${srcdir}/node-pty-conpty.patch"
+
+  # prebuilt binaries
+  rm -rf node_modules/{node-pty,foundry-local-sdk,bufferutil,utf-8-validate}/prebuilds \
+    node_modules/node-pty/third_party node_modules/@parcel/watcher-win32-x64 \
+    node_modules/@vscode/ripgrep-universal/bin
+  find extensions/microsoft-authentication/node_modules/@azure -type f \
+    \( -name '*.node' -o -name '*.dll' -o -name '*.dylib' -o -name '*.so' \) -delete
+
+  cat > node_modules/@vscode/ripgrep-universal/lib/index.js <<'EOF'
+// <prefix>/lib/electron/electron.exe -> <prefix>/bin/rg.exe
+import path from 'node:path';
+
+export const rgPath = path.join(path.dirname(process.execPath), '..', '..', 'bin', 'rg.exe');
+export const binPathFor = () => rgPath;
+EOF
+}
+
+build() {
+  _environment
+  local _modules="${srcdir}/vscodium-${pkgver}/vscode/node_modules"
+  python "${srcdir}/build_native.py" "${_modules}" "$(cygpath -am "${MINGW_PREFIX}/lib/electron/electron.exe")"
+
+  # napi-build looks for a libnode.dll and links its import library
+  mkdir -p "${srcdir}/libnode"
+  cp "${_modules}/.native/libhost.dll.a" "${srcdir}/libnode/libnode.dll.a"
+  touch "${srcdir}/libnode/libnode.dll"
+  cd "${srcdir}/os-proxy-resolver-${_resolver}"
+  LIBNODE_PATH="$(cygpath -am "${srcdir}/libnode")" RUSTFLAGS="-L native=$(cygpath -am "${srcdir}/libnode")" \
+    cargo build --manifest-path npm/native/Cargo.toml --target-dir target --locked --release
+  cp target/release/os_proxy_resolver_node.dll \
+    "${_modules}/@vscodium/os-proxy-resolver-win32-x64-msvc/os_proxy_resolver.node"
+
+  cd "${_modules}/.."
+  npm run gulp vscode-min-prepack
+  # optional helpers for app containers; loaded in try/catch
+  rm -f .build/extensions/ms-vscode.js-debug/src/win32-app-container-tokens.*.node
+  npm run gulp vscode-win32-x64-min-packing
+}
+
+package() {
+  local _dest="${pkgdir}${MINGW_PREFIX}/lib/${_realname}"
+  install -d "${_dest}" "${pkgdir}${MINGW_PREFIX}/bin"
+  cp -r "${srcdir}/vscodium-${pkgver}/VSCode-win32-x64/." "${_dest}"
+
+  cat > "${pkgdir}${MINGW_PREFIX}/bin/codium" <<'EOF'
+#!/usr/bin/env sh
+exec "$(dirname "$(readlink -f "$0")")/../lib/vscodium/bin/codium" "$@"
+EOF
+  chmod 755 "${pkgdir}${MINGW_PREFIX}/bin/codium"
+  printf '@"%%~dp0..\\lib\\vscodium\\bin\\codium.cmd" %%*\r\n' > "${pkgdir}${MINGW_PREFIX}/bin/codium.cmd"
+
+  install -Dm644 "${srcdir}/vscodium-${pkgver}/LICENSE" -t "${pkgdir}${MINGW_PREFIX}/share/licenses/${_realname}"
+}

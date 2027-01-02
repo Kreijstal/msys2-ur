@@ -1,0 +1,24 @@
+--- a/src/win/conpty.cc
++++ b/src/win/conpty.cc
+@@ -166,17 +166,14 @@
+     return LoadLibraryExW(L"kernel32.dll", 0, 0);
+   }
+   wchar_t currentDir[MAX_PATH];
+-  HMODULE hModule = GetModuleHandleA("conpty.node");
+-  if (hModule == NULL) {
+-    throw errorWithCode(info, "Failed to get conpty.node module handle");
+-  }
+-  DWORD result = GetModuleFileNameW(hModule, currentDir, MAX_PATH);
++  // <prefix>/lib/electron/electron.exe -> <prefix>/bin/conpty.dll
++  DWORD result = GetModuleFileNameW(NULL, currentDir, MAX_PATH);
+   if (result == 0) {
+-    throw errorWithCode(info, "Failed to get conpty.node module file name");
++    throw errorWithCode(info, "Failed to get the program's file name");
+   }
+   PathRemoveFileSpecW(currentDir);
+   wchar_t conptyDllPath[MAX_PATH];
+-  PathCombineW(conptyDllPath, currentDir, L"conpty\\conpty.dll");
++  PathCombineW(conptyDllPath, currentDir, L"..\\..\\bin\\conpty.dll");
+   if (!path_util::file_exists(conptyDllPath)) {
+     std::wstring errorMessage = L"Cannot find conpty.dll at " + std::wstring(conptyDllPath);
+     std::string errorMessageStr = path_util::wstring_to_string(errorMessage);

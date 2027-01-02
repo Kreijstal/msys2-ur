@@ -1,0 +1,24 @@
+--- a/src/windows/WindowsBackend.cc
++++ b/src/windows/WindowsBackend.cc
+@@ -64,7 +64,7 @@
+ WindowsBackend::~WindowsBackend() {
+   // Mark as stopped, and queue a noop function in the thread to break the loop
+   mRunning = false;
+-  QueueUserAPC([](__in ULONG_PTR) {}, mThread.native_handle(), (ULONG_PTR)this);
++  QueueUserAPC([](ULONG_PTR) {}, pthread_gethandle(mThread.native_handle()), (ULONG_PTR)this);
+ }
+ 
+ class Subscription: public WatcherState {
+@@ -266,10 +266,10 @@
+   watcher->state = sub;
+ 
+   // Queue polling for this subscription in the correct thread.
+-  bool success = QueueUserAPC([](__in ULONG_PTR ptr) {
++  bool success = QueueUserAPC([](ULONG_PTR ptr) {
+     Subscription *sub = (Subscription *)ptr;
+     sub->run();
+-  }, mThread.native_handle(), (ULONG_PTR)sub.get());
++  }, pthread_gethandle(mThread.native_handle()), (ULONG_PTR)sub.get());
+ 
+   if (!success) {
+     throw std::runtime_error("Unable to queue APC");

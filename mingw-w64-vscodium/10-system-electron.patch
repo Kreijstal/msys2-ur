@@ -1,0 +1,276 @@
+diff --git a/build/gulpfile.vscode.ts b/build/gulpfile.vscode.ts
+index efbfc673..391c9f3a 100644
+--- a/build/gulpfile.vscode.ts
++++ b/build/gulpfile.vscode.ts
+@@ -44,7 +44,7 @@ const commit = getVersion(root);
+ const sourceMappingURLBase = `https://github.com/VSCodium/sourcemaps/releases/download/${product.quality}-${commit}`;
+ const isCI = !!process.env['CI'] || !!process.env['BUILD_ARTIFACTSTAGINGDIRECTORY'] || !!process.env['GITHUB_WORKSPACE'];
+ const useCdnSourceMapsForPackagingTasks = isCI;
+-const stripSourceMapsInPackagingTasks = isCI;
++const stripSourceMapsInPackagingTasks = true;
+ 
+ task.task(task.define('core-ci', task.series(
+ 	checkApiProposalNamesTask,
+@@ -311,25 +311,11 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
+ 			all = es.merge(all, shortcut, policyDest);
+ 		}
+ 
+-		const electronConfig = {
+-			...config,
+-			platform,
+-			arch: arch === 'armhf' ? 'arm' : arch,
+-			ffmpegChromium: false
+-		};
+-
+ 		let result: NodeJS.ReadWriteStream = all
+ 			.pipe(util.skipDirectories())
+ 			.pipe(util.fixWin32DirectoryPermissions())
+ 			.pipe(filter(['**', '!**/.github/**'], { dot: true })) // https://github.com/microsoft/vscode/issues/116523
+-			.pipe(electron(electronConfig))
+-			.pipe(filter([
+-				'**',
+-				'!LICENSE',
+-				'!version',
+-				...(platform === 'darwin' ? ['!**/Contents/Applications', '!**/Contents/Applications/**'] : []),
+-				...(platform === 'win32' ? ['!**/electron_proxy.exe'] : []),
+-			], { dot: true }));
++			;
+ 
+ 		if (platform === 'linux') {
+ 			result = es.merge(result, gulp.src('resources/completions/bash/code', { base: '.' })
+@@ -495,12 +481,6 @@ BUILD_TARGETS.forEach(buildTarget => {
+ 			packageTask(platform, arch, sourceFolderName, destinationFolderName),
+ 		];
+ 
+-		if (platform === 'win32') {
+-			packageTasks.push(patchWin32DependenciesTask(destinationFolderName));
+-		}
+-		if (shouldGenerateNodeCompileCache(platform, arch, product)) {
+-			packageTasks.push(generateNodeCompileCacheTask(platform, destinationFolderName));
+-		}
+ 
+ 		const vscodeTaskCI = task.define(`vscode${dashed(platform)}${dashed(arch)}${dashed(minified)}-ci`, task.series(...packageTasks));
+ 		task.task(vscodeTaskCI);
+diff --git a/resources/win32/bin/code.cmd b/resources/win32/bin/code.cmd
+index 7e7b92c9..c20e8ea6 100644
+--- a/resources/win32/bin/code.cmd
++++ b/resources/win32/bin/code.cmd
+@@ -2,6 +2,6 @@
+ setlocal
+ set VSCODE_DEV=
+ set ELECTRON_RUN_AS_NODE=1
+-"%~dp0..\@@NAME@@.exe" "%~dp0..\resources\app\out\cli.js" %*
++"%~dp0..\..\electron\electron.exe" "%~dp0..\out\cli.js" %*
+ IF %ERRORLEVEL% NEQ 0 EXIT /b %ERRORLEVEL%
+ endlocal
+diff --git a/resources/win32/bin/code.sh b/resources/win32/bin/code.sh
+index 4f065399..8e0b531d 100644
+--- a/resources/win32/bin/code.sh
++++ b/resources/win32/bin/code.sh
+@@ -13,7 +13,7 @@ NAME="@@NAME@@"
+ SERVERDATAFOLDER="@@SERVERDATAFOLDER@@"
+ VERSION="@@VERSION@@"
+ VSCODE_PATH="$(dirname "$(dirname "$(realpath "$0")")")"
+-ELECTRON="$VSCODE_PATH/$NAME.exe"
++ELECTRON="$VSCODE_PATH/../electron/electron.exe"
+ 
+ IN_WSL=false
+ if [ -n "$WSL_DISTRO_NAME" ]; then
+@@ -31,7 +31,7 @@ else
+ 			# environment vars cannot be transferred from WSL to Windows
+ 			# See: https://github.com/microsoft/BashOnWindows/issues/1363
+ 			#      https://github.com/microsoft/BashOnWindows/issues/1494
+-			"$ELECTRON" "$@"
++			"$ELECTRON" "$VSCODE_PATH" "$@"
+ 			exit $?
+ 		fi
+ 	fi
+@@ -39,7 +39,7 @@ fi
+ if [ $IN_WSL = true ]; then
+ 
+ 	export WSLENV="ELECTRON_RUN_AS_NODE/w:$WSLENV"
+-	CLI=$(wslpath -m "$VSCODE_PATH/resources/app/out/cli.js")
++	CLI=$(wslpath -m "$VSCODE_PATH/out/cli.js")
+ 
+ 	# use the Remote WSL extension if installed
+ 	WSL_EXT_ID="${VSCODE_WSL_EXTENSION_ID:-jeanp413.open-remote-wsl}"
+@@ -55,9 +55,9 @@ if [ $IN_WSL = true ]; then
+ 	fi
+ 
+ elif [ -x "$(command -v cygpath)" ]; then
+-	CLI=$(cygpath -m "$VSCODE_PATH/resources/app/out/cli.js")
++	CLI=$(cygpath -m "$VSCODE_PATH/out/cli.js")
+ else
+-	CLI="$VSCODE_PATH/resources/app/out/cli.js"
++	CLI="$VSCODE_PATH/out/cli.js"
+ fi
+ ELECTRON_RUN_AS_NODE=1 "$ELECTRON" "$CLI" "$@"
+ exit $?
+diff --git a/src/bootstrap-node.ts b/src/bootstrap-node.ts
+index d50e6df4..8e388a33 100644
+--- a/src/bootstrap-node.ts
++++ b/src/bootstrap-node.ts
+@@ -51,7 +51,7 @@ function setupCurrentWorkingDirectory(): void {
+ 
+ 		// Windows: always set application folder as current working dir
+ 		if (process.platform === 'win32') {
+-			process.chdir(path.dirname(process.execPath));
++			process.chdir(path.dirname(import.meta.dirname));
+ 		}
+ 	} catch (err) {
+ 		console.error(err);
+@@ -206,7 +206,7 @@ export function configurePortable(product: Partial<IProductConfiguration>): { po
+ 	const appRoot = path.dirname(import.meta.dirname);
+ 
+ 	function getApplicationPath(): string {
+-		if (process.env['VSCODE_DEV']) {
++		if (process.env['VSCODE_DEV'] || process.platform === 'win32') {
+ 			return appRoot;
+ 		}
+ 
+diff --git a/src/main.ts b/src/main.ts
+index 48792130..a918ead3 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,6 +5,11 @@
+ 
+ import { enableNodeCompileCache } from './vs/base/node/nodeCompileCache.js';
+ 
++// Started as `electron.exe <app folder> [arguments]`.
++if (process.defaultApp) {
++	process.argv.splice(1, 1);
++}
++
+ enableNodeCompileCache('main');
+ 
+ await import('./mainImpl.js');
+diff --git a/src/vs/code/node/cli.ts b/src/vs/code/node/cli.ts
+index 994f6c38..8da1b74c 100644
+--- a/src/vs/code/node/cli.ts
++++ b/src/vs/code/node/cli.ts
+@@ -76,7 +76,7 @@ export async function main(argv: string[]): Promise<void> {
+ 					const appPath = process.platform === 'darwin'
+ 						// ./Contents/MacOS/Code => ./Contents/Resources/app/bin/code-tunnel-insiders
+ 						? join(dirname(dirname(process.execPath)), 'Resources', 'app')
+-						: dirname(process.execPath);
++						: isWindows ? getAppRoot() : dirname(process.execPath);
+ 					const tunnelCommand = join(appPath, 'bin', `${product.tunnelApplicationName}${isWindows ? '.exe' : ''}`);
+ 					tunnelProcess = spawn(tunnelCommand, [subcommand, ...tunnelArgs], { cwd: cwd(), stdio, env });
+ 				}
+@@ -496,7 +496,7 @@ export async function main(argv: string[]): Promise<void> {
+ 			// On Windows, Chromium filters standalone URL-like argv tokens (containing "://")
+ 			// before main.js runs, so rewrite `--folder-uri <uri>` / `--file-uri <uri>` to
+ 			// `--flag=value` form. See https://github.com/microsoft/vscode/issues/209072.
+-			const spawnArgs = isWindows ? combineUriFlags(argv.slice(2)) : argv.slice(2);
++			const spawnArgs = isWindows ? [getAppRoot(), ...combineUriFlags(argv.slice(2))] : argv.slice(2);
+ 
+ 			// We spawn the resolved executable directly
+ 			child = spawn(process.execPath, spawnArgs, options);
+diff --git a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+index f039180c..c5235ad6 100644
+--- a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
++++ b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+@@ -698,7 +698,7 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
+ 		const quitListener = () => {
+ 			if (!this.relaunchHandler?.handleRelaunch(options)) {
+ 				this.trace('Lifecycle#relaunch() - calling app.relaunch()');
+-				electron.app.relaunch({ args });
++				electron.app.relaunch({ args: isWindows ? [this.environmentMainService.appRoot, ...args] : args });
+ 			}
+ 		};
+ 		electron.app.once('quit', quitListener);
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+index 177ec7ef..33c0380f 100644
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -892,7 +892,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 		// Windows
+ 		if (isWindows) {
+ 			if (this.environmentMainService.isBuilt) {
+-				return join(dirname(process.execPath), 'bin', `${this.productService.applicationName}.cmd`);
++				return join(this.environmentMainService.appRoot, 'bin', `${this.productService.applicationName}.cmd`);
+ 			}
+ 
+ 			return join(this.environmentMainService.appRoot, 'scripts', 'code-cli.bat');
+diff --git a/src/vs/platform/url/electron-main/electronUrlListener.ts b/src/vs/platform/url/electron-main/electronUrlListener.ts
+index 77ac5fa7..5cc54a96 100644
+--- a/src/vs/platform/url/electron-main/electronUrlListener.ts
++++ b/src/vs/platform/url/electron-main/electronUrlListener.ts
+@@ -52,7 +52,7 @@ export class ElectronURLListener extends Disposable {
+ 		// Skip in portable mode: the registered command wouldn't preserve
+ 		// portable mode settings, causing issues with OAuth flows.
+ 		if (isWindows && !environmentMainService.isPortable) {
+-			const windowsParameters = environmentMainService.isBuilt ? [] : [`"${environmentMainService.appRoot}"`];
++			const windowsParameters = [`"${environmentMainService.appRoot}"`];
+ 			windowsParameters.push('--open-url', '--');
+ 			app.setAsDefaultProtocolClient(productService.urlProtocol, process.execPath, windowsParameters);
+ 		}
+diff --git a/src/vs/platform/windows/electron-main/windows.ts b/src/vs/platform/windows/electron-main/windows.ts
+index fed0318c..eb1b7519 100644
+--- a/src/vs/platform/windows/electron-main/windows.ts
++++ b/src/vs/platform/windows/electron-main/windows.ts
+@@ -182,9 +182,7 @@ export function defaultBrowserWindowOptions(accessor: ServicesAccessor, windowSt
+ 	if (isLinux) {
+ 		options.icon = join(environmentMainService.appRoot, 'resources/linux/code.png'); // always on Linux
+ 	} else if (isWindows) {
+-		if (!environmentMainService.isBuilt) {
+-			options.icon = join(environmentMainService.appRoot, 'resources/win32/code_150x150.png'); // only when running out of sources on Windows
+-		}
++		options.icon = join(environmentMainService.appRoot, 'resources/win32/code.ico');
+ 	}
+ 
+ 	if (isMacintosh) {
+diff --git a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+index 7027a315..b2b2e2c8 100644
+--- a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
++++ b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+@@ -381,6 +381,7 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 		}
+ 
+ 		const jumpList: JumpListCategory[] = [];
++		const appRoot = `"${this.environmentMainService.appRoot}"`;
+ 		let recentWorkspaces = this.getWindowsJumpListWorkspaces((await this.getRecentlyOpened()).workspaces);
+ 
+ 		// Tasks
+@@ -390,8 +391,8 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 				title: localize('newWindow', "New Window"),
+ 				description: localize('newWindowDesc', "Opens a new window"),
+ 				program: process.execPath,
+-				args: '-n', // force new window
+-				iconPath: process.execPath,
++				args: `${appRoot} -n`, // force new window
++				iconPath: join(this.environmentMainService.appRoot, 'resources/win32/code.ico'),
+ 				iconIndex: 0
+ 			}
+ 		];
+@@ -403,7 +404,7 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 				title: localize('agentsWindow', "Agents Window"),
+ 				description: localize('openAgentsWindowDesc', "Opens the Agents Window"),
+ 				program: process.execPath,
+-				args: '--agents',
++				args: `${appRoot} --agents`,
+ 				iconPath: join(this.environmentMainService.appRoot, 'resources/win32/sessions.ico'),
+ 				iconIndex: 0
+ 			});
+@@ -426,7 +427,7 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 			for (const item of jumpListSettings.removedItems) {
+ 				const args = item.args;
+ 				if (args) {
+-					const match = /^--(folder|file)-uri\s+"([^"]+)"$/.exec(args);
++					const match = / --(folder|file)-uri\s+"([^"]+)"$/.exec(args);
+ 					if (match) {
+ 						toRemove.push(URI.parse(match[2]));
+ 					}
+@@ -443,10 +444,10 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 				const { title, description } = this.getWindowsJumpListLabel(workspace, recent.label);
+ 				let args;
+ 				if (URI.isUri(workspace)) {
+-					args = `--folder-uri "${workspace.toString()}"`;
++					args = `${appRoot} --folder-uri "${workspace.toString()}"`;
+ 				} else {
+ 					hasWorkspaces = true;
+-					args = `--file-uri "${workspace.configPath.toString()}"`;
++					args = `${appRoot} --file-uri "${workspace.configPath.toString()}"`;
+ 				}
+ 
+ 				return {
