@@ -5,7 +5,7 @@ _realname=chromium
 pkgbase=mingw-w64-${_realname}
 pkgname="${MINGW_PACKAGE_PREFIX}-${_realname}"
 pkgver=160.0.8195.45
-pkgrel=3
+pkgrel=4
 _slot=c160
 _chromiumver=${pkgver}
 _src="chromium-${_chromiumver}"
@@ -60,6 +60,7 @@ depends=("${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}=${_chromiumver}"
          "${MINGW_PACKAGE_PREFIX}-zstd")
 makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
              "${MINGW_PACKAGE_PREFIX}-chromium-base-${_slot}>=${_chromiumver}-22"
+             "${MINGW_PACKAGE_PREFIX}-chromium-engine-${_slot}>=${_chromiumver}-4"
              "${MINGW_PACKAGE_PREFIX}-esbuild"
              "${MINGW_PACKAGE_PREFIX}-gn>=0.2616"
              "${MINGW_PACKAGE_PREFIX}-go"
@@ -83,13 +84,15 @@ source=("https://commondatastorage.googleapis.com/chromium-browser-official/${_a
         "git+https://github.com/microsoft/multimedia-redirection.git#commit=${_mmr_commit}"
         "git+https://github.com/microsoft/webauthn.git#commit=${_webauthn_commit}"
         chrome.patch
-        args.gn)
+        args.gn
+        cross-units.json)
 noextract=("${_archive}")
 sha256sums=('5dcc1a13bd6516c1b6ffe3d7f564608becab215816cb22b8a5288fee1c103524'
             'SKIP'
             'SKIP'
             '0d1a062065bc7df8eefa3a396c27680421b83e5a20bbc52e83ed4eef2b3d2ba6'
-            '7dcc583880a3aa9c9f256b88558911868862e0065f9d185f2c66f0e1968c3c85')
+            '7dcc583880a3aa9c9f256b88558911868862e0065f9d185f2c66f0e1968c3c85'
+            'd45dd1b24bea5bd8bd3513f5dc635d5049e9f46d89a4d2b868b24b255dfe2029')
 
 _integration="${MINGW_PREFIX}/share/chromium-base-${_slot}/integration"
 _engine="${MINGW_PREFIX}/share/chromium-engine-${_slot}"
@@ -120,6 +123,7 @@ build() {
   python "${_engine}/use_engine.py" --out out --parts "${_engine}/engine-parts.txt" \
     --implib "$(cygpath -m "${MINGW_PREFIX}")/lib/chromium-${_slot}/libengine-${_slot}.dll.a" \
     chrome/chrome_dll.ninja=chrome.dll chrome/chrome_renderer.ninja=chrome_renderer.dll
+  python "${_engine}/merge_units.py" out cross-units.json
   ninja "${_flags[@]}" -C out chrome
 }
 
