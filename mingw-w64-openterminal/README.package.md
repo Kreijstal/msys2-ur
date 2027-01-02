@@ -41,7 +41,3 @@ sha256sum --check --quiet BUNDLE-MANIFEST.sha256
 The OpenTerminal snapshot has no top-level license declaration. See
 `share/licenses/openterminal/OpenTerminal-NO-LICENSE.txt` and the component
 notices before redistributing this experimental package.
-
-The separate `mingw-w64-ucrt-x86_64-conpty` package contains Microsoft's
-ConPTY binaries, header and a generated MinGW import library. Installing it
-is optional for OpenTerminal.
